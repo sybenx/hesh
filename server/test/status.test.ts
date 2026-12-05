@@ -5,7 +5,7 @@ import { join as pjoin } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { StreamEvent } from '../src/contract.js';
 import { openDb } from '../src/db.js';
-import { matchStatus, NameMatcher, type ResortStatusIn } from '../src/status.js';
+import { matchStatus, NameMatcher, orderPieces, shareOut, StatusStore, type Piece, type ResortStatusIn } from '../src/status.js';
 import { DEFAULT_PALETTE } from '../src/store.js';
 import { join, setup, type T } from './helpers.js';
 
@@ -79,6 +79,89 @@ describe('matching Vail\'s status page to the map', () => {
     ]);
     expect(m2.match('Riva Ridge').sort()).toEqual(['way/1', 'way/2', 'way/3']);
     expect(m2.match('Riva Ridge - Lower').sort()).toEqual(['way/2', 'way/3']);
+  });
+});
+
+describe('a run listed in parts on one map run', () => {
+  // Vail on 5 December 2026: "Cub's Way - Lower" open, "- Upper" closed, while
+  // the map has one "Cub's Way" in four pieces. Each part used to name all four,
+  // so the map showed whichever came last and the card whichever came first.
+  const fx = fixture('vail-run-parts.json') as { source_time: number; runs: ResortStatusIn['runs']; features: GeoJSON.FeatureCollection };
+  const m = matchStatus({ source_time: fx.source_time, lifts: [], runs: fx.runs }, { runs: fx.features, lifts: { type: 'FeatureCollection', features: [] } });
+  const ids = (n: string) => m.runs.find((r) => r.name === n)!.osm_ids.slice().sort();
+
+  it('gives each part its own share of the pieces, top to bottom', () => {
+    expect(ids("Cub's Way - Upper")).toEqual(['way/190601955']);
+    expect(ids("Cub's Way - Lower")).toEqual(['way/1562631252', 'way/1562631254', 'way/985196609']);
+    expect(ids('Columbine - Upper')).toEqual(['way/1345259404']);
+    expect(ids('Columbine - Lower')).toEqual(['way/1580260039']);
+    expect(ids('Gitalong Road - Upper')).toEqual(['way/1562631227', 'way/1587073124', 'way/191548852']);
+    expect(ids('Gitalong Road - Middle')).toEqual(['way/1562631256', 'way/1587575119', 'way/17047626']);
+    expect(ids('Gitalong Road - Lower')).toEqual(['way/17042017']);
+  });
+
+  it('gives a short top piece to the upper part when there are fewer pieces than parts', () => {
+    // Lindsey's: two pieces, three parts. Only "- Upper" is open.
+    expect(ids("Lindsey's - Upper")).toEqual(['way/1587575118']);
+    expect(ids("Lindsey's - Middle")).toEqual(['way/137921997']);
+    expect(ids("Lindsey's - Lower")).toEqual(['way/137921997']);
+  });
+
+  it('leaves no map run named by an open and a closed entry', () => {
+    const state = new Map<string, Set<boolean>>();
+    for (const r of m.runs) for (const id of r.osm_ids) (state.get(id) ?? state.set(id, new Set()).get(id)!).add(r.open);
+    expect([...state].filter(([, v]) => v.size > 1)).toEqual([]);
+  });
+
+  it('keeps runs the map already has in parts as they were', () => {
+    expect(ids('Meadows - Upper')).toEqual(m.runs.find((r) => r.name === 'Meadows - Upper')!.osm_ids.slice().sort());
+    expect(ids('Meadows - Upper')).not.toEqual(ids('Meadows - Lower'));
+  });
+
+  const line = (id: string, ...coords: number[][]): Piece => {
+    let len = 0;
+    for (let i = 1; i < coords.length; i++) len += Math.hypot(coords[i][0] - coords[i - 1][0], coords[i][1] - coords[i - 1][1]) * 111_000;
+    return { id, coords, len };
+  };
+
+  it('orders pieces into one chain, whatever order and way round they come in', () => {
+    const a = line('a', [0, 0], [0, 0.001]);
+    const b = line('b', [0, 0.001], [0, 0.002]);
+    const c = line('c', [0, 0.003], [0, 0.002]); // drawn the wrong way
+    expect(orderPieces([c, a, b])!.map((p) => p.id)).toEqual(['a', 'b', 'c']);
+    expect(orderPieces([line('x', [0, 0], [0, 0.001]), line('y', [1, 1], [1, 1.001])])).toBeNull(); // not one run
+  });
+
+  it('never leaves a part without a piece', () => {
+    const a = line('a', [0, 0], [0, 0.0025]); // a quarter of the run
+    const b = line('b', [0, 0.0025], [0, 0.01]);
+    expect(shareOut([a, b], 3)).toEqual([['a'], ['b'], ['b']]);
+    expect(shareOut([a, b], 2)).toEqual([['a'], ['b']]);
+  });
+
+  it('matches a status stored earlier to the map again when it is read', () => {
+    const dir = mkdtempSync(pjoin(tmpdir(), 'corduroy-rematch-'));
+    try {
+      const db = openDb(pjoin(dir, 'x.db'));
+      db.prepare('INSERT INTO resorts (id, name, timezone, lifts_close, buffer_m, boundary, package_version, created_at, updated_at) VALUES (?, ?, ?, ?, 100, ?, ?, 1, 1)').run('v', 'Vail', 'America/Denver', '16:00', '{}', 'x');
+      const store = new StatusStore(db);
+      const features = { runs: fx.features, lifts: { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection };
+      store.put('v', { source_time: fx.source_time, lifts: [], runs: fx.runs }, null, null); // shared before the map was in
+      expect(store.get('v')!.runs.every((r) => r.osm_ids.length === 0)).toBe(true);
+      const now = store.get('v', features)!;
+      expect(now.runs.find((r) => r.name === "Cub's Way - Upper")!.osm_ids).toEqual(['way/190601955']);
+      expect(store.get('v', features)).toBe(now); // kept until the status or the map changes
+      db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves parts it cannot place as matched', () => {
+    const fc: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: fx.features.features.filter((f) => f.properties!.name === "Cub's Way") };
+    const odd = matchStatus({ source_time: 1, lifts: [], runs: [{ name: "Cub's Way - East", open: true }, { name: "Cub's Way - West", open: false }] }, { runs: fc, lifts: { type: 'FeatureCollection', features: [] } });
+    expect(odd.runs[0].osm_ids).toHaveLength(4);
+    expect(odd.runs[1].osm_ids).toHaveLength(4);
   });
 });
 

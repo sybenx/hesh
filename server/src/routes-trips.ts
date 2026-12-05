@@ -27,7 +27,7 @@ export async function registerTripRoutes(app: FastifyInstance, ctx: Ctx, h: Help
     // Run and lift status, shared by riders from the resort's own page.
     api.get('/api/resorts/:id/status', async (req) => {
       const r = visibleResort((req.params as { id: string }).id, req);
-      const status = statuses.get(r.id);
+      const status = statuses.get(r.id, resortFeatures(ctx.cfg.packagesDir, r));
       if (!status) throw new ApiError(404, 'not_found', 'Nobody has shared run and lift status for this resort yet.');
       return status;
     });

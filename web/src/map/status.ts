@@ -1,4 +1,4 @@
-// Run and lift status on the map (contract 0.7): closed runs and lifts faded,
+// Run and lift status on the map (contract 0.7, 0.9.1): closed runs and lifts faded,
 // groomed runs with a corduroy texture, lifts on hold or scheduled with a
 // word at their label. The package's GeoJSON is kept as loaded and redrawn
 // with status properties whenever a new status arrives.
@@ -32,17 +32,48 @@ export function baseLiftFeatures(): GeoJSON.Feature[] {
   return baseLifts?.features ?? [];
 }
 
+// A lift named by several entries takes the most open of their statuses.
+const LIFT_OPENNESS: Record<string, number> = { open: 4, hold: 3, scheduled: 2, closed: 1 };
+
+/**
+ * Each OSM id's run and lift status. When several entries name the same
+ * feature it is open if any of them is open (contract 0.9.1), so the map
+ * and a run's card always agree.
+ */
+export function statusByFeature(status: ResortStatus): { runs: Map<string, { open: boolean; groomed: boolean }>; lifts: Map<string, string> } {
+  const runs = new Map<string, { open: boolean; groomed: boolean }>();
+  const lifts = new Map<string, string>();
+  for (const r of status.runs) {
+    for (const id of r.osm_ids) {
+      // Open beats closed; among entries that agree, groomed if any is.
+      const was = runs.get(id);
+      if (!was || (r.open && !was.open)) runs.set(id, { open: r.open, groomed: !!r.groomed });
+      else if (r.open === was.open && r.groomed) was.groomed = true;
+    }
+  }
+  for (const l of status.lifts) {
+    for (const id of l.osm_ids) {
+      const was = lifts.get(id);
+      if (was === undefined || (LIFT_OPENNESS[l.status] ?? 0) > (LIFT_OPENNESS[was] ?? 0)) lifts.set(id, l.status);
+    }
+  }
+  return { runs, lifts };
+}
+
+let byFeature: { status: ResortStatus; map: ReturnType<typeof statusByFeature> } | null = null;
+function currentByFeature() {
+  const st = current?.status;
+  if (!st) return null;
+  if (byFeature?.status !== st) byFeature = { status: st, map: statusByFeature(st) };
+  return byFeature.map;
+}
+
 /** Run status (open, groomed) and lift status for one OSM id, from the last shared status. */
 export function runStatusOf(osmId: string | null): { open: boolean; groomed: boolean } | null {
-  const st = current?.status;
-  if (!st || !osmId) return null;
-  const r = st.runs.find((x) => x.osm_ids.includes(osmId));
-  return r ? { open: r.open, groomed: !!r.groomed } : null;
+  return (osmId && currentByFeature()?.runs.get(osmId)) || null;
 }
 export function liftStatusOf(osmId: string | null): string | null {
-  const st = current?.status;
-  if (!st || !osmId) return null;
-  return st.lifts.find((x) => x.osm_ids.includes(osmId))?.status ?? null;
+  return (osmId && currentByFeature()?.lifts.get(osmId)) || null;
 }
 
 /** A resort's runs and lifts as loaded, returned with any status that came first (one setData each). */
@@ -82,10 +113,7 @@ function decorate(status: ResortStatus | null): { runs: GeoJSON.FeatureCollectio
   if (!baseRuns || !baseLifts) return { runs: empty, lifts: empty };
   if (!status) return { runs: baseRuns, lifts: baseLifts };
   const keep = (f: { properties?: { closed?: boolean } | null }) => !(hideClosed && f.properties?.closed);
-  const runState = new Map<string, { open: boolean; groomed: boolean }>();
-  const liftState = new Map<string, string>();
-  for (const r of status.runs) for (const id of r.osm_ids) runState.set(id, { open: r.open, groomed: !!r.groomed });
-  for (const l of status.lifts) for (const id of l.osm_ids) liftState.set(id, l.status);
+  const { runs: runState, lifts: liftState } = statusByFeature(status);
   return {
     runs: {
       type: 'FeatureCollection',
