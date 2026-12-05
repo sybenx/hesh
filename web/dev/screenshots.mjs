@@ -825,6 +825,26 @@ try {
       ok(text.includes('Summit Platter') && text.includes('Hidden Chute') && text.includes('Front Side') && text.includes('East Ridge') && text.includes('Groomed'),
         'the list shows lifts and runs by area, groomed ones, and names not on the map');
       await shot('status-list', 400);
+      // Sort choices, kept per tab on this device.
+      const firstRun = () => page.locator('.runs-lifts .status-list li b').first().textContent();
+      const sortBy = (label) => page.locator('.runs-lifts .sort-row button', { hasText: label }).click();
+      await sortBy('Hardest');
+      const hardest = await firstRun();
+      await sortBy('A to Z');
+      const az = await firstRun();
+      await sortBy('Easiest');
+      const easiest = await firstRun();
+      ok(hardest === 'Hidden Chute' && az === 'Bunny Hop' && easiest === 'Elk Traverse' && await page.locator('.runs-lifts .field .label').count() === 0,
+        `runs sort hardest, A to Z and easiest first, without area headings (${hardest}, ${az}, ${easiest})`);
+      await shot('status-list-sorted', 300);
+      await page.locator('.runs-lifts [role="tab"]', { hasText: 'Lifts' }).click();
+      const liftOrder = await page.locator('.runs-lifts .status-list li b').allTextContents();
+      ok(liftOrder.join('|') === 'Juniper Express|Ridge Gondola #7|Summit Platter|Little Bear', `lifts open first, then on hold, opening later, closed (${liftOrder.join(', ')})`);
+      await page.locator('.runs-lifts .dialog-head .icon-btn').click();
+      await page.locator('.map-menu .menu-open').click().catch(async () => { await page.locator('.ctl[title="Map"]').click(); await page.locator('.map-menu .menu-open').click(); });
+      await page.locator('.runs-lifts [role="tab"]', { hasText: 'Runs' }).click();
+      ok(await page.locator('.runs-lifts .sort-row button.on').textContent() === 'Easiest', 'the sort choice is remembered');
+      await sortBy('By area');
       await page.locator('.runs-lifts .dialog-head .icon-btn').click();
       // Someone shares a newer status: the map and chip follow.
       const stUrl = BASE + '/api/resorts/6f1c1b1e-1a2b-4c3d-8e9f-0000000000a1/status';

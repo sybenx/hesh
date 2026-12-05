@@ -37,6 +37,41 @@ export function liftWord(status: string | null | undefined, opens?: string): { t
   }
 }
 
+// How a list is ordered, remembered on this device for each tab.
+type Sort = 'open' | 'az' | 'area' | 'easy' | 'hard';
+const SORTS: Record<'lifts' | 'runs', { id: Sort; label: string }[]> = {
+  lifts: [{ id: 'open', label: 'Open first' }, { id: 'az', label: 'A to Z' }, { id: 'area', label: 'By area' }],
+  runs: [{ id: 'area', label: 'By area' }, { id: 'open', label: 'Open first' }, { id: 'az', label: 'A to Z' }, { id: 'easy', label: 'Easiest' }, { id: 'hard', label: 'Hardest' }],
+};
+const SORT_KEY = 'corduroy.statusSort';
+
+function savedSorts(): Record<'lifts' | 'runs', Sort> {
+  const out: Record<'lifts' | 'runs', Sort> = { lifts: 'open', runs: 'area' };
+  try {
+    const v = JSON.parse(localStorage.getItem(SORT_KEY) ?? '{}');
+    for (const t of ['lifts', 'runs'] as const) if (SORTS[t].some((o) => o.id === v?.[t])) out[t] = v[t];
+  } catch { /* fine */ }
+  return out;
+}
+
+// Open, then what opens later today, then closed.
+const LIFT_RANK: Record<string, number> = { open: 0, hold: 1, scheduled: 2, closed: 3 };
+const liftRank = (s: string | null | undefined) => LIFT_RANK[s ?? ''] ?? 4;
+const RUN_RANK: Record<string, number> = { green: 0, blue: 1, black: 2, double_black: 3, extreme: 4, park: 5 };
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true });
+
+/** Splits a list into named areas, A to Z, or one unnamed group. */
+function grouped<T extends { area?: string }>(items: T[], byArea: boolean, other: string): [string, T[]][] {
+  if (!byArea) return [['', items]];
+  const areas = new Map<string, T[]>();
+  for (const it of items) {
+    const a = it.area || other;
+    (areas.get(a) ?? areas.set(a, []).get(a)!).push(it);
+  }
+  const list = [...areas.entries()].sort((a, b) => Number(a[0] === other) - Number(b[0] === other) || a[0].localeCompare(b[0]));
+  return list.length > 1 ? list : [['', items]];
+}
+
 export function statusUrl(): string | null {
   const id = state.pkg?.resort.id;
   return state.pkg?.resort.status_url ?? state.resorts.find((r) => r.id === id)?.status_url ?? state.trip?.resort.status_url ?? null;
@@ -45,6 +80,13 @@ export function statusUrl(): string | null {
 export function RunsLifts() {
   const s = useStore();
   const [tab, setTab] = useState<'lifts' | 'runs'>('lifts');
+  const [sorts, setSorts] = useState(savedSorts);
+  const sort = sorts[tab];
+  const pickSort = (v: Sort) => {
+    const next = { ...sorts, [tab]: v };
+    setSorts(next);
+    try { localStorage.setItem(SORT_KEY, JSON.stringify(next)); } catch { /* fine */ }
+  };
   const open = s.panel === 'status';
   const close = () => update({ panel: null });
   useEscape(close, open);
@@ -78,13 +120,20 @@ export function RunsLifts() {
   }
   const runsOpen = st.runs.filter((r) => r.open).length;
   const liftsOpen = st.lifts.filter((l) => l.status === 'open').length;
-  const lifts = [...st.lifts].sort((a, b) => Number(b.status === 'open') - Number(a.status === 'open') || a.name.localeCompare(b.name));
-  const areas = new Map<string, typeof st.runs>();
-  for (const r of st.runs) {
-    const a = r.area || 'Other runs';
-    (areas.get(a) ?? areas.set(a, []).get(a)!).push(r);
-  }
-  const areaList = [...areas.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const liftOrder = (a: typeof st.lifts[number], b: typeof st.lifts[number]) =>
+    sort === 'az' ? byName(a, b) : liftRank(a.status) - liftRank(b.status) || byName(a, b);
+  const runOrder = (a: typeof st.runs[number], b: typeof st.runs[number]) => {
+    const open = Number(b.open) - Number(a.open);
+    const diff = (r: typeof a) => RUN_RANK[r.difficulty ?? ''] ?? 9;
+    if (sort === 'az') return byName(a, b);
+    if (sort === 'easy') return diff(a) - diff(b) || open || byName(a, b);
+    // Hardest: extreme down to green, then park and unrated runs.
+    const hard = (r: typeof a) => (diff(r) <= 4 ? 4 - diff(r) : diff(r));
+    if (sort === 'hard') return hard(a) - hard(b) || open || byName(a, b);
+    return open || byName(a, b);
+  };
+  const liftGroups = grouped([...st.lifts].sort(liftOrder), sort === 'area', 'Other lifts');
+  const runGroups = grouped([...st.runs].sort(runOrder), sort === 'area', 'Other runs');
   return (
     <>
       <div class="scrim" onClick={close} />
@@ -96,24 +145,32 @@ export function RunsLifts() {
             <button role="tab" aria-selected={tab === 'lifts'} class={tab === 'lifts' ? 'on' : ''} onClick={() => setTab('lifts')}>Lifts</button>
             <button role="tab" aria-selected={tab === 'runs'} class={tab === 'runs' ? 'on' : ''} onClick={() => setTab('runs')}>Runs</button>
           </div>
-          {tab === 'lifts' ? (
-            <ul class="list status-list">
-              {lifts.map((l) => {
-                const w = liftWord(l.status, l.opens);
-                return (
-                  <li key={'l' + l.name} class={l.status === 'closed' ? 'is-closed' : ''}>
-                    <span class="diff-slot lift-ico"><IconLift size={18} /></span>
-                    <div class="list-main"><b>{l.name}</b></div>
-                    <span class={`st ${w.cls}`}>{w.text}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : areaList.map(([area, runs]) => (
-            <div class="field" key={area}>
-              {areaList.length > 1 && <span class="label">{area}</span>}
+          <div class="sort-row" role="radiogroup" aria-label="Sort">
+            {SORTS[tab].map((o) => (
+              <button key={o.id} role="radio" aria-checked={sort === o.id} class={sort === o.id ? 'on' : ''} onClick={() => pickSort(o.id)}>{o.label}</button>
+            ))}
+          </div>
+          {tab === 'lifts' ? liftGroups.map(([area, lifts]) => (
+            <div class="field" key={'l' + area}>
+              {area && <span class="label">{area}</span>}
               <ul class="list status-list">
-                {[...runs].sort((a, b) => Number(b.open) - Number(a.open) || a.name.localeCompare(b.name)).map((r) => {
+                {lifts.map((l) => {
+                  const w = liftWord(l.status, l.opens);
+                  return (
+                    <li key={'l' + l.name} class={l.status === 'closed' ? 'is-closed' : ''}>
+                      <span class="diff-slot lift-ico"><IconLift size={18} /></span>
+                      <div class="list-main"><b>{l.name}</b></div>
+                      <span class={`st ${w.cls}`}>{w.text}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )) : runGroups.map(([area, runs]) => (
+            <div class="field" key={'r' + area}>
+              {area && <span class="label">{area}</span>}
+              <ul class="list status-list">
+                {runs.map((r) => {
                   const d = r.difficulty ? DIFF[r.difficulty] : undefined;
                   return (
                     <li key={'r' + r.name} class={r.open ? '' : 'is-closed'}>
