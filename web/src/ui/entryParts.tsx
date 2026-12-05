@@ -110,8 +110,9 @@ export function namesList(names: string[], max = 4): string {
 // ---------------------------------------------------------------- helpers
 
 /** The one watch link: the live map on this server, for this group. */
+/** The link people share: the welcome page (live map, or get the app), which carries the group on to the map. */
 export function watchLink(): string {
-  return `${location.origin}/${groupId ? `?group=${encodeURIComponent(groupId)}` : ''}`;
+  return `${location.origin}/welcome${groupId ? `?group=${encodeURIComponent(groupId)}` : ''}`;
 }
 
 export async function copyText(text: string, done = 'Copied') {
