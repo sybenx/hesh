@@ -42,6 +42,7 @@ export const IconChevron = (p: { size?: number; dir?: 'down' | 'left' | 'right' 
 export const IconSend = (p: { size?: number }) => <S {...p} d="M5 12h13M13 6l6 6-6 6" />;
 export const IconPin = (p: { size?: number }) => <S {...p} d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" />;
 export const IconBell = (p: { size?: number }) => <S {...p} d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15Z M10 20.5a2 2 0 0 0 4 0" />;
+export const IconSearch = (p: { size?: number }) => <S {...p} d="M10.5 17.5a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z M15.5 15.5 20.5 20.5" />;
 export const IconLift = (p: { size?: number }) => <S {...p} d="M3 5l18 4M12 7v5M8 12h8v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2Z" />;
 export const IconShare = (p: { size?: number }) => <S {...p} d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" />;
 export const IconMore = (p: { size?: number }) => <S {...p} stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01" />;

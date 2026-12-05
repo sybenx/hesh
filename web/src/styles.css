@@ -698,6 +698,21 @@ html.page #ui { position: static; pointer-events: auto; }
 .runs-lifts .status-list li { padding: 10px 0; }
 .runs-lifts .status-list .list-main b { font-weight: 600; }
 .lift-ico { color: #4a515c; }
+.list-search {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; color: var(--muted);
+  margin: -8px -18px; padding: 8px 18px; background: rgba(255, 255, 255, 0.97);
+}
+.list-search > svg { position: absolute; left: 30px; pointer-events: none; }
+.list-search input {
+  flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 10px 38px; border-radius: 12px; border: 1px solid rgba(20, 26, 36, 0.12);
+  background: #fff; color: var(--text); outline: none; -webkit-appearance: none; appearance: none;
+}
+.list-search input:focus { border-color: #1b1f26; }
+.list-search input::-webkit-search-cancel-button { display: none; }
+.list-search-clear { position: absolute; right: 26px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--press); color: var(--text); }
+/* Searching keeps the panel at full height so it doesn't jump while typing. */
+.runs-lifts.is-searching { height: calc(var(--app-h, 700px) * 0.88); }
+.runs-lifts .dialog-body > p.list-none { color: var(--muted); text-align: center; padding: 18px 0 6px; }
 .sort-row { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; margin: -4px -18px 0; padding: 0 18px; }
 .sort-row::-webkit-scrollbar { display: none; }
 .sort-row button { flex: none; padding: 6px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: var(--muted); background: var(--press); }

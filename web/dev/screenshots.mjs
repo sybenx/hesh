@@ -845,6 +845,27 @@ try {
       await page.locator('.runs-lifts [role="tab"]', { hasText: 'Runs' }).click();
       ok(await page.locator('.runs-lifts .sort-row button.on').textContent() === 'Easiest', 'the sort choice is remembered');
       await sortBy('By area');
+      // Search: any words of the name or area, in any order, ignoring case and punctuation.
+      const names = () => page.locator('.runs-lifts .status-list li b').allTextContents();
+      const find = page.locator('.runs-lifts .list-search input');
+      await find.fill('KES');
+      const kes = await names();
+      await find.fill('catwalk east');
+      const cat = await names();
+      await shot('status-list-search', 300);
+      await find.fill('zzz');
+      const none = await page.locator('.runs-lifts .list-none').textContent();
+      await page.locator('.runs-lifts .list-search-clear').click();
+      const all = await names();
+      await page.locator('.runs-lifts [role="tab"]', { hasText: 'Lifts' }).click();
+      await find.fill('gondola 7');
+      const gon = await names();
+      ok(kes.join() === 'Kestrel - Upper' && cat.join() === 'Lower Catwalk' && none === 'No runs match "zzz".' && all.length === 11 && gon.join() === 'Ridge Gondola #7',
+        `search finds runs and lifts by name or area, says when nothing matches, and clears (${kes} / ${cat} / ${none} / ${all.length} / ${gon})`);
+      await page.locator('.runs-lifts .dialog-head .icon-btn').click();
+      await page.locator('.map-menu .menu-open').click().catch(async () => { await page.locator('.ctl[title="Map"]').click(); await page.locator('.map-menu .menu-open').click(); });
+      ok(await find.inputValue() === '', 'closing the list clears the search');
+      await page.locator('.runs-lifts [role="tab"]', { hasText: 'Runs' }).click();
       await page.locator('.runs-lifts .dialog-head .icon-btn').click();
       // Someone shares a newer status: the map and chip follow.
       const stUrl = BASE + '/api/resorts/6f1c1b1e-1a2b-4c3d-8e9f-0000000000a1/status';

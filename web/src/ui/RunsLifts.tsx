@@ -6,7 +6,7 @@ import { DIFFICULTY_COLOR } from '../map/style';
 import { state, update } from '../store';
 import { useEscape, useStore } from './common';
 import { fmt } from './format';
-import { IconClose, IconLift } from './icons';
+import { IconClose, IconLift, IconSearch } from './icons';
 
 // The status page's difficulty words to the map's trail marks.
 const DIFF: Record<string, { color: string; shape: 'dot' | 'sq' | 'dia'; double?: boolean }> = {
@@ -72,6 +72,16 @@ function grouped<T extends { area?: string }>(items: T[], byArea: boolean, other
   return list.length > 1 ? list : [['', items]];
 }
 
+/** Lowercase words without accents or punctuation: "Ridge Gondola #7" -> "ridge gondola 7". */
+const plain = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** Every typed word appears in the name or the area, in any order. */
+function matches(item: { name: string; area?: string }, words: string[]): boolean {
+  if (!words.length) return true;
+  const hay = plain(item.name + ' ' + (item.area ?? ''));
+  return words.every((w) => hay.includes(w));
+}
+
 export function statusUrl(): string | null {
   const id = state.pkg?.resort.id;
   return state.pkg?.resort.status_url ?? state.resorts.find((r) => r.id === id)?.status_url ?? state.trip?.resort.status_url ?? null;
@@ -88,7 +98,8 @@ export function RunsLifts() {
     try { localStorage.setItem(SORT_KEY, JSON.stringify(next)); } catch { /* fine */ }
   };
   const open = s.panel === 'status';
-  const close = () => update({ panel: null });
+  const [query, setQuery] = useState('');
+  const close = () => { setQuery(''); update({ panel: null }); };
   useEscape(close, open);
   if (!open) return null;
   const st = s.resortStatus && s.resortStatus.resort_id === s.pkg?.resort.id ? s.resortStatus : null;
@@ -132,12 +143,16 @@ export function RunsLifts() {
     if (sort === 'hard') return hard(a) - hard(b) || open || byName(a, b);
     return open || byName(a, b);
   };
-  const liftGroups = grouped([...st.lifts].sort(liftOrder), sort === 'area', 'Other lifts');
-  const runGroups = grouped([...st.runs].sort(runOrder), sort === 'area', 'Other runs');
+  const words = plain(query).split(' ').filter(Boolean);
+  const lifts = st.lifts.filter((l) => matches(l, words));
+  const runs = st.runs.filter((r) => matches(r, words));
+  const liftGroups = grouped(lifts.sort(liftOrder), sort === 'area', 'Other lifts');
+  const runGroups = grouped(runs.sort(runOrder), sort === 'area', 'Other runs');
+  const none = (tab === 'lifts' ? lifts : runs).length === 0;
   return (
     <>
       <div class="scrim" onClick={close} />
-      <section class="dialog glass runs-lifts" role="dialog" aria-label="Runs and lifts">
+      <section class={`dialog glass runs-lifts${query ? ' is-searching' : ''}`} role="dialog" aria-label="Runs and lifts">
         {head}
         <div class="dialog-body">
           <p class="status-sum"><b>{runsOpen} of {st.runs.length} runs</b> and <b>{liftsOpen} of {st.lifts.length} lifts</b> open</p>
@@ -145,12 +160,21 @@ export function RunsLifts() {
             <button role="tab" aria-selected={tab === 'lifts'} class={tab === 'lifts' ? 'on' : ''} onClick={() => setTab('lifts')}>Lifts</button>
             <button role="tab" aria-selected={tab === 'runs'} class={tab === 'runs' ? 'on' : ''} onClick={() => setTab('runs')}>Runs</button>
           </div>
+          <label class="list-search">
+            <IconSearch size={18} />
+            <input type="search" value={query} placeholder={tab === 'lifts' ? 'Find a lift' : 'Find a run'} aria-label={tab === 'lifts' ? 'Find a lift' : 'Find a run'}
+              autoComplete="off" autoCorrect="off" spellcheck={false} enterKeyHint="search"
+              onInput={(e) => setQuery((e.currentTarget as HTMLInputElement).value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur(); }} />
+            {query && <button type="button" class="list-search-clear" aria-label="Clear" onClick={() => setQuery('')}><IconClose size={14} /></button>}
+          </label>
           <div class="sort-row" role="radiogroup" aria-label="Sort">
             {SORTS[tab].map((o) => (
               <button key={o.id} role="radio" aria-checked={sort === o.id} class={sort === o.id ? 'on' : ''} onClick={() => pickSort(o.id)}>{o.label}</button>
             ))}
           </div>
-          {tab === 'lifts' ? liftGroups.map(([area, lifts]) => (
+          {none && <p class="list-none">No {tab} match "{query.trim()}".</p>}
+          {none ? null : tab === 'lifts' ? liftGroups.map(([area, lifts]) => (
             <div class="field" key={'l' + area}>
               {area && <span class="label">{area}</span>}
               <ul class="list status-list">
