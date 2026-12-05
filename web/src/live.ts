@@ -22,8 +22,13 @@ function newestFirst(trips: Trip[]): Trip[] {
 }
 
 /** The group's current trip if anyone rode today, else the most recent one. */
+/**
+ * The trip the map opens on: the one going on now, else the newest. A trip
+ * at a hidden test area (only organizers see those) never wins unless someone
+ * is riding there right now; the day picker still has it.
+ */
 function pickTrip(trips: Trip[]): Trip | null {
-  return trips.find((t) => t.status === 'current') ?? newestFirst(trips)[0] ?? null;
+  return trips.find((t) => t.status === 'current') ?? newestFirst(trips.filter((t) => !t.resort.hidden))[0] ?? null;
 }
 
 // The last trip list, so the map opens with no signal even where the
@@ -128,7 +133,7 @@ export function refreshTripsSoon(delay = 1500) {
 export async function lookAtResort(id: string) {
   update({ lookResort: id });
   // Remembered for this visit only.
-  try { sessionStorage.setItem('corduroy.lookResort', id); } catch { /* fine */ }
+  try { localStorage.setItem('corduroy.lookResort', id); } catch { /* fine */ }
   const pkg = await keepTrying(() => api.pkg(id), { label: 'resort package', stillWanted: () => state.lookResort === id && !state.trip });
   if (!pkg || state.lookResort !== id || state.trip) return;
   resortShown = id;
@@ -210,10 +215,10 @@ async function showEmptyState() {
   if (!res || state.trip) return;
   const resorts = [...res.resorts].sort((a, b) => a.name.localeCompare(b.name));
   update({ resorts });
-  // The resort looked at last time (maybe saved for no signal), else the first.
+  // The resort looked at last time (kept across app restarts), else the first real one (not a hidden test area).
   let last: string | null = null;
-  try { last = sessionStorage.getItem('corduroy.lookResort'); } catch { /* fine */ }
-  const first = resorts.find((r) => r.id === last) ?? resorts[0];
+  try { last = localStorage.getItem('corduroy.lookResort'); } catch { /* fine */ }
+  const first = resorts.find((r) => r.id === last) ?? resorts.find((r) => !r.hidden) ?? resorts[0];
   if (first && !state.lookResort) void lookAtResort(first.id);
 }
 
