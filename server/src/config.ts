@@ -1,4 +1,5 @@
 import { join, resolve } from 'node:path';
+import { DEFAULT_SKI_AREAS_URL } from './skiareas.js';
 
 function num(name: string, def: number): number {
   const v = process.env[name];
@@ -39,6 +40,8 @@ export interface Config {
   backupHour: number;
   /** New photos and videos are refused below this much free space in <data>. */
   minFreeBytes: number;
+  /** OpenSkiMap's ski_areas.geojson, for "At <ski area>?" (0.9.0). Null: never download (tests). */
+  skiAreasUrl: string | null;
 }
 
 export function loadConfig(overrides: Partial<Config> = {}): Config {
@@ -69,9 +72,13 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     backupKeep: num('BACKUP_KEEP', 14),
     backupHour: num('BACKUP_HOUR', 3),
     minFreeBytes: num('MIN_FREE_BYTES', 5 * 1024 ** 3),
+    // Empty turns the download off.
+    skiAreasUrl: process.env.SKI_AREAS_URL === undefined ? DEFAULT_SKI_AREAS_URL : process.env.SKI_AREAS_URL || null,
   };
   const cfg = { ...base, ...overrides };
   if (overrides.dataDir) {
+    // A data folder given in code (tests, the CLI): no downloads unless asked.
+    if (overrides.skiAreasUrl === undefined) cfg.skiAreasUrl = null;
     cfg.dbPath = overrides.dbPath ?? join(dataDir, 'corduroy.db');
     cfg.packagesDir = overrides.packagesDir ?? join(dataDir, 'packages');
     cfg.apkDir = overrides.apkDir ?? join(dataDir, 'apk');

@@ -160,6 +160,26 @@ struct APIClient {
         _ = try await send(r)
     }
 
+    // MARK: - At <ski area>? (0.9.0)
+
+    struct SkiArea: Codable, Equatable { var id: String; var name: String }
+    struct SkiAreaHere: Codable {
+        var skiArea: SkiArea?
+        var resortId: String?
+        enum CodingKeys: String, CodingKey { case skiArea = "ski_area", resortId = "resort_id" }
+    }
+
+    /// The ski area at a spot, and a resort of this server already there.
+    func skiAreaHere(lat: Double, lon: Double) async throws -> SkiAreaHere {
+        let q = [URLQueryItem(name: "lat", value: String(lat)), URLQueryItem(name: "lon", value: String(lon))]
+        return try await decode(SkiAreaHere.self, send(request("api/ski-areas/here", query: q, timeout: 10)))
+    }
+
+    /// Makes a resort from a ski area, for everyone (it tracks at once; the full map follows).
+    func addSkiAreaResort(id: String) async throws -> TrackerResort {
+        try await decode(TrackerResort.self, send(request("api/ski-areas/\(id)/resort", method: "POST", json: Data("{}".utf8), timeout: 20)))
+    }
+
     // MARK: - Media
 
     func createMedia(_ body: MediaCreate) async throws -> MediaUpload {

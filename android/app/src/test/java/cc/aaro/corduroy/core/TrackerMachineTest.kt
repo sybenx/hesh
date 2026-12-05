@@ -73,7 +73,12 @@ class FakePorts : TrackerPorts {
     }
     override fun notifyStopped(reason: StopReason, title: String, text: String) {
         notices += reason to title
+        noticeTexts += text
     }
+    val noticeTexts = mutableListOf<String>()
+    /** Auto start is on: leaving the resort waits for the way back up. */
+    var waitAgain = false
+    override fun waitAfterLeaving() = waitAgain
     override fun save(s: Session) {
         saved = s
     }
@@ -607,6 +612,23 @@ class TrackerMachineTest {
         assertEquals(TrackerState.STOPPED, last.state)
         assertEquals(StopReason.BOUNDARY, last.reason)
         assertEquals(StopReason.BOUNDARY, ports.events.last().reason)
+    }
+
+    @Test fun leavingWithAutoStartWaitsForTheWayBackUp() {
+        ports.waitAgain = true
+        started()
+        feed(301) { i -> fix(lon = farEast + i * 0.00001) }
+        // The day still ends for that stretch: the stop, its event and its notice, then Waiting.
+        assertEquals(StopReason.BOUNDARY, ports.events.last().reason)
+        assertEquals(StopReason.BOUNDARY, ports.notices.single().first)
+        assertEquals("Head back up and Hesh starts again.", ports.noticeTexts.single())
+        assertEquals(TrackerState.WAITING, m.session.state)
+        assertEquals(TrackerState.WAITING, ports.lives.last().state)
+        // Back on the mountain: recording again by itself.
+        clock.advance(tunables.waitingCheckS * 1000L)
+        m.tick()
+        m.onFix(fix())
+        assertTrue(m.session.state.active)
     }
 
     @Test fun badAccuracyFixesOutsideDoNothing() {

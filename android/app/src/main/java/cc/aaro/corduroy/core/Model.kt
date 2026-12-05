@@ -100,6 +100,10 @@ data class Tunables(
     val driveByDwellS: Long = 900,
     /** Auto start (contract 0.8.6): how far past boundary plus buffer each resort's geofence reaches, m. */
     val autoStartMarginM: Double = 3000.0,
+    /** Auto start all day (contract 0.9.1): no auto start before this, minutes after midnight on the resort's clock. */
+    val autoStartFromMin: Int = 420,
+    /** Contract 0.9.1: how far a phone held by the hours rule must move before auto start runs, m. */
+    val autoStartMoveM: Double = 150.0,
     val watchdogS: Long = 600,
 )
 

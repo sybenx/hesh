@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.8.6
+  version: 0.9.1
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -338,6 +338,76 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/TrackerConfig" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/ski-areas/here:
+    get:
+      tags: [tracking]
+      operationId: skiAreaHere
+      summary: The ski area at a spot, and the resort already made from it (0.9.0).
+      description: |
+        For "At <ski area>?" on the map: when the app opens outside every resort the
+        server has, it asks what ski area the phone is in. The server looks
+        in its ski area index (from OpenSkiMap, which is built from
+        OpenStreetMap; downloaded in bulk, no live map API) for a downhill
+        area wherever a resort made from it would auto start: inside its
+        boundary, or within its 500 m buffer plus the group's
+        `auto_start_margin_m` (Tunables), so the ticket booth, the base
+        village and the parking lots count. A point-only area's boundary
+        is a circle of `near_m`. When several match, one containing the
+        spot wins (the smallest), else the nearest boundary. `ski_area`
+        is null outside every one, or
+        when the server has no index yet. `resort_id` is set when one of the
+        server's resorts (boundary plus buffer) already holds the spot, so
+        there is nothing to add.
+      security: [{ riderToken: [] }]
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
+        - { name: lon, in: query, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SkiAreaHere" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /api/ski-areas/{id}/resort:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: A `SkiArea.id` from the index.
+        schema: { type: string, maxLength: 200 }
+    post:
+      tags: [tracking]
+      operationId: addSkiAreaResort
+      summary: Make a resort from a ski area, for everyone (0.9.0).
+      description: |
+        "At <ski area>?" answered Add. Any rider may add one. The server
+        makes the resort at once from the ski area's boundary (a point-only
+        area gets a circle of `near_m`), its timezone from where it is,
+        lifts closing 16:00 and a 500 m buffer, so tracking there works
+        right away, and puts it in every tracker config (so every phone's
+        auto start covers it). The full map (runs, lifts, terrain, photos)
+        is built in the background; `map_building` stays true on the
+        resort until it is in, then `package_version` changes and a
+        `resort` stream event goes out. Asking again for the same ski area
+        returns the same resort (200).
+      security: [{ riderToken: [] }]
+      responses:
+        "200":
+          description: Already made from this ski area.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrackerResort" }
+        "201":
+          description: Made.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TrackerResort" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /api/live:
     post:
@@ -1330,6 +1400,29 @@ components:
         hidden: { type: boolean, description: "Only shown to organizers; true for a hidden resort." }
         status_url: { type: [string, "null"], format: uri, description: "The resort's own run and lift status page, if set." }
         package_version: { type: string }
+        map_building: { type: boolean, description: "0.9.0: made from a ski area and its full map is still being built (boundary only so far). Absent when false." }
+        ski_area_id: { type: string, description: "0.9.0: the ski area (`SkiArea.id`) it was made from, if any." }
+
+    SkiArea:
+      type: object
+      description: A downhill ski area in the server's index (0.9.0).
+      required: [id, name]
+      properties:
+        id: { type: string, description: "Stable id from the index (OpenSkiMap)." }
+        name: { type: string }
+
+    SkiAreaHere:
+      type: object
+      required: [ski_area, resort_id, near_m]
+      properties:
+        ski_area:
+          oneOf:
+            - { $ref: "#/components/schemas/SkiArea" }
+            - { type: "null" }
+        resort_id:
+          type: [string, "null"]
+          description: A resort of this server that already holds the spot.
+        near_m: { type: number, description: "How close a point-only ski area must be to count." }
 
     Trip:
       type: object
@@ -1626,6 +1719,27 @@ components:
           nothing and says nothing; the rider can still press START. The
           rider may turn auto start off on the phone ("Track automatically",
           on by default). Nothing new goes on the wire.
+        - **Auto start all day (0.9.1):** with auto start on, nobody presses
+          START or STOP; the phone keeps it going:
+          - *Leaving:* when the outside rule stops a real session, the
+            tracker goes straight back to Waiting (the stop's `state` event
+            and ping go out first; Waiting goes by ping only), so riding
+            there again the same day records again. Not once every resort's
+            day is over. Leaving the auto start geofence ends that wait, as
+            for any auto start's wait.
+          - *Hours:* an auto start goes ahead only from
+            `auto_start_from_min` (minutes after midnight on the resort's
+            clock) until its lifts close. One that comes earlier or later
+            (arriving at night, the app opened at a slopeside hotel) is
+            held: the phone marks where it is with a circle of
+            `auto_start_move_m` and runs auto start when it leaves that
+            circle within those hours. Leaving it outside them marks the
+            new spot instead; leaving every resort's auto start geofence
+            drops the mark.
+          - *Lifts closed:* a day_over stop with the phone still inside an
+            auto start geofence marks the spot the same way, so a rider who
+            sleeps near the mountain records from when they head out the
+            next morning. Nothing new goes on the wire.
         - **Watchdog:** if the tracker goes quiet for `watchdog_s`, the phone
           tells the rider tracking stopped. A waiting tracker counts as quiet
           when a waiting check is more than `watchdog_s` late.
@@ -1692,6 +1806,8 @@ components:
         waiting_check_s: { type: integer, default: 300, description: "While Waiting, one location check this often (see Waiting above)." }
         drive_by_climb_m: { type: number, default: 100, description: "Climb above the session's lowest point that counts as a first lift ride (see Drive-by above)." }
         auto_start_margin_m: { type: number, default: 3000, description: "How far past a resort's boundary plus buffer its auto start geofence reaches (0.8.6, see Auto start above)." }
+        auto_start_from_min: { type: integer, default: 420, minimum: 0, maximum: 1439, description: "Earliest auto start, in minutes after midnight on the resort's clock: 420 is 07:00 (0.9.1, see Auto start all day above)." }
+        auto_start_move_m: { type: number, default: 150, description: "How far a phone held by the hours rule must move from where it was before auto start runs (0.9.1, see Auto start all day above)." }
         drive_by_dwell_s: { type: integer, default: 900, description: "Time inside the session resort's boundary plus buffer, Riding and Paused added up, after which a session begun from Waiting is no longer a drive-by (0.8.5, see Drive-by above)." }
         watchdog_s: { type: integer, default: 600 }
         battery_low_pct: { type: integer, default: 20 }
@@ -2141,6 +2257,9 @@ components:
         - `rider`: `rider`. A rider joined or changed name, color or avatar.
         - `resort_status`: `resort_id`. Someone shared new run and lift
           status; fetch `/api/resorts/{id}/status`.
+        - `resort` (0.9.0): `resort_id`. A resort was added from a ski area,
+          or its map finished building; fetch `/api/resorts` (and the
+          tracker config) again.
         - `day_updated`: `trip_id`, `date`, `rider_id`. Late data (a detailed
           batch, an original, a FIT import, reprocessed segments) changed that
           day; fetch it again with your `cursor`.
@@ -2148,7 +2267,7 @@ components:
       properties:
         type:
           type: string
-          enum: [snapshot, ping, event, media, media_removed, message, rider, day_updated, resort_status]
+          enum: [snapshot, ping, event, media, media_removed, message, rider, day_updated, resort_status, resort]
         server_time: { $ref: "#/components/schemas/TimeMs" }
         trip: { $ref: "#/components/schemas/Trip" }
         riders: { type: array, items: { $ref: "#/components/schemas/Rider" } }

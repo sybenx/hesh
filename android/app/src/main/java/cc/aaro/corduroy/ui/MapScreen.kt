@@ -265,6 +265,16 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
                 }
             }
 
+            override fun addSkiArea(id: String) {
+                val o = TrackHere.offer.value?.takeIf { it.skiAreaId == id } ?: return
+                TrackHere.accept(app, o)
+            }
+
+            override fun skipSkiArea(id: String) {
+                val o = TrackHere.offer.value?.takeIf { it.skiAreaId == id } ?: return
+                TrackHere.decline(app, o)
+            }
+
             override fun setAutoTrack(on: Boolean) {
                 if (prefs.autoTrack == on) return
                 prefs.autoTrack = on
@@ -313,6 +323,7 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
                 val key = listOf(
                     StatusHub.session.value, StatusHub.starting.value, StatusHub.startingSince.value,
                     StatusHub.refusal.value, StatusHub.battery.value, pageToken(prefs),
+                    TrackHere.offer.value, prefs.autoTrack,
                 )
                 val now = SystemClock.elapsedRealtime()
                 if (key != lastKey || now - lastAt >= 2_000) {
@@ -456,6 +467,9 @@ class AppBridge(private val app: Context, private val prefs: Prefs, private val 
         fun signOut()
         fun setCellUpload(on: Boolean)
         fun setAutoTrack(on: Boolean)
+        /** "At <ski area>?" on the map: Add (make the resort, then start) or Not now (0.9.0). */
+        fun addSkiArea(id: String)
+        fun skipSkiArea(id: String)
         fun allowPhotos()
         fun shareLog()
         fun installUpdate()
@@ -545,6 +559,18 @@ class AppBridge(private val app: Context, private val prefs: Prefs, private val 
     fun setAutoTrack(on: String?) {
         val v = Bridge.flag(on) ?: return
         act("setAutoTrack") { it.setAutoTrack(v) }
+    }
+
+    @JavascriptInterface
+    fun addSkiArea(id: String?) {
+        val v = Bridge.id(id) ?: return
+        act("addSkiArea") { it.addSkiArea(v) }
+    }
+
+    @JavascriptInterface
+    fun skipSkiArea(id: String?) {
+        val v = Bridge.id(id) ?: return
+        act("skipSkiArea") { it.skipSkiArea(v) }
     }
 
     @JavascriptInterface

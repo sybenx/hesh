@@ -1,4 +1,5 @@
-// The landing page at /welcome: open the live map, get the Android app.
+// The landing page at /welcome, where shared links land: open the live map
+// (of the shared group: the query goes along), get the Android app.
 import { useState } from 'preact/hooks';
 import './entry.css';
 import { AppIcon, MountainArt } from './entryParts';
@@ -12,7 +13,7 @@ export function Welcome() {
         <AppIcon />
         <h1 class="en-display">Hesh</h1>
         <p class="en-lede">See where everyone is on the mountain, right now. Replay the day with photos, videos and chat right where they happened.</p>
-        <a class="en-big primary" href="/">Open the live map</a>
+        <a class="en-big primary" href={`/${location.search}`}>Open the live map</a>
         <a class="en-big" href="/corduroy.apk" download="Hesh.apk" onClick={() => setSteps(true)}>Get the Android app</a>
         {steps && (
           <ol class="en-steps" aria-label="Installing on Android">

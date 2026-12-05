@@ -539,6 +539,27 @@ final class TrackerMachineTests: XCTestCase {
         XCTAssertEqual(h.m.gpsMode, .off)
     }
 
+    func testWaitAfterLeavingWaitsForTheWayBackUp() {
+        let h = Harness()
+        h.start()
+        h.advance(1); h.feedHere(north: 0, east: 900)
+        XCTAssertFalse(h.m.waitAfterLeaving(now: h.now), "only right after a boundary stop")
+        for i in 1...400 {
+            h.advance(1)
+            h.tick()
+            h.feedHere(east: 1600 + Double(i) * 10)
+            if h.m.state == .stopped { break }
+        }
+        XCTAssertEqual(h.m.s.stopReason, .boundary)
+        h.clear()
+        XCTAssertTrue(h.m.waitAfterLeaving(now: h.now))
+        h.collect()
+        XCTAssertEqual(h.m.state, .waiting)
+        XCTAssertEqual(h.pings.last?.state, .waiting)
+        XCTAssertTrue(h.events.isEmpty, "the stop already went out; waiting goes by ping only")
+        XCTAssertFalse(h.m.waitAfterLeaving(now: h.now))
+    }
+
     func testOneBadFixDoesNothing() {
         let h = Harness()
         h.start()
@@ -1088,4 +1109,32 @@ extension TestResort {
     }
 
     static func inside(_ f: Fix) -> Bool { inside(f.point) }
+}
+
+/// Auto start all day (contract 0.9.1): the hours rule and which resort a spot is near.
+final class AutoStartRulesTests: XCTestCase {
+    func testStartsFromSevenUntilTheLiftsClose() {
+        let r = TestResort.resort()
+        let t = TestResort.tunables()
+        XCTAssertEqual(t.autoStartFrom, 420)
+        XCTAssertFalse(AutoStartRules.inHours(r, now: ms(2026, 12, 7, 2, 0), tunables: t), "a night arrival waits for the morning")
+        XCTAssertFalse(AutoStartRules.inHours(r, now: ms(2026, 12, 7, 6, 59), tunables: t))
+        XCTAssertTrue(AutoStartRules.inHours(r, now: ms(2026, 12, 7, 7, 0), tunables: t))
+        XCTAssertTrue(AutoStartRules.inHours(r, now: ms(2026, 12, 7, 15, 59), tunables: t))
+        XCTAssertFalse(AutoStartRules.inHours(r, now: ms(2026, 12, 7, 16, 0), tunables: t), "lifts closed")
+        var early = t
+        early.autoStartFromMin = 360
+        XCTAssertTrue(AutoStartRules.inHours(r, now: ms(2026, 12, 7, 6, 0), tunables: early))
+        XCTAssertTrue(AutoStartRules.inHours(TestResort.resort(timezone: "Mars/Olympus"), now: ms(2026, 12, 7, 2, 0), tunables: t),
+                      "an unreadable zone holds nothing back")
+    }
+
+    func testNearMeansInsideTheAutoStartRegion() {
+        let cfg = TestResort.config()
+        // 3 km north of the middle: inside (about 1.4 km + 500 m buffer + 3 km margin).
+        let village = TestResort.coord(north: 3000, east: 0)
+        XCTAssertEqual(AutoStartRules.near(cfg, lat: village.lat, lon: village.lon)?.resort.id, TestResort.resortID)
+        let home = TestResort.coord(north: 10_000, east: 0)
+        XCTAssertNil(AutoStartRules.near(cfg, lat: home.lat, lon: home.lon))
+    }
 }

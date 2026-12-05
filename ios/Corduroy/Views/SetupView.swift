@@ -77,7 +77,7 @@ struct SetupView: View {
 
     private var lede: String {
         guard mode == .first else { return "Hesh asks once for each. Anything you skipped can be turned on here." }
-        return "\(Texts.taps(rows.count)) now, and Hesh runs all day on its own. At the mountain you just tap Start."
+        return "\(Texts.taps(rows.count)) now, and Hesh runs all day on its own. It starts by itself when you reach the mountain."
     }
 
     // MARK: - Rows

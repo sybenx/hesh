@@ -22,7 +22,7 @@ class TrackerUiTest {
 
     private val keys = setOf(
         "v", "state", "resort_id", "since_ms", "stop_reason", "stopped_at_ms",
-        "battery_pct", "charging", "low_power", "day_ends_at_ms", "setup_needed",
+        "battery_pct", "charging", "low_power", "day_ends_at_ms", "setup_needed", "ski_area", "auto_track",
     )
 
     @Test fun idleWhenNeverStarted() {
@@ -36,6 +36,15 @@ class TrackerUiTest {
         assertFalse(o.getBoolean("charging"))
         assertFalse(o.getBoolean("low_power"))
         assertFalse(o.getBoolean("setup_needed"))
+        assertTrue(o.isNull("ski_area"))
+        assertFalse(o.getBoolean("auto_track"))
+    }
+
+    @Test fun offersTheSkiAreaAndSaysWhetherAutoStartIsOn() {
+        val o = state(Session()) { it.copy(skiArea = "osm-powder" to "Powder Mountain", autoTrack = true) }
+        assertEquals("osm-powder", o.getJSONObject("ski_area").getString("id"))
+        assertEquals("Powder Mountain", o.getJSONObject("ski_area").getString("name"))
+        assertTrue(o.getBoolean("auto_track"))
     }
 
     @Test fun startingShowsAsWaiting() {

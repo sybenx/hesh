@@ -35,6 +35,29 @@ def region_pbf(region: str, cache: Path, max_age_h: float = 20, refresh: bool = 
                     max_age_s=0 if refresh else None if cached else max_age_h * 3600)
 
 
+def auto_region(lon: float, lat: float, cache: Path) -> str:
+    """The smallest Geofabrik extract holding a point, e.g. north-america/us/utah, from
+    Geofabrik's own index (cached for a week). For `"geofabrik_region": "auto"`."""
+    idx = download(f"{GEOFABRIK}/index-v1.json", cache / "osm" / "geofabrik-index-v1.json", max_age_s=7 * 24 * 3600)
+    data = json.loads(idx.read_text())
+    pt = ogr.Geometry(ogr.wkbPoint)
+    pt.AddPoint_2D(lon, lat)
+    best, best_area = None, float("inf")
+    for f in data.get("features", []):
+        url = ((f.get("properties") or {}).get("urls") or {}).get("pbf") or ""
+        if not f.get("geometry") or not url.startswith(GEOFABRIK + "/") or not url.endswith("-latest.osm.pbf"):
+            continue
+        g = ogr.CreateGeometryFromJson(json.dumps(f["geometry"]))
+        if g is None or not g.Contains(pt):
+            continue
+        a = g.GetArea()
+        if a < best_area:
+            best, best_area = url[len(GEOFABRIK) + 1:-len("-latest.osm.pbf")], a
+    if not best:
+        raise SystemExit(f"no Geofabrik extract holds {lat:.4f}, {lon:.4f}")
+    return best
+
+
 def extract_timestamp(pbf: Path) -> str | None:
     """When the extract's data was cut (its replication timestamp), e.g.
     2026-12-01T21:21:52Z. None if the file does not say."""

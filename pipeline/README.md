@@ -105,7 +105,7 @@ cd pipeline && nice -n 10 python3 -m corduroy_pipeline build resorts/vail.json
 | `slug` | output folder name (default from `name`) |
 | `id` | resort UUID for the manifest (default: a stable UUIDv5 of the slug; the server may overwrite it) |
 | `name`, `timezone`, `lifts_close`, `buffer_m` | copied into `manifest.resort` |
-| `geofabrik_region` | path on download.geofabrik.de without `-latest.osm.pbf`, e.g. `europe/alps` or `north-america/us/utah`. Leave it out for no runs and lifts |
+| `geofabrik_region` | path on download.geofabrik.de without `-latest.osm.pbf`, e.g. `europe/alps` or `north-america/us/utah`; `auto` picks the smallest extract holding the boundary (from Geofabrik's index; needs a `boundary.file`). Leave it out for no runs and lifts |
 | `boundary.file` | a GeoJSON file (FeatureCollection, Feature or geometry; all polygons are merged). Relative to the config |
 | `boundary.osm_winter_sports_area` | `{"names": [...]}` and/or `{"ids": ["way/123", "relation/456"]}`; every match is merged |
 | `feature_margin_m` | how far past the boundary runs and lifts are kept (default `buffer_m`) |
@@ -126,6 +126,23 @@ cd pipeline && nice -n 10 python3 -m corduroy_pipeline build resorts/vail.json
 
 Terrain and imagery are US-only (3DEP, NAIP). Elsewhere, build with
 `--no-terrain --no-imagery` until a global source is added.
+
+## Builds the server asks for
+
+A resort added from the app ("Skiing here?") starts with only its boundary.
+The server leaves a config for its full map in
+`<data>/map-builds/requests/` (with `"geofabrik_region": "auto"`, terrain and
+imagery only inside the US). `build-requests.sh` builds each one into
+`<data>/map-builds/out/<slug>/` and writes a result file; the server imports
+it within a minute. Run it from cron on the server's machine:
+
+```
+*/5 * * * * CORDUROY_DATA=/path/to/data /path/to/hesh/pipeline/build-requests.sh >> /tmp/hesh-builds.log 2>&1
+```
+
+One build runs at a time (`flock`). A failed build leaves the boundary-only
+map. To try again, build it by hand (see Adding a resort) and bring it in
+with the server's `resort import --dir <package> --id <resort id>`.
 
 ## A test area from a private boundary file
 

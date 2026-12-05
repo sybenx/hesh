@@ -1,10 +1,11 @@
 // Recording, inside the Android app: cards over the map for each state of
-// this phone's tracker. Start skiing (MapStart), Waiting, AutoStopped at the
-// bottom; BatterySaver, BatteryStop and LocationOff under the top bar;
-// StopConfirm as a dialog (opened from You with askToStop()).
-import { inApp, openLocationSettings, startAnyway, startSkiing, stopSkiing, type TrackerUiState } from '../nativeApp';
+// this phone's tracker. Recording starts and stops on its own, so there is no
+// Stop: "At <ski area>?" (SkiAreaCard), Start skiing (MapStart, only when auto
+// start can't run), Waiting, AutoStopped at the bottom; BatterySaver,
+// BatteryStop and LocationOff under the top bar.
+import { addSkiArea, inApp, openLocationSettings, skipSkiArea, startAnyway, startSkiing, type TrackerUiState } from '../nativeApp';
 import { state, update } from '../store';
-import { useEscape, useStore } from './common';
+import { useStore } from './common';
 import { fmt } from './format';
 import { IconCheck, IconLocationOff } from './icons';
 
@@ -28,19 +29,41 @@ const dismiss = (key: string) => {
 };
 
 /** Which bottom card the tracker wants instead of the timeline, if any. */
-export function recordingBottom(): 'start' | 'waiting' | 'stopped' | null {
+export function recordingBottom(): 'here' | 'start' | 'waiting' | 'stopped' | null {
   const t = state.tracker;
   if (!inApp() || !t) return null;
   if (t.state === 'waiting') return 'waiting';
   if (t.state === 'stopped' && (t.stop_reason === 'day_over' || t.stop_reason === 'boundary') && !state.dismissed.has(`auto:${t.stopped_at_ms}`)) return 'stopped';
-  if (t.state === 'idle') return 'start';
+  // At a ski area with no resort yet: "At <name>?" where Start skiing was.
+  const here = t.ski_area ? 'here' : null;
+  // Auto start covers it (leaving and coming back included); Start only when it won't fire:
+  // turned off, not allowed, after a STOP today, or an older app that doesn't say.
+  const start = t.auto_track === true ? null : 'start';
+  if (t.state === 'idle') return here ?? start;
   if (t.state === 'stopped') {
-    // Stopped for low battery: the top card says so first; after OK, Start.
-    if (t.stop_reason === 'low_battery' && !state.dismissed.has(`bstop:${t.stopped_at_ms}`)) return null;
+    // Stopped for low battery: the top card says so first; after OK, Start (auto start won't restart it).
+    if (t.stop_reason === 'low_battery') return state.dismissed.has(`bstop:${t.stopped_at_ms}`) ? here ?? 'start' : null;
     if (t.stop_reason === 'location_off') return null;
-    return 'start';
+    return here ?? start;
   }
   return null;
+}
+
+/** "At <ski area>?": a mountain the group has no map for yet. Add makes it for everyone and starts. */
+export function SkiAreaCard() {
+  const s = useStore();
+  const a = s.tracker?.ski_area;
+  if (!a) return null;
+  return (
+    <div class="rec-body">
+      <span>
+        <b class="rec-title">At {a.name}?</b>
+        <small class="rec-text">Add it and Hesh tracks your day here, today and every time after.</small>
+      </span>
+      <button class="start-btn" onClick={() => addSkiArea(a.id)}><i aria-hidden="true" />Add {a.name}</button>
+      <button class="rec-skip" onClick={() => skipSkiArea(a.id)}>Not now</button>
+    </div>
+  );
 }
 
 /** MapStart: Start skiing. */
@@ -55,7 +78,7 @@ export function StartCard() {
   );
 }
 
-/** Waiting: started away from every resort. Cancel sits in the row. */
+/** Waiting: on the way to a mountain. It ends on its own (left the area, lifts closed). */
 export function WaitingCard() {
   return (
     <div class="rec-row">
@@ -64,7 +87,6 @@ export function WaitingCard() {
         <b class="rec-title">Ready when you get there</b>
         <small class="rec-text">Recording begins when you reach a mountain.</small>
       </span>
-      <button class="btn small" onClick={stopSkiing}>Cancel</button>
     </div>
   );
 }
@@ -83,7 +105,7 @@ export function AutoStoppedCard() {
           <span class="rec-ico"><IconCheck size={20} /></span>
           <span class="grow-col">
             <b class="rec-title">The lifts are closed for today</b>
-            <small class="rec-text">Every mountain has closed for the day. Tap Start skiing tomorrow and Hesh takes it from there.</small>
+            <small class="rec-text">{t.auto_track === true ? 'Every mountain has closed for the day. Hesh starts again when you get there tomorrow.' : 'Every mountain has closed for the day. Tap Start skiing tomorrow and Hesh takes it from there.'}</small>
           </span>
         </div>
         <div class="card-actions bare">
@@ -93,6 +115,8 @@ export function AutoStoppedCard() {
       </div>
     );
   }
+  // Auto start on: it comes back by itself, so no Start again.
+  const auto = t.auto_track === true;
   const why = t.stop_reason === 'boundary'
     ? `You left ${resortName(t) ?? 'the resort'}, so Hesh stopped on its own.`
     : 'The lifts closed, so Hesh stopped on its own.';
@@ -102,12 +126,12 @@ export function AutoStoppedCard() {
         <span class="rec-ico"><IconCheck size={20} /></span>
         <span class="grow-col">
           <b class="rec-title">{at ? `Recording stopped at ${fmt.clock(at)}` : 'Recording stopped'}</b>
-          <small class="rec-text">{why} Still skiing? Start again.</small>
+          <small class="rec-text">{auto ? why : `${why} Still skiing? Start again.`}</small>
         </span>
       </div>
       <div class="card-actions bare">
         <button class="btn primary" onClick={() => { dismiss(`auto:${t.stopped_at_ms}`); update({ panel: 'summary' }); }}>See your day</button>
-        <button class="btn" onClick={tapStart}>Start again</button>
+        {auto ? <button class="btn" onClick={() => dismiss(`auto:${t.stopped_at_ms}`)}>OK</button> : <button class="btn" onClick={tapStart}>Start again</button>}
       </div>
     </div>
   );
@@ -153,7 +177,6 @@ export function TopRecordCard() {
         </div>
         <div class="card-actions bare">
           <button class="btn primary" onClick={openLocationSettings}>Turn on location</button>
-          <button class="btn" onClick={stopSkiing}>Done for today</button>
         </div>
       </section>
     );
@@ -202,32 +225,4 @@ export function TopRecordCard() {
     );
   }
   return null;
-}
-
-/** Open "Done for the day?" (from You's Stop). */
-export function askToStop() {
-  update({ panel: 'stop' });
-}
-
-/** StopConfirm: Hesh stops on its own, so stopping by hand is for heading home early. */
-export function StopConfirm() {
-  const s = useStore();
-  const open = s.panel === 'stop';
-  const keep = () => update({ panel: 'you' });
-  useEscape(keep, open);
-  if (!open) return null;
-  const name = resortName(s.tracker) ?? 'the resort';
-  return (
-    <>
-      <div class="scrim" onClick={keep} />
-      <section class="dialog glass stop-confirm" role="alertdialog" aria-label="Done for the day?">
-        <div class="dialog-body">
-          <h2 class="dialog-title">Done for the day?</h2>
-          <p>Hesh already stops on its own when you leave {name} or the lifts close, and pauses while you're at lunch. Stop now only if you're heading home early.</p>
-          <button class="btn big primary" onClick={keep}>Keep recording</button>
-          <button class="btn big" onClick={() => { stopSkiing(); update({ panel: null }); }}>Stop for today</button>
-        </div>
-      </section>
-    </>
-  );
 }

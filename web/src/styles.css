@@ -608,6 +608,7 @@ html.page #ui { position: static; pointer-events: auto; }
 .start-btn i { width: 12px; height: 12px; border-radius: 50%; background: var(--brand-track); box-shadow: 0 0 0 4px rgba(62, 198, 255, 0.25); }
 .start-btn:active { transform: scale(0.99); opacity: 0.92; }
 .rec-note { text-align: center; font-size: 13px; color: var(--muted); line-height: 1.4; }
+.rec-skip { align-self: center; min-height: 40px; padding: 0 14px; font-size: 14px; font-weight: 600; color: var(--muted); }
 .rec-row { display: flex; align-items: center; gap: var(--gap); padding: 14px; }
 .rec-row.bare { padding: 0; align-items: flex-start; }
 .rec-title { display: block; font-size: 16px; font-weight: 700; }
@@ -621,9 +622,7 @@ html.page #ui { position: static; pointer-events: auto; }
 .wait-dot i:first-child { inset: 0; background: var(--brand-track); opacity: 0.25; animation: pulse 2.2s ease-out infinite; }
 .wait-dot i:last-child { inset: 8px; background: var(--rider-04); border: 2.5px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
 .top-card { width: 100%; padding: 14px; display: flex; flex-direction: column; gap: var(--gap); animation: rise 0.22s cubic-bezier(0.2, 0.9, 0.3, 1); }
-.stop-confirm .dialog-body { padding: 20px 18px 18px; gap: var(--space-10); }
 .dialog-title { font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
-.stop-confirm p { color: var(--body-ink) !important; font-size: 15px !important; line-height: 1.5 !important; margin-bottom: 8px; }
 
 /* following a group */
 .follow-banner { display: flex; align-items: center; gap: 9px; padding: 6px 6px 6px 8px; border-radius: var(--radius-pill); }

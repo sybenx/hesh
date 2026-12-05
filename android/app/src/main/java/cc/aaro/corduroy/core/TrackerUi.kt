@@ -29,6 +29,10 @@ object TrackerUi {
         val setupNeeded: Boolean = false,
         /** Last time the running tracker showed it was alive. */
         val lastAliveAt: Long = 0,
+        /** A ski area the phone is at with no resort yet, as id to name: the map offers "At <name>?" (0.9.0). */
+        val skiArea: Pair<String, String>? = null,
+        /** Recording will start by itself on reaching a mountain: auto start on, allowed, and not quieted by a STOP today (0.8.6). */
+        val autoTrack: Boolean = false,
     )
 
     private data class Shown(
@@ -56,6 +60,8 @@ object TrackerUi {
             put("low_power", s.state.running && s.lowPower)
             put("day_ends_at_ms", shown.dayEndsAt ?: JSONObject.NULL)
             put("setup_needed", i.setupNeeded)
+            put("ski_area", i.skiArea?.let { (id, name) -> JSONObject().put("id", id).put("name", name) } ?: JSONObject.NULL)
+            put("auto_track", i.autoTrack)
         }
     }
 

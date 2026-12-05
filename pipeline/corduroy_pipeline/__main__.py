@@ -142,8 +142,8 @@ def build(args) -> None:
         bsrc = {"source": "file"}  # the path stays out of the package
     elif "osm_winter_sports_area" in b:
         from . import osm
-        if not region:
-            raise SystemExit("an OSM boundary needs geofabrik_region")
+        if not region or region == "auto":
+            raise SystemExit("an OSM boundary needs geofabrik_region (not auto)")
         pbf = osm.region_pbf(region, cache, refresh=args.refresh_osm, cached=args.cached_osm)
         q = b["osm_winter_sports_area"]
         names = q.get("names") or ([q["name"]] if q.get("name") else [])
@@ -159,6 +159,11 @@ def build(args) -> None:
         {"type": "Feature", "properties": {"name": cfg["name"]}, "geometry": geo.to_geojson(boundary)}]},
         compact=True)
     log(f"boundary: {bsrc['area_km2']} km2, bbox {bbox}")
+    if region == "auto":
+        from . import osm
+        region = osm.auto_region((bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2, cache)
+        log(f"osm: extract for this spot is {region}")
+        info["config"] = {**cfg, "geofabrik_region": region}
     if bsrc["source"] == "osm":
         attribution.append(ATTR_OSM)
     timings["boundary_s"] = round(time.time() - t, 1)

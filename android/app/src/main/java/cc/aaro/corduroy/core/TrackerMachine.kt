@@ -50,6 +50,14 @@ interface TrackerPorts {
     /** A waiting check began: the moment to pick up new settings (a resort added during the day). */
     fun waitingCheck() {}
 
+    /**
+     * Asked when the boundary rule stops a day: true when auto start is on
+     * (and not quieted by a STOP today), so the phone waits for the rider to
+     * head back up instead of staying stopped. The phone treats that wait as
+     * an auto start's: leaving the area around the resort ends it.
+     */
+    fun waitAfterLeaving(): Boolean = false
+
     /** Tracking ended: release GPS, sensors and the foreground service. */
     fun finished()
 
@@ -1027,7 +1035,19 @@ class TrackerMachine(
         enterWaiting(now, "Drove past $place", leftResortId = s.resortId)
     }
 
-    private fun stop(reason: StopReason) {
+    /**
+     * The boundary rule ended a real day. With auto start on, back to Waiting
+     * right after the stop, so riding there again later the same day starts
+     * recording by itself (the geofence around the resort won't fire again
+     * while the phone is still inside it). Not once every resort's day is over.
+     */
+    private fun leftResort(now: Long) {
+        val again = waitEnd(config, now) > now && ports.waitAfterLeaving()
+        stop(StopReason.BOUNDARY, waitAgain = again)
+        if (again) enterWaiting(clock.now(), "Left ${session.reason.removePrefix("You left ")}")
+    }
+
+    private fun stop(reason: StopReason, waitAgain: Boolean = false) {
         val now = clock.now()
         val s = session
         // A day-over noticed late is reported at the day-over moment.
@@ -1038,7 +1058,7 @@ class TrackerMachine(
             StopReason.BOUNDARY -> Triple(
                 "You left $place",
                 "Recording stopped: you left $place",
-                "Still skiing? Open Hesh and tap Start.",
+                if (waitAgain) "Head back up and Hesh starts again." else "Still skiing? Open Hesh and tap Start.",
             )
             StopReason.DAY_OVER -> Triple(
                 "Lifts are closed for today",
@@ -1140,7 +1160,7 @@ class TrackerMachine(
         val out = s.outsideSince
         if (out != null && s.outsideConfirmed && now - out >= t.outsideStopS * 1000) {
             when {
-                real(s) -> stop(StopReason.BOUNDARY)
+                real(s) -> leftResort(now)
                 // Nothing to wait with: stop for the battery rather than wait for a moment.
                 batteryStop(now) != null -> stop(StopReason.LOW_BATTERY)
                 else -> driveBy(now)

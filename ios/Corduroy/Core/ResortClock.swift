@@ -37,6 +37,12 @@ struct ResortClock {
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
+    /// Minutes after local midnight.
+    func minuteOfDay(_ ms: Int64) -> Int {
+        let c = calendar.dateComponents([.hour, .minute], from: ResortClock.date(ms))
+        return (c.hour ?? 0) * 60 + (c.minute ?? 0)
+    }
+
     /// Lifts-close plus `afterMin` on the local day containing `ms`. Nil when `liftsClose` is not HH:MM.
     func dayOverAt(dayOf ms: Int64, liftsClose: String, afterMin: Int) -> Int64? {
         let parts = liftsClose.split(separator: ":")

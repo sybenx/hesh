@@ -562,6 +562,17 @@ struct TrackerMachine {
         enterStopped(.user, now: now, at: now)
     }
 
+    /// Auto start on (0.8.6): right after the boundary rule stopped a day, wait for the rider to head
+    /// back up, since the region around the resort won't fire again while the phone is still inside
+    /// it. Not once every resort's day is over. True when it is Waiting now.
+    @discardableResult
+    mutating func waitAfterLeaving(now: Int64) -> Bool {
+        guard s.state == .stopped, s.stopReason == .boundary, let end = waitingEnd(dayOf: now), end > now else { return false }
+        emit(.log("left \(s.sessionResort?.resort.name ?? "the resort") with auto start on: waiting for the way back up"))
+        enterWaiting(now: now, kind: .waiting)
+        return true
+    }
+
     /// Start anyway (0.8.1), after a battery stop or a START refused for battery: the battery stop
     /// rule is off until the rider's local day ends. The saver still applies. Call before START.
     mutating func allowLowBattery(now: Int64) {

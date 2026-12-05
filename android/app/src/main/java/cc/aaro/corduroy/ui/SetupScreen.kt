@@ -275,7 +275,7 @@ fun SetupScreen(request: SetupRequest, name: String?, onStart: () -> Unit, onDon
 
 /** "Three taps now, and Hesh runs all day on its own..." with the real count. */
 private fun lead(required: Int): String {
-    val rest = "Hesh runs all day on its own. At the mountain you just tap Start."
+    val rest = "Hesh runs all day on its own. It starts by itself when you reach the mountain."
     if (required <= 0) return rest
     val n = listOf("One", "Two", "Three").getOrElse(required - 1) { required.toString() }
     return "$n ${if (required == 1) "tap" else "taps"} now, and $rest"

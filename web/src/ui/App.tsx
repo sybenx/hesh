@@ -12,7 +12,7 @@ import { useStore } from './common';
 import { Controls } from './Controls';
 import { MapMenu } from './MapMenu';
 import { MediaViewer } from './MediaViewer';
-import { askToStop, StopConfirm, TopRecordCard } from './RecordCards';
+import { TopRecordCard } from './RecordCards';
 import { RiderSheet } from './RiderSheet';
 import { RunsLifts } from './RunsLifts';
 import { RidingNow, SaveOffer } from './Timeline';
@@ -86,12 +86,11 @@ export function App() {
       <Bottom />
       <MapMenu />
       <RunsLifts />
-      <StopConfirm />
       <MediaViewer />
 
       {/* Entry screens (the web entry builder's): joining, You, the day picker,
-          sharing, the watcher's menu, a day's summary. You's Stop asks first. */}
-      <EntryScreens onStop={askToStop} />
+          sharing, the watcher's menu, a day's summary. */}
+      <EntryScreens />
       <GroupSheet />
 
       <Toast />

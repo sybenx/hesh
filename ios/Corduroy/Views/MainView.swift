@@ -4,7 +4,8 @@ import SwiftUI
 
 /// The iPhone's one screen: the welcome art where the map would be, a glass top bar (you, and
 /// whether your day is getting through), cards for anything that needs you, and at the bottom
-/// "Open the map" and the Start skiing card, which turns into Waiting, Recording or Stopped.
+/// "Open the map" and the recording card: Waiting, Recording or Stopped, all on their own (no Stop),
+/// with Start skiing only where auto start can't run.
 struct MainView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var tracker: TrackerController
@@ -13,7 +14,6 @@ struct MainView: View {
     @ObservedObject var media: MediaService
     @ObservedObject var account: AccountService
     @State private var showYou = false
-    @State private var confirmStop = false
     @State private var openStatus: StatusPage.Target?
     /// The low battery stop the rider said OK to (its time), so its card stays away.
     @AppStorage("seenBatteryStopAt") private var seenBatteryStopAt: Double = 0
@@ -50,21 +50,12 @@ struct MainView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
             }
-            if confirmStop {
-                stopConfirm
-                    .transition(.opacity)
-                    .zIndex(1)
-            }
         }
         .environment(\.colorScheme, .light)
         .preferredColorScheme(.dark)  // white clock and battery over the navy sky of the art
-        .animation(.easeOut(duration: 0.2), value: confirmStop)
         .fullScreenCover(isPresented: $showYou) {
             YouView(model: model, account: account, tracker: tracker, uploader: uploader, media: media,
-                    notifier: notifier) {
-                showYou = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { confirmStop = true }
-            }
+                    notifier: notifier)
         }
         .sheet(item: $openStatus) { page in
             RunsAndLiftsView(target: page) { status in
@@ -74,16 +65,15 @@ struct MainView: View {
             .environment(\.colorScheme, .light)
             .preferredColorScheme(.light)
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            lookForSkiArea()
+        }
         .onChange(of: s.lowPower) { on in
             if !on { seenBatterySaver = false }
-        }
-        .onChange(of: recording) { on in
-            if !on { confirmStop = false }
         }
         .onAppear {
             #if DEBUG
             if UserDefaults.standard.bool(forKey: "CorduroyTestShowYou") { showYou = true }
-            if UserDefaults.standard.bool(forKey: "CorduroyTestShowStopConfirm") { confirmStop = true }
             #endif
         }
         .task {
@@ -102,6 +92,15 @@ struct MainView: View {
     private var statusPage: StatusPage.Target? {
         StatusPage.pick(resorts: model.config?.resorts ?? [], session: s.sessionResort,
                         tracking: recording, near: tracker.lastKnownFix)
+    }
+
+    /// Outside every resort and not tracking: ask the server whether this is a ski area with no resort yet.
+    private func lookForSkiArea() {
+        guard !active, !tracker.isActive, let fix = tracker.lastKnownFix,
+              Date().timeIntervalSince1970 * 1000 - Double(fix.t) < 30 * 60 * 1000 else { return }
+        let resorts = model.config?.resorts ?? []
+        if resorts.contains(where: { (Boundary(geoJSON: $0.boundary, bufferM: $0.resort.bufferM)?.contains(fix)) ?? false }) { return }
+        Task { await model.checkTrackHere(at: fix) }
     }
 
     private func openMap() {
@@ -189,8 +188,6 @@ struct MainView: View {
             NoticeCard(icon: CardIcon(systemName: "location.slash", tint: Hesh.red, fill: Hesh.redTint), card: card) {
                 Button("Turn on location") { tracker.openSettings() }
                     .buttonStyle(HeshButtonStyle(kind: .primary))
-                Button("Done for today") { tracker.stopTapped() }
-                    .buttonStyle(HeshButtonStyle(kind: .secondary))
             }
         }
         if let p = tracker.problem, !active {
@@ -324,16 +321,91 @@ struct MainView: View {
                 Button("OK") { tracker.clearProblem() }
                     .buttonStyle(HeshButtonStyle(kind: .secondary))
             }
+        } else if let area = model.trackHere, !tracker.starting {
+            skiAreaCard(area)
         } else if let card = Texts.autoStopped(s, clock: tracker.clock), let t = s.note?.t, isToday(t) {
             stoppedCard(card) {
-                Button("Start again") { tracker.startTapped() }
-                    .buttonStyle(HeshButtonStyle(kind: .secondary))
-                    .disabled(tracker.starting)
-                    .accessibilityIdentifier("start-stop")
+                // Auto start brings it back by itself; Start again only where it can't.
+                if !tracker.autoStarts {
+                    Button("Start again") { tracker.startTapped() }
+                        .buttonStyle(HeshButtonStyle(kind: .secondary))
+                        .disabled(tracker.starting)
+                        .accessibilityIdentifier("start-stop")
+                }
             }
+        } else if tracker.autoStarts && !tracker.starting {
+            autoReadyCard
         } else {
             startCard
         }
+    }
+
+    /// Auto start is on: nothing to tap, it starts at the mountain (0.8.6).
+    private var autoReadyCard: some View {
+        let card = Texts.autoReady(resorts: model.config?.resorts ?? [])
+        return HStack(spacing: 14) {
+            Circle()
+                .fill(Hesh.brandTrack)
+                .frame(width: 12, height: 12)
+                .background(Circle().fill(Hesh.brandTrack.opacity(0.25)).frame(width: 20, height: 20))
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(card.title).hesh(16, .bold).foregroundStyle(Hesh.text)
+                Text(card.body).hesh(13.5).foregroundStyle(Hesh.bodyInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+        .padding(14)
+        .glass()
+    }
+
+    /// "At <ski area>?" (0.9.0), where Start skiing was: a mountain the group has no map for yet.
+    private func skiAreaCard(_ area: APIClient.SkiArea) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Texts.skiAreaTitle(area.name)).hesh(16, .bold).foregroundStyle(Hesh.text)
+                Text(model.trackHereFailed ? Texts.skiAreaFailed : Texts.skiAreaBody).hesh(13.5).foregroundStyle(Hesh.bodyInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            Button {
+                Task { if await model.acceptTrackHere() { tracker.startTapped() } }
+            } label: {
+                HStack(spacing: 10) {
+                    if model.addingTrackHere {
+                        ProgressView().tint(.white)
+                        Text("Adding \(area.name)…")
+                    } else {
+                        Circle()
+                            .fill(Hesh.brandTrack)
+                            .frame(width: 12, height: 12)
+                            .background(Circle().fill(Hesh.brandTrack.opacity(0.25)).frame(width: 20, height: 20))
+                        Text("Add \(area.name)")
+                    }
+                }
+                .hesh(18, .bold)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Hesh.text))
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(ScaleStyle())
+            .disabled(model.addingTrackHere)
+            .accessibilityIdentifier("add-ski-area")
+            Button("Not now") { model.declineTrackHere() }
+                .hesh(15, .semibold)
+                .foregroundStyle(Hesh.muted)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .disabled(model.addingTrackHere)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 14)
+        .padding(.bottom, 8)
+        .glass()
     }
 
     private var startCard: some View {
@@ -385,9 +457,6 @@ struct MainView: View {
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
-            Button("Cancel") { tracker.stopTapped() }
-                .buttonStyle(PillButtonStyle())
-                .accessibilityIdentifier("start-stop")
         }
         .padding(14)
         .glass()
@@ -407,10 +476,6 @@ struct MainView: View {
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
-                Button("Stop") { confirmStop = true }
-                    .buttonStyle(PillButtonStyle())
-                    .accessibilityIdentifier("start-stop")
-                    .accessibilityHint("Asks before it stops for the day")
             }
             .padding(14)
             .glass()
@@ -424,45 +489,6 @@ struct MainView: View {
             Button("See your day", action: openMap)
                 .buttonStyle(HeshButtonStyle(kind: .primary))
             other
-        }
-    }
-
-    // MARK: - Stop for today?
-
-    private var stopConfirm: some View {
-        let card = Texts.stopConfirm(resort: s.sessionResort?.resort.name)
-        return ZStack(alignment: .bottom) {
-            Hesh.scrim
-                .ignoresSafeArea()
-                .onTapGesture { confirmStop = false }
-                .accessibilityHidden(true)  // "Keep recording" and the escape gesture do this
-            VStack(alignment: .leading, spacing: 14) {
-                Text(card.title).hesh(19, .bold).foregroundStyle(Hesh.text)
-                Text(card.body).hesh(15).foregroundStyle(Hesh.bodyInk).lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                VStack(spacing: 8) {
-                    Button("Keep recording") { confirmStop = false }
-                        .buttonStyle(HeshButtonStyle(kind: .primary, height: 54))
-                    Button("Stop for today") {
-                        confirmStop = false
-                        tracker.stopTapped()
-                    }
-                    .buttonStyle(HeshButtonStyle(kind: .secondary, height: 54))
-                    .accessibilityIdentifier("confirm-stop")
-                }
-            }
-            .padding(.horizontal, 18)
-            .padding(.top, 20)
-            .padding(.bottom, 18)
-            .background(
-                // Opaque: the Recording card sits right behind the buttons.
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color.white)
-                    .shadow(color: Hesh.shadowInk.opacity(0.12), radius: 12, y: 8)
-            )
-            .padding(.horizontal, 12)
-            .padding(.bottom, 8)
-            .accessibilityAction(.escape) { confirmStop = false }
         }
     }
 

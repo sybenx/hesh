@@ -121,6 +121,8 @@ class MainActivity : ComponentActivity() {
         if (StatusHub.session.value == null) StatusHub.session.value = s
         if (ConfigHub.riderName.value == null) ConfigHub.riderName.value = prefs.riderName
         ConfigHub.refresh(prefs)
+        // At a ski area with no resort yet (contract 0.9.0): offer to track there.
+        TrackHere.check(this)
     }
 }
 

@@ -118,6 +118,9 @@ final class TrackerController: NSObject, ObservableObject {
     /// Region drawn around the pause spot: leaving it wakes the app if iOS had ended it.
     private let pauseRegionRadiusM: CLLocationDistance = 150
     private let regionID = "pause-spot"
+    /// Auto start held by the hours rule (0.9.1): where the phone was. Leaving it within the hours
+    /// starts the tracker. Only while off, so with the pause spot and 19 resorts it stays within 20.
+    private let autoSpotID = "auto-spot"
     /// Regions drawn around resorts while Waiting: entering one checks right away (and relaunches
     /// the app if iOS had ended it). iOS watches at most 20 regions per app.
     private let resortRegionPrefix = "resort:"
@@ -187,7 +190,8 @@ final class TrackerController: NSObject, ObservableObject {
             // registered from the last run, or iOS keeps waking the app for nothing. The resort
             // regions stay while auto start is armed (0.8.6): they are how it starts.
             manager.stopMonitoringSignificantLocationChanges()
-            for r in manager.monitoredRegions where !(autoArmed && r.identifier.hasPrefix(resortRegionPrefix)) {
+            for r in manager.monitoredRegions
+            where !(autoArmed && (r.identifier.hasPrefix(resortRegionPrefix) || r.identifier == autoSpotID)) {
                 manager.stopMonitoring(for: r)
             }
             regionCenter = nil
@@ -317,6 +321,10 @@ final class TrackerController: NSObject, ObservableObject {
     }
 
     /// The phone's local date on which the rider stopped by hand: no auto start again that day.
+    /// Recording will start by itself on reaching a mountain: auto start is on, allowed, and not
+    /// quieted by a STOP today. The home screen drops Start skiing while it is.
+    var autoStarts: Bool { autoArmed && !autoQuietToday }
+
     private var autoQuietToday: Bool { defaults.string(forKey: "autoQuietDate") == Self.localDate() }
 
     /// Waiting only because a resort region started it: leaving that region ends the wait.
@@ -346,6 +354,15 @@ final class TrackerController: NSObject, ObservableObject {
             log.add("tracker", "near \(resortName), but stopped by hand today: no auto start")
             return
         }
+        // Hours (0.9.1): not at night or after the lifts close. Mark the spot; moving off it later starts.
+        if let loc = manager.location, let cfg = machine.config,
+           let r = AutoStartRules.near(cfg, lat: loc.coordinate.latitude, lon: loc.coordinate.longitude),
+           !AutoStartRules.inHours(r.resort, now: nowMs(), tunables: cfg.tunables) {
+            log.add("tracker", "near \(r.resort.name) outside the hours: starting once you head out")
+            markAutoSpot(loc)
+            return
+        }
+        dropAutoSpot()
         log.add("tracker", "auto start: near \(resortName)")
         autoStarting = true
         beginSessions()  // a background wake: keep running while finding the phone
@@ -542,6 +559,7 @@ final class TrackerController: NSObject, ObservableObject {
     // MARK: - The loop
 
     private func process(_ reason: String) {
+        var waitAgain = false
         let outputs = machine.drain()
         var transitioned = false
         for o in outputs {
@@ -556,9 +574,14 @@ final class TrackerController: NSObject, ObservableObject {
                 uploader.queue(event: e)
             case .notifyStop(let r, let at):
                 let waited = lastTransitionFrom == .waiting
+                if r == .dayOver { markHereIfNear() }
+                // Left the resort with auto start on: wait for the way back up (below).
+                if r == .boundary && autoArmed && !autoQuietToday,
+                   let end = machine.waitingEnd(dayOf: nowMs()), end > nowMs() { waitAgain = true }
                 notifier.trackingEnded(r, waiting: waited,
                                        body: Texts.stopNotice(r, at: at, waited: waited, battery: machine.s.note?.battery,
-                                                              resort: machine.s.sessionResort?.resort, clock: machine.clock))
+                                                              resort: machine.s.sessionResort?.resort, clock: machine.clock,
+                                                              waitsAgain: waitAgain))
             case .transition(let from, let to, let note):
                 transitioned = true
                 lastTransitionFrom = from
@@ -583,12 +606,19 @@ final class TrackerController: NSObject, ObservableObject {
                 uploader.handOffToBackground(reason: "tracking stopped")
             }
         }
+        // After a boundary stop with auto start on: the region around the resort won't fire while
+        // the phone is still inside it, so wait now, ended like any auto start's by leaving it.
+        if waitAgain, machine.waitAfterLeaving(now: nowMs()) {
+            autoWaiting = true
+            process("waiting again")
+        }
     }
 
     private func transitionHappened(from: TrackerState, to: TrackerState) {
         func on(_ s: TrackerState) -> Bool { s == .waiting || s == .riding || s == .paused }
         func recording(_ s: TrackerState) -> Bool { s == .riding || s == .paused }
         if on(to) && !on(from) {
+            dropAutoSpot()
             beginSessions()
             notifier.clearClosedNotices()
             lastTickAt = nil  // no "asleep" from the time it was off
@@ -1143,7 +1173,45 @@ final class TrackerController: NSObject, ObservableObject {
         if code == .denied { authorizationChanged() }
     }
 
+    /// Watch the spot the phone is at; leaving it within the hours runs auto start (0.9.1).
+    private func markAutoSpot(_ loc: CLLocation) {
+        guard autoArmed, CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else { return }
+        dropAutoSpot()
+        let move = machine.config?.tunables.autoStartMove ?? TunableDefaults.autoStartMoveM
+        let r = CLCircularRegion(center: loc.coordinate, radius: move, identifier: autoSpotID)
+        r.notifyOnEntry = false
+        r.notifyOnExit = true
+        manager.startMonitoring(for: r)
+    }
+
+    private func dropAutoSpot() {
+        for r in manager.monitoredRegions where r.identifier == autoSpotID { manager.stopMonitoring(for: r) }
+    }
+
+    /// The lifts closed with the phone near a resort (0.9.1): start when it heads out tomorrow.
+    private func markHereIfNear() {
+        guard autoArmed, let loc = manager.location, let cfg = machine.config,
+              let r = AutoStartRules.near(cfg, lat: loc.coordinate.latitude, lon: loc.coordinate.longitude) else { return }
+        log.add("tracker", "lifts closed near \(r.resort.name): starting again once you head out")
+        markAutoSpot(loc)
+    }
+
     private func regionExited(_ region: CLRegion) {
+        if region.identifier == autoSpotID {
+            guard !machine.isActive, autoArmed else { dropAutoSpot(); return }
+            guard let loc = manager.location, let cfg = machine.config else {
+                log.add("tracker", "moved off the spot, position unknown")
+                return
+            }
+            guard let r = AutoStartRules.near(cfg, lat: loc.coordinate.latitude, lon: loc.coordinate.longitude) else {
+                log.add("tracker", "moved away from the mountain")
+                dropAutoSpot()  // its resort region's entry starts it next time
+                return
+            }
+            log.add("gps", "moved off the spot near \(r.resort.name)")
+            autoStart(r.resort.name)
+            return
+        }
         if region.identifier.hasPrefix(resortRegionPrefix) {
             // A wait that a region started, and now away again: let it go.
             guard machine.state == .waiting, autoWaiting else { return }

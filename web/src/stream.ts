@@ -13,7 +13,7 @@ export interface StreamHandlers {
   onStatus: (s: StreamStatus) => void;
 }
 
-const TYPES: StreamEvent['type'][] = ['snapshot', 'ping', 'event', 'media', 'media_removed', 'message', 'rider', 'day_updated', 'resort_status'];
+const TYPES: StreamEvent['type'][] = ['snapshot', 'ping', 'event', 'media', 'media_removed', 'message', 'rider', 'day_updated', 'resort_status', 'resort'];
 // The server sends a keepalive every 20 s; silence this long means a dead line.
 // (`?silence_ms=` shortens it for the headless checks.)
 const SILENCE_MS = (() => {

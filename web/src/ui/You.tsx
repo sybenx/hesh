@@ -1,4 +1,4 @@
-// You: a joined rider's own page. Recording status with Stop (in the app),
+// You: a joined rider's own page. Recording status (it starts and stops on its own),
 // picture, name, color, photo switches, the group code with Copy, adding a
 // Garmin watch day, the server, and "Join as someone else". Opened from your
 // avatar in the top bar or your chip in the rider strip.
@@ -37,7 +37,7 @@ export function groupCode(): string | null {
 /**
  * The recording state to show: the app's own when inside the app, else what
  * the server last heard from this rider's phone (an iPhone tracker, say),
- * shown without Stop.
+ * shown the same way.
  */
 function fromLastSeen(id: string): TrackerUiState | null {
   const ls = state.lastSeen.get(id);
@@ -54,6 +54,8 @@ function fromLastSeen(id: string): TrackerUiState | null {
     charging: false,
     low_power: !!ls.low_power,
     setup_needed: false,
+    ski_area: null,
+    auto_track: null,
   };
 }
 
@@ -64,7 +66,7 @@ function useTracker(): TrackerUiState | null {
   return t;
 }
 
-function Recording({ t, onStop }: { t: TrackerUiState; onStop?: () => void }) {
+function Recording({ t }: { t: TrackerUiState }) {
   if (t.state !== 'recording' && t.state !== 'waiting' && t.state !== 'paused') return null;
   const ends = t.day_ends_at_ms ? `Stops on its own at ${fmt.clock(t.day_ends_at_ms)} or when you leave.` : 'Stops on its own when you leave.';
   const title = t.state === 'waiting' ? 'Waiting for the mountain'
@@ -75,7 +77,6 @@ function Recording({ t, onStop }: { t: TrackerUiState; onStop?: () => void }) {
     <div class={`en-recording is-${t.state}`} role="status">
       <i aria-hidden="true" />
       <span><b>{title}</b><small>{detail}</small></span>
-      {onStop && <button type="button" class="en-chip-btn" onClick={onStop}>Stop</button>}
     </div>
   );
 }
@@ -101,7 +102,7 @@ function PushRow() {
   );
 }
 
-export function You({ onStop }: { onStop?: () => void }) {
+export function You() {
   const s = useStore();
   const open = s.panel === 'you' && !!s.me;
   const me = s.me?.rider;
@@ -250,7 +251,7 @@ export function You({ onStop }: { onStop?: () => void }) {
             </div>
           )}
 
-          {app ? (tracker && <Recording t={tracker} onStop={onStop} />) : (() => {
+          {app ? (tracker && <Recording t={tracker} />) : (() => {
             const t = fromLastSeen(me.id);
             return t && <Recording t={t} />;
           })()}

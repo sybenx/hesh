@@ -25,6 +25,18 @@ enum Texts {
         return "Tap it from anywhere. It begins when you reach \(place) and stops on its own."
     }
 
+    /// Auto start on and nothing running: no button, it starts by itself.
+    static func autoReady(resorts: [TrackerResort]) -> Card {
+        let names = resorts.filter { $0.resort.hidden != true }.map(\.resort.name)
+        let place = names.count == 1 ? names[0] : "a mountain"
+        return Card(title: "Ready for the mountain", body: "Hesh starts recording when you reach \(place) and stops on its own.")
+    }
+
+    /// "At <ski area>?" (0.9.0): a mountain the group has no map for yet.
+    static func skiAreaTitle(_ name: String) -> String { "At \(name)?" }
+    static let skiAreaBody = "Add it and Hesh tracks your day here, today and every time after."
+    static let skiAreaFailed = "Couldn't add it. Check your connection and try again."
+
     static let waiting = Card(title: "Ready when you get there", body: "Recording begins when you reach a mountain.")
 
     // MARK: - Recording
@@ -37,13 +49,6 @@ enum Texts {
     static func recordingDetail(_ s: MachineState, clock: ResortClock?) -> String {
         if let end = s.dayOverAt { return "Stops on its own at \(time(end, clock)) or when you leave." }
         return "Stops on its own when you leave."
-    }
-
-    /// "Done for the day?" before STOP.
-    static func stopConfirm(resort: String?) -> Card {
-        Card(title: "Done for the day?",
-             body: "Hesh already stops on its own when you leave \(resort ?? "the mountain") or the lifts close, "
-                 + "and pauses while you're at lunch. Stop now only if you're heading home early.")
     }
 
     // MARK: - Stopped on its own
@@ -172,10 +177,11 @@ enum Texts {
 
     /// The notification when the tracker stops by itself. `waited`: it was Waiting, nothing recorded.
     static func stopNotice(_ r: StopReason, at t: Int64, waited: Bool, battery: Int?, resort session: ResortSummary?,
-                           clock: ResortClock?) -> String {
+                           clock: ResortClock?, waitsAgain: Bool = false) -> String {
         let pct = battery.map { "at \($0)%" } ?? "low"
         switch r {
         case .boundary:
+            if waitsAgain { return "You left \(session?.name ?? "the mountain"), so recording stopped. Head back up and Hesh starts again." }
             return "You left \(session?.name ?? "the mountain"), so recording stopped. Still skiing? Open Hesh and tap Start."
         case .dayOver:
             if waited { return "The lifts are closed everywhere for today, so Hesh stopped waiting. Tap Start tomorrow." }

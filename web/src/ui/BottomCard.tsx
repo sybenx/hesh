@@ -1,12 +1,12 @@
 // The card across the bottom of the map. Usually the timeline over the rider
-// strip; inside the app, Start skiing, Waiting or Stopped instead while the
+// strip; inside the app, "At <ski area>?", Start skiing, Waiting or Stopped instead while the
 // map shows today live; before any trip, a word and a resort to look around.
 import { goLive, lookAtResort } from '../live';
 import { cachePackage, canSaveOffline, packageBytes, pkgKey, sizeLabel } from '../offline';
 import { isLive, state } from '../store';
 import { useStore } from './common';
 import { IconDownload } from './icons';
-import { AutoStoppedCard, recordingBottom, StartCard, WaitingCard } from './RecordCards';
+import { AutoStoppedCard, recordingBottom, SkiAreaCard, StartCard, WaitingCard } from './RecordCards';
 import { RiderStrip } from './RiderStrip';
 import { ReplayActions, Timeline, TimelineMini } from './Timeline';
 
@@ -74,7 +74,7 @@ export function BottomCard() {
     return (
       <section class="card glass rec-card" aria-label="Recording">
         <div class="rec-top">
-          {rec === 'start' ? <StartCard /> : rec === 'waiting' ? <WaitingCard /> : <AutoStoppedCard />}
+          {rec === 'here' ? <SkiAreaCard /> : rec === 'start' ? <StartCard /> : rec === 'waiting' ? <WaitingCard /> : <AutoStoppedCard />}
         </div>
         <TimelineMini />
         <RiderStrip />

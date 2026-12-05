@@ -11,6 +11,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import cc.aaro.corduroy.core.AutoStartRules
 import cc.aaro.corduroy.core.TrackerState
 import cc.aaro.corduroy.core.distanceM
 import cc.aaro.corduroy.data.Api
@@ -37,6 +38,8 @@ import java.util.concurrent.TimeUnit
  */
 object AutoTrack {
     private const val MAX_FENCES = 95
+    /** The geofence around a held auto start's spot (0.9.1). */
+    const val SPOT = "spot"
 
     /** Joined, turned on, and allowed to start from the background (location all the time). */
     fun enabled(c: Context): Boolean {
@@ -53,6 +56,61 @@ object AutoTrack {
         prefs.autoQuietDate = LocalDate.now().toString()
         prefs.autoWaiting = false
     }
+
+    /**
+     * Auto start held by the hours rule (0.9.1): watch the phone's spot and
+     * start when it moves auto_start_move_m off it within the hours. Kept in
+     * [Prefs.autoSpot] so [sync] puts it back with the resort geofences.
+     */
+    @SuppressLint("MissingPermission")
+    fun markSpot(c: Context, lat: Double, lon: Double) {
+        val app = c.applicationContext
+        val prefs = Prefs(app)
+        if (!enabled(app)) return
+        val cfg = prefs.config() ?: return
+        prefs.autoSpot = "$lat,$lon"
+        val req = GeofencingRequest.Builder().setInitialTrigger(0).addGeofence(spotFence(lat, lon, cfg.tunables.autoStartMoveM)).build()
+        val client = LocationServices.getGeofencingClient(app)
+        try {
+            client.removeGeofences(listOf(SPOT)).addOnCompleteListener {
+                client.addGeofences(req, pending(app))
+                    .addOnSuccessListener { DebugLog.log("Auto start: waiting to move ${cfg.tunables.autoStartMoveM.toInt()} m from here") }
+                    .addOnFailureListener { e -> DebugLog.log("Auto start: spot geofence refused: ${e.message}") }
+            }
+        } catch (e: SecurityException) {
+            DebugLog.log("Auto start: no permission for the spot geofence")
+        }
+    }
+
+    fun dropSpot(c: Context) {
+        val prefs = Prefs(c)
+        if (prefs.autoSpot.isEmpty()) return
+        prefs.autoSpot = ""
+        LocationServices.getGeofencingClient(c.applicationContext).removeGeofences(listOf(SPOT))
+    }
+
+    /** The lifts closed with the phone still near a resort (0.9.1): start when it heads out the next morning. */
+    @SuppressLint("MissingPermission")
+    fun markHereIfNear(c: Context) {
+        val app = c.applicationContext
+        if (!enabled(app)) return
+        val cfg = Prefs(app).config() ?: return
+        LocationServices.getFusedLocationProviderClient(app).lastLocation.addOnSuccessListener { loc ->
+            if (loc == null) return@addOnSuccessListener
+            val r = AutoStartRules.near(cfg, loc.latitude, loc.longitude) ?: return@addOnSuccessListener
+            DebugLog.log("Auto start: lifts closed near ${r.name}; starting again once you head out")
+            markSpot(app, loc.latitude, loc.longitude)
+        }
+    }
+
+    private fun spotFence(lat: Double, lon: Double, radiusM: Double): Geofence =
+        Geofence.Builder()
+            .setRequestId(SPOT)
+            .setCircularRegion(lat, lon, radiusM.toFloat())
+            .setExpirationDuration(Geofence.NEVER_EXPIRE)
+            .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_EXIT)
+            .setNotificationResponsiveness(60_000)
+            .build()
 
     private fun pending(c: Context): PendingIntent {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
@@ -73,9 +131,11 @@ object AutoTrack {
         val pi = pending(app)
         if (!enabled(app)) {
             client.removeGeofences(pi)
+            Prefs(app).autoSpot = ""
             return
         }
         val cfg = Prefs(app).config() ?: return
+        val spot = Prefs(app).autoSpot.split(',').mapNotNull { it.toDoubleOrNull() }.takeIf { it.size == 2 }
         val margin = cfg.tunables.autoStartMarginM
         val circles = cfg.resorts.mapNotNull { r ->
             val area = r.area ?: return@mapNotNull null
@@ -100,9 +160,11 @@ object AutoTrack {
                         .setNotificationResponsiveness(60_000)
                         .build()
                 }
+                // A held auto start's spot (0.9.1) goes back too: EXIT only, so no initial trigger.
+                val all = fences + listOfNotNull(spot?.let { spotFence(it[0], it[1], cfg.tunables.autoStartMoveM) })
                 val req = GeofencingRequest.Builder()
                     .setInitialTrigger(if (fromOpen) GeofencingRequest.INITIAL_TRIGGER_ENTER else 0)
-                    .addGeofences(fences)
+                    .addGeofences(all)
                     .build()
                 try {
                     client.removeGeofences(pi).addOnCompleteListener {
@@ -134,7 +196,35 @@ class GeofenceReceiver : BroadcastReceiver() {
         }
         val prefs = Prefs(context)
         val s = prefs.session()
-        val ids = ev.triggeringGeofences?.joinToString { it.requestId } ?: "?"
+        val fenceIds = ev.triggeringGeofences?.map { it.requestId }.orEmpty()
+        val ids = fenceIds.joinToString().ifEmpty { "?" }
+        val loc = ev.triggeringLocation
+        val cfg = prefs.config()
+        /** Auto start now, or hold it to the hours (0.9.1): mark this spot and start once the phone moves off it. */
+        fun startOrHold(why: String) {
+            val r = if (loc != null && cfg != null) AutoStartRules.near(cfg, loc.latitude, loc.longitude) else null
+            if (r != null && !AutoStartRules.inHours(r, System.currentTimeMillis(), cfg!!.tunables)) {
+                DebugLog.log("Auto start: $why, outside the hours at ${r.name}; starting once you head out")
+                AutoTrack.markSpot(context, loc!!.latitude, loc.longitude)
+                return
+            }
+            AutoTrack.dropSpot(context)
+            DebugLog.log("Auto start: $why")
+            TrackerService.sendFromBackground(context, TrackerService.ACTION_AUTO_START)
+        }
+        if (AutoTrack.SPOT in fenceIds && ev.geofenceTransition == Geofence.GEOFENCE_TRANSITION_EXIT) {
+            when {
+                !AutoTrack.enabled(context) || s.state.running -> AutoTrack.dropSpot(context)
+                loc == null || cfg == null -> DebugLog.log("Auto start: moved off the spot, position unknown")
+                AutoStartRules.near(cfg, loc.latitude, loc.longitude) == null -> {
+                    // Away from every resort: its geofence's entry starts it next time.
+                    DebugLog.log("Auto start: moved away from the mountain")
+                    AutoTrack.dropSpot(context)
+                }
+                else -> startOrHold("moved off the spot")
+            }
+            if (fenceIds.size == 1) return
+        }
         when (ev.geofenceTransition) {
             Geofence.GEOFENCE_TRANSITION_ENTER -> {
                 if (!AutoTrack.enabled(context) || s.state.running) return
@@ -142,8 +232,7 @@ class GeofenceReceiver : BroadcastReceiver() {
                     DebugLog.log("Auto start: near $ids, but stopped by hand today")
                     return
                 }
-                DebugLog.log("Auto start: near $ids")
-                TrackerService.sendFromBackground(context, TrackerService.ACTION_AUTO_START)
+                startOrHold("near $ids")
             }
             Geofence.GEOFENCE_TRANSITION_EXIT -> {
                 // Waiting only because a geofence started it, and now away again: let it go.

@@ -80,6 +80,14 @@ class Api(private val base: String, private val token: String? = null) {
     fun shareResortStatus(resortId: String, status: JSONObject): HttpResult =
         json("POST", "/api/resorts/" + URLEncoder.encode(resortId, "UTF-8") + "/status", status)
 
+    /** GET /api/ski-areas/here (contract 0.9.0): the ski area at a spot, and a resort already there. */
+    fun skiAreaHere(lat: Double, lon: Double): HttpResult =
+        json("GET", "/api/ski-areas/here?lat=$lat&lon=$lon", timeoutMs = 10_000)
+
+    /** POST /api/ski-areas/{id}/resort (contract 0.9.0): make a resort from a ski area, for everyone. */
+    fun addSkiAreaResort(skiAreaId: String): HttpResult =
+        json("POST", "/api/ski-areas/" + URLEncoder.encode(skiAreaId, "UTF-8") + "/resort", JSONObject())
+
     /** GET /api/app/android: the newest Android app on the server (404 when there is none). */
     fun androidRelease(): HttpResult = json("GET", "/api/app/android")
 

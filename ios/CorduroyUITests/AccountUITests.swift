@@ -64,51 +64,6 @@ final class AccountUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Stop never stops on a single tap: it asks "Done for the day?" first, so a pocket tap can't
-    /// end the day. Run with the phone inside Test Peak, so START records right away.
-    func testStopAsksFirst() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["-CorduroyTestStart", "YES", "-CorduroyTestQuiet", "YES"]
-        app.launch()
-        let button = app.buttons["start-stop"]
-        XCTAssertTrue(button.waitForExistence(timeout: 20))
-        XCTAssertTrue(waitForLabel(button, "Stop", timeout: 30), "recording started")
-        button.tap()
-        let confirm = app.buttons.matching(identifier: "confirm-stop").firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "a tap only asks")
-        XCTAssertTrue(app.staticTexts["Done for the day?"].exists)
-        // Tap outside: nothing stops.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
-        XCTAssertTrue(waitUntilGone(confirm, timeout: 5))
-        XCTAssertEqual(button.label, "Stop", "still recording")
-        button.tap()
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
-        // "Keep recording" keeps it going too.
-        app.buttons["Keep recording"].tap()
-        XCTAssertTrue(waitUntilGone(confirm, timeout: 5))
-        XCTAssertEqual(button.label, "Stop", "still recording")
-        button.tap()
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
-        confirm.tap()
-        XCTAssertTrue(waitForLabel(button, "Start skiing", timeout: 10), "stopped after saying yes")
-        app.terminate()
-    }
-
-    /// START away from every resort waits for one (0.8.0); Cancel ends the wait at once. Run with
-    /// the phone well away from Test Peak and Far Peak.
-    func testStartAwayWaitsAndCancels() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["-CorduroyTestStart", "YES", "-CorduroyTestQuiet", "YES"]
-        app.launch()
-        let button = app.buttons["start-stop"]
-        XCTAssertTrue(button.waitForExistence(timeout: 20))
-        XCTAssertTrue(waitForLabel(button, "Cancel", timeout: 40), "waiting for the mountain")
-        XCTAssertTrue(app.staticTexts["Ready when you get there"].exists)
-        button.tap()
-        XCTAssertTrue(waitForLabel(button, "Start skiing", timeout: 10), "Cancel goes straight back")
-        app.terminate()
-    }
-
     /// "Open the map" hands the web map to Safari (signed in through the link's #token).
     func testOpenTheMap() throws {
         let app = XCUIApplication()

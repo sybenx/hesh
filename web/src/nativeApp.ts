@@ -5,6 +5,8 @@
 // Native side (the Android app implements these exact names):
 //   CorduroyApp.trackerState(): string     JSON TrackerUiState (below)
 //   CorduroyApp.start()                    Start skiing
+//   CorduroyApp.addSkiArea(id)             optional: "At <ski area>?" answered Add (0.9.0): make the resort, then start
+//   CorduroyApp.skipSkiArea(id)            optional: "At <ski area>?" answered Not now: quiet for that area today
 //   CorduroyApp.stop()                     Cancel while waiting, or Stop for today
 //   CorduroyApp.startAnyway()              keep recording below the battery stop level, for the rest of the day
 //   CorduroyApp.openLocationSettings()
@@ -39,6 +41,10 @@ export interface TrackerUiState {
   low_power: boolean;
   day_ends_at_ms: number | null;
   setup_needed: boolean;
+  /** A ski area the phone is at with no resort yet: the map offers "At <name>?" (0.9.0). */
+  ski_area: { id: string; name: string } | null;
+  /** Recording will start by itself on reaching a mountain: auto start on, allowed, and not quieted by a STOP today (0.8.6). Null from an app that does not say. */
+  auto_track: boolean | null;
 }
 
 /** The Android app's own details, for its rows in You. */
@@ -80,6 +86,8 @@ interface NativeApp {
   openStatus?(resortId: string): void;
   joined?(token: string, riderId: string): void;
   signOut?(): void;
+  addSkiArea?(id: string): void;
+  skipSkiArea?(id: string): void;
 }
 
 function native(): NativeApp | null {
@@ -92,6 +100,12 @@ export function inApp(): boolean {
 }
 
 const PHASES: TrackerPhase[] = ['idle', 'waiting', 'recording', 'paused', 'stopped'];
+
+function skiArea(x: unknown): { id: string; name: string } | null {
+  if (!x || typeof x !== 'object') return null;
+  const { id, name } = x as Record<string, unknown>;
+  return typeof id === 'string' && id && typeof name === 'string' && name.trim() ? { id, name: name.trim() } : null;
+}
 
 /** Read a TrackerUiState from the app's JSON; anything unreadable is null. */
 export function parseTrackerState(json: unknown): TrackerUiState | null {
@@ -112,6 +126,8 @@ export function parseTrackerState(json: unknown): TrackerUiState | null {
     low_power: o.low_power === true,
     day_ends_at_ms: num(o.day_ends_at_ms),
     setup_needed: o.setup_needed === true,
+    ski_area: skiArea(o.ski_area),
+    auto_track: typeof o.auto_track === 'boolean' ? o.auto_track : null,
   };
 }
 
@@ -166,6 +182,9 @@ function call(name: keyof NativeApp, ...args: string[]): boolean {
  */
 export const startSkiing = () => call('start');
 export const stopSkiing = () => call('stop');
+/** "At <ski area>?": Add makes the resort for everyone and starts; Not now keeps it quiet today. */
+export const addSkiArea = (id: string) => call('addSkiArea', id);
+export const skipSkiArea = (id: string) => call('skipSkiArea', id);
 export const startAnyway = () => call('startAnyway');
 export const openLocationSettings = () => call('openLocationSettings');
 export const openSetup = () => call('openSetup');

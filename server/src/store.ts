@@ -16,7 +16,7 @@ export const DEFAULT_PALETTE = [
 export interface GroupRow { id: string; name: string; code_salt: string; code_hash: string; palette: string; tunables: string; created_at: number; code?: string | null }
 export interface RiderRow { id: string; group_id: string; name: string; color: string; avatar_path: string | null; media_public: number; organizer: number; created_at: number; updated_at: number }
 export interface DeviceRow { id: string; rider_id: string; platform: string; device_name: string | null; token_hash: string; created_at: number }
-export interface ResortRow { id: string; name: string; timezone: string; lifts_close: string; buffer_m: number; boundary: string; package_version: string; hidden: number; status_url: string | null; created_at: number; updated_at: number }
+export interface ResortRow { id: string; name: string; timezone: string; lifts_close: string; buffer_m: number; boundary: string; package_version: string; hidden: number; status_url: string | null; ski_area_id?: string | null; map_building?: number; created_at: number; updated_at: number }
 export interface TripRow { id: string; group_id: string; resort_id: string; start_date: string; end_date: string; created_at: number }
 
 export interface Auth { device: DeviceRow; rider: RiderRow; group: GroupRow }
@@ -242,7 +242,29 @@ export class Store {
     const out: ResortSummary = { id: r.id, name: r.name, timezone: r.timezone, lifts_close: r.lifts_close, buffer_m: r.buffer_m, package_version: r.package_version };
     if (r.hidden) out.hidden = true;
     if (r.status_url) out.status_url = r.status_url;
+    if (r.map_building) out.map_building = true;
+    if (r.ski_area_id) out.ski_area_id = r.ski_area_id;
     return out;
+  }
+
+  /** The resort made from a ski area (0.9.0), if any. */
+  resortForSkiArea(skiAreaId: string): ResortRow | undefined {
+    return this.db.prepare('SELECT * FROM resorts WHERE ski_area_id = ?').get(skiAreaId) as ResortRow | undefined;
+  }
+
+  /** Marks a resort as made from a ski area, and whether its full map is still building. */
+  setSkiArea(id: string, skiAreaId: string | null, building: boolean): ResortRow {
+    this.db.prepare('UPDATE resorts SET ski_area_id = ?, map_building = ?, updated_at = ? WHERE id = ?').run(skiAreaId, building ? 1 : 0, Date.now(), id);
+    return this.getResort(id)!;
+  }
+
+  setMapBuilding(id: string, building: boolean): ResortRow {
+    this.db.prepare('UPDATE resorts SET map_building = ?, updated_at = ? WHERE id = ?').run(building ? 1 : 0, Date.now(), id);
+    return this.getResort(id)!;
+  }
+
+  buildingResorts(): ResortRow[] {
+    return this.db.prepare('SELECT * FROM resorts WHERE map_building = 1').all() as ResortRow[];
   }
 
   setStatusUrl(id: string, url: string | null): ResortRow {

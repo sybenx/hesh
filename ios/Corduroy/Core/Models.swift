@@ -101,6 +101,9 @@ struct Tunables: Codable, Equatable {
     var driveByDwellS: Int?
     // Optional in the contract (0.8.6): auto start.
     var autoStartMarginM: Double?
+    // Optional in the contract (0.9.1): auto start all day.
+    var autoStartFromMin: Int?
+    var autoStartMoveM: Double?
     // Optional in the contract (0.3.3): the jump detector's thresholds.
     var jumpFreefallG: Double?
     var jumpContactG: Double?
@@ -133,6 +136,8 @@ struct Tunables: Codable, Equatable {
         case driveByClimbM = "drive_by_climb_m"
         case driveByDwellS = "drive_by_dwell_s"
         case autoStartMarginM = "auto_start_margin_m"
+        case autoStartFromMin = "auto_start_from_min"
+        case autoStartMoveM = "auto_start_move_m"
         case jumpFreefallG = "jump_freefall_g"
         case jumpContactG = "jump_contact_g"
         case jumpMaxAirtimeMs = "jump_max_airtime_ms"
@@ -154,6 +159,8 @@ enum TunableDefaults {
     static let driveByClimbM = 100.0
     static let driveByDwellS = 900
     static let autoStartMarginM = 3000.0
+    static let autoStartFromMin = 420
+    static let autoStartMoveM = 150.0
     static let jumpFreefallG = 0.35
     static let jumpContactG = 0.6
     static let jumpMaxAirtimeMs = 4000
@@ -173,6 +180,9 @@ extension Tunables {
     var driveByClimb: Double { max(0, driveByClimbM ?? TunableDefaults.driveByClimbM) }
     var driveByDwell: Int { max(0, driveByDwellS ?? TunableDefaults.driveByDwellS) }
     var autoStartMargin: Double { max(0, autoStartMarginM ?? TunableDefaults.autoStartMarginM) }
+    var autoStartFrom: Int { min(1439, max(0, autoStartFromMin ?? TunableDefaults.autoStartFromMin)) }
+    /// iOS doesn't watch regions much smaller than 100 m reliably.
+    var autoStartMove: Double { max(100, autoStartMoveM ?? TunableDefaults.autoStartMoveM) }
 
     /// What the jump detector needs, from the server where it says so.
     var jumpSettings: JumpDetector.Settings {

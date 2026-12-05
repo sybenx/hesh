@@ -1,7 +1,7 @@
 import PhotosUI
 import SwiftUI
 
-/// You: your picture, name and color as the group sees them, the day's recording with Stop, what
+/// You: your picture, name and color as the group sees them, the day's recording, what
 /// happens to your photos, the group code to pass on, and the way out. Every change goes up at once.
 struct YouView: View {
     @ObservedObject var model: AppModel
@@ -10,8 +10,6 @@ struct YouView: View {
     @ObservedObject var uploader: Uploader
     @ObservedObject var media: MediaService
     @ObservedObject var notifier: Notifier
-    /// Stop: back to the main screen, which asks "Done for the day?".
-    var onStop: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var loaded = false
@@ -82,6 +80,7 @@ struct YouView: View {
         }
         .alert("Join as someone else?", isPresented: $confirmLeave) {
             Button("Join again", role: .destructive) {
+                if active { tracker.stopTapped() }  // nothing records for a phone that left
                 model.forgetThisPhone()
                 dismiss()
             }
@@ -184,12 +183,7 @@ struct YouView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
-            Spacer(minLength: 4)
-            Button(waiting ? "Cancel" : "Stop") {
-                if waiting { tracker.stopTapped() } else { onStop() }
-            }
-            .buttonStyle(PillButtonStyle(fill: .white))
-            .accessibilityIdentifier("you-stop")
+            Spacer(minLength: 0)
         }
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Hesh.greenTint))
@@ -307,12 +301,7 @@ struct YouView: View {
                     .frame(minHeight: 36)
             }
             .buttonStyle(.plain)
-            .disabled(active)
-            .opacity(active ? 0.4 : 1)
             .accessibilityIdentifier("leave")
-            if active {
-                Text("Stop recording first.").hesh(13).foregroundStyle(Hesh.muted)
-            }
         }
         .padding(.top, 4)
     }

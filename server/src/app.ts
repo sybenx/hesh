@@ -24,6 +24,9 @@ import { defaultTransport, findServiceAccount, loadVapid, Push, type Transport }
 import { registerMediaChatRoutes } from './routes-media-chat.js';
 import { registerTripRoutes } from './routes-trips.js';
 import { isOrganizer, registerOrganizerRoutes } from './routes-organizer.js';
+import { registerSkiAreaRoutes } from './routes-ski-areas.js';
+import { SkiAreaIndex } from './skiareas.js';
+import { MapBuilds } from './mapbuilds.js';
 import { Filing } from './filing.js';
 import { LiveMatcher } from './live.js';
 
@@ -41,6 +44,9 @@ export interface Ctx {
   filing: Filing;
   /** Set in buildApp once the push transport is ready. */
   push: Push;
+  /** Set in buildApp (0.9.0). */
+  skiAreas?: SkiAreaIndex;
+  mapBuilds?: MapBuilds;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -529,6 +535,15 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
   await registerTripRoutes(app, ctx, { auth, optionalAuth, groupParam, check });
   // Group settings for organizers.
   await registerOrganizerRoutes(app, ctx, { auth, optionalAuth, groupParam, check });
+  // "At <ski area>?": resorts from the ski area index, full maps built on the host (0.9.0).
+  const skiAreas = new SkiAreaIndex(cfg.dataDir, cfg.skiAreasUrl, app.log);
+  const mapBuilds = new MapBuilds(cfg.dataDir, store, cfg.packagesDir, hub, app.log);
+  ctx.skiAreas = skiAreas;
+  ctx.mapBuilds = mapBuilds;
+  await registerSkiAreaRoutes(app, ctx, { auth, optionalAuth, groupParam, check }, skiAreas, mapBuilds);
+  skiAreas.start();
+  mapBuilds.start();
+  app.addHook('onClose', async () => { skiAreas.stop(); mapBuilds.stop(); });
 
   // ---------------------------------------------------------------- static
 

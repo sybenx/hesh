@@ -312,6 +312,13 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (rider_id, trip_id, day, src)
   );
   `,
+  // 11: contract 0.9.0. Resorts made from a ski area ("At <ski area>?"),
+  // with their full map still building.
+  `
+  ALTER TABLE resorts ADD COLUMN ski_area_id TEXT;
+  ALTER TABLE resorts ADD COLUMN map_building INTEGER NOT NULL DEFAULT 0;
+  CREATE UNIQUE INDEX resorts_ski_area ON resorts(ski_area_id) WHERE ski_area_id IS NOT NULL;
+  `,
 ];
 
 /** Opens the database and brings it up to date (`upTo`: stop at that version, for tests). */
