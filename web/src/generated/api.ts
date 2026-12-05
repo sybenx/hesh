@@ -1218,6 +1218,27 @@ export interface components {
          *       nothing and says nothing; the rider can still press START. The
          *       rider may turn auto start off on the phone ("Track automatically",
          *       on by default). Nothing new goes on the wire.
+         *     - **Auto start all day (0.9.1):** with auto start on, nobody presses
+         *       START or STOP; the phone keeps it going:
+         *       - *Leaving:* when the outside rule stops a real session, the
+         *         tracker goes straight back to Waiting (the stop's `state` event
+         *         and ping go out first; Waiting goes by ping only), so riding
+         *         there again the same day records again. Not once every resort's
+         *         day is over. Leaving the auto start geofence ends that wait, as
+         *         for any auto start's wait.
+         *       - *Hours:* an auto start goes ahead only from
+         *         `auto_start_from_min` (minutes after midnight on the resort's
+         *         clock) until its lifts close. One that comes earlier or later
+         *         (arriving at night, the app opened at a slopeside hotel) is
+         *         held: the phone marks where it is with a circle of
+         *         `auto_start_move_m` and runs auto start when it leaves that
+         *         circle within those hours. Leaving it outside them marks the
+         *         new spot instead; leaving every resort's auto start geofence
+         *         drops the mark.
+         *       - *Lifts closed:* a day_over stop with the phone still inside an
+         *         auto start geofence marks the spot the same way, so a rider who
+         *         sleeps near the mountain records from when they head out the
+         *         next morning. Nothing new goes on the wire.
          *     - **Watchdog:** if the tracker goes quiet for `watchdog_s`, the phone
          *       tells the rider tracking stopped. A waiting tracker counts as quiet
          *       when a waiting check is more than `watchdog_s` late.
@@ -1331,6 +1352,16 @@ export interface components {
              * @default 3000
              */
             auto_start_margin_m: number;
+            /**
+             * @description Earliest auto start, in minutes after midnight on the resort's clock: 420 is 07:00 (0.9.1, see Auto start all day above).
+             * @default 420
+             */
+            auto_start_from_min: number;
+            /**
+             * @description How far a phone held by the hours rule must move from where it was before auto start runs (0.9.1, see Auto start all day above).
+             * @default 150
+             */
+            auto_start_move_m: number;
             /**
              * @description Time inside the session resort's boundary plus buffer, Riding and Paused added up, after which a session begun from Waiting is no longer a drive-by (0.8.5, see Drive-by above).
              * @default 900
