@@ -64,6 +64,18 @@ Pages:
   `node dev/look-trail.mjs <server> [out-dir] "Vail" [lon,lat ...]` takes
   read-only screenshots of a real resort in Trail map, and checks the arrows
   against MapLibre's own terrain heights.
+- **Lifts in the air in 3D** (`src/map/cables.ts`): a line layer is painted
+  onto the terrain, so chairlifts and gondolas are drawn by a small WebGL
+  layer instead, as cables strung straight from station to station (8 m up
+  at the stations, at least 12 m up between them, going over a tower only
+  where the ground would rise above the line). The flat line stays under the
+  cable as a faint shadow carrying the name and arrows. T-bars, platters,
+  rope tows and carpets stay on the ground. A tap on a cable picks its lift.
+  `MOCK_LOCAL_RESORT=~/corduroy-data/packages/vail node dev/look-cables.mjs`
+  takes side-on screenshots with cables and with the old painted lines.
+- **Rendering cost**: the map draws at no more than 2x the CSS size, so a
+  2.6x phone screen draws about 40% fewer pixels in 3D for a barely visible
+  difference.
 - **Which way is downhill** (`src/map/facing.ts`): OSM lines are drawn either
   way, so once the package's elevation tiles are in, the contour worker reads
   the height at both ends of every run and lift (zoom 12, about 15 m per

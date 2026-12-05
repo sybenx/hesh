@@ -34,6 +34,9 @@ export function createMap(container: HTMLElement): MLMap {
     maxPitch: 75,
     pitchWithRotate: true,
     fadeDuration: 150,
+    // Sharper than 2x is hard to see on a map but costs the phone's GPU a lot
+    // (a 2.6x screen draws 70% more pixels than at 2x).
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
   });
   const m = map;
   // The woods stipple goes in before any data: adding an image later reloads

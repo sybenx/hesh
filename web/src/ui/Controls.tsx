@@ -22,12 +22,13 @@ export function showEveryone() {
 
 export function Controls() {
   const s = useStore();
-  const [view, setView] = useState({ bearing: 0, pitch: 0 });
+  // The compass turns with the map: redrawn only when it turns a whole degree,
+  // not on every frame of a turn.
+  const [bearing, setBearing] = useState(0);
   useEffect(() => {
-    const on = () => setView({ bearing: map.getBearing(), pitch: map.getPitch() });
+    const on = () => setBearing(Math.round(map.getBearing()));
     map.on('rotate', on);
-    map.on('pitch', on);
-    return () => { map.off('rotate', on); map.off('pitch', on); };
+    return () => { map.off('rotate', on); };
   }, []);
   const meId = s.me?.rider.id;
   const mePos = meId ? riderNow(meId).pos : null;
@@ -40,8 +41,8 @@ export function Controls() {
         <button class={`ctl${s.panel === 'menu' ? ' on' : ''}`} title="Map" aria-label="Map look, offline and runs" aria-expanded={s.panel === 'menu'}
           onClick={() => update({ panel: s.panel === 'menu' ? null : 'menu' })}><IconMountain /></button>
         <button class="ctl" aria-label="Face north"
-          onClick={() => map.easeTo({ bearing: 0, pitch: hasTerrain ? view.pitch : 0, duration: 500, freezeElevation: true })}>
-          <IconCompass bearing={view.bearing} />
+          onClick={() => map.easeTo({ bearing: 0, pitch: hasTerrain ? map.getPitch() : 0, duration: 500, freezeElevation: true })}>
+          <IconCompass bearing={bearing} />
         </button>
       </div>
       <div class="ctl-group glass">
