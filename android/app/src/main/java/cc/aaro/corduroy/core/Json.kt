@@ -83,6 +83,8 @@ object Json {
             driveByClimbM = o.optDouble("drive_by_climb_m", d.driveByClimbM).takeIf { it.isFinite() } ?: d.driveByClimbM,
             driveByDwellS = o.optLong("drive_by_dwell_s", d.driveByDwellS).coerceAtLeast(0),
             autoStartMarginM = o.optDouble("auto_start_margin_m", d.autoStartMarginM).takeIf { it.isFinite() && it >= 0 } ?: d.autoStartMarginM,
+            autoStartFromMin = o.optInt("auto_start_from_min", d.autoStartFromMin).coerceIn(0, 1439),
+            autoStartMoveM = o.optDouble("auto_start_move_m", d.autoStartMoveM).takeIf { it.isFinite() && it >= 100 } ?: d.autoStartMoveM,
             watchdogS = o.optLong("watchdog_s", d.watchdogS).coerceAtLeast(60),
         )
     }

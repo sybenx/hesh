@@ -837,6 +837,8 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
     }
 
     override fun notifyStopped(reason: StopReason, title: String, text: String) {
+        // Lifts closed with the phone near the mountain: start when it heads out tomorrow (0.9.1).
+        if (reason == StopReason.DAY_OVER) AutoTrack.markHereIfNear(this)
         Notifications.stopped(this, title, text)
     }
 
