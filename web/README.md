@@ -68,7 +68,9 @@ Pages:
   onto the terrain, so chairlifts and gondolas are drawn by a small WebGL
   layer instead, as cables strung straight from station to station (8 m up
   at the stations, at least 12 m up between them, going over a tower only
-  where the ground would rise above the line). The flat line stays under the
+  where the ground would rise above the line). Towers stand under it where
+  it bends over the ground and at least every 250 m between, fading in from
+  zoom 13.5 so a whole-resort view stays clean. The flat line stays under the
   cable as a faint shadow carrying the name and arrows. T-bars, platters,
   rope tows and carpets stay on the ground. A tap on a cable picks its lift.
   `MOCK_LOCAL_RESORT=~/corduroy-data/packages/vail node dev/look-cables.mjs`

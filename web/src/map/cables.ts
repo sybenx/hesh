@@ -2,8 +2,9 @@
 // lift would bend over every bump and dip like a run does. Here each lift is
 // strung in the air instead: straight from station to station, going over a
 // tower only where the ground would otherwise rise above the line, the way a
-// real cable runs. The flat line stays underneath as a faint shadow, and the
-// lift's name and arrows sit on it.
+// real cable runs, with towers standing under it every so often. The flat
+// line stays underneath as a faint shadow, and the lift's name and arrows sit
+// on it.
 import maplibregl, { type CustomLayerInterface, type CustomRenderMethodInput, type Map as MLMap } from 'maplibre-gl';
 import { heightsAt } from './snow';
 import { liftStatusOf, onLiftsRedrawn } from './status';
@@ -20,6 +21,12 @@ const STEP_M = 12;
 const STATION_M = 8;
 /** The least the cable clears the ground between stations (a tower's height). */
 const CLEAR_M = 12;
+/** Towers stand where the cable bends over the ground, and at least this often in between. */
+const TOWER_M = 250;
+/** No two towers (or a tower and a station) closer than this. */
+const TOWER_GAP_M = 120;
+/** A tower's foot goes this far into the ground, so it never floats where the 3D ground sits lower. */
+const FOOT_M = 10;
 
 const LAYER_ID = 'lift-cables';
 /** Lifts that run along the snow (T-bars, carpets, tows): they stay on the ground. */
@@ -30,7 +37,7 @@ const SHADOW = { lifts: 0.22, 'lifts-closed': 0.22, 'lifts-casing': 0, 'lifts-ti
 
 type Pt = { x: number; y: number; z: number };
 /** One lift line in the air: mercator x/y, z in meters (terrain exaggeration included). */
-type Cable = { osmId: string | null; pts: Pt[] };
+type Cable = { osmId: string | null; pts: Pt[]; towers: { foot: Pt; top: Pt }[] };
 
 let cables: Cable[] = [];
 let shownOn: MLMap | null = null;
@@ -77,7 +84,7 @@ function densify(line: [number, number][]): Sample[] {
  * ground everywhere (the upper hull of the ground plus clearance), with the
  * line's own corners kept so it still turns where the lift turns.
  */
-function stringCable(s: Sample[], ground: Float32Array, at: number): Pt[] | null {
+function stringCable(s: Sample[], ground: Float32Array, at: number): Omit<Cable, 'osmId'> | null {
   const n = s.length;
   const top: number[] = [];
   const z = new Float64Array(n);
@@ -98,17 +105,55 @@ function stringCable(s: Sample[], ground: Float32Array, at: number): Pt[] | null
     top.push(i);
   }
   const onTop = new Set(top);
-  const out: Pt[] = [];
+  /** The cable's height over sample i. */
   let k = 0;
-  for (let i = 0; i < n; i++) {
-    if (!onTop.has(i) && !s[i].corner) continue;
+  const cableZ = (i: number) => {
+    if (onTop.has(i)) return z[i];
     while (k < top.length - 2 && top[k + 1] < i) k++;
     const a = top[k], b = top[Math.min(k + 1, top.length - 1)];
     const t = b === a ? 0 : (s[i].d - s[a].d) / (s[b].d - s[a].d);
-    const m = maplibregl.MercatorCoordinate.fromLngLat([s[i].lon, s[i].lat]);
-    out.push({ x: m.x, y: m.y, z: onTop.has(i) ? z[i] : z[a] + (z[b] - z[a]) * t });
+    return z[a] + (z[b] - z[a]) * t;
+  };
+  const merc = (i: number) => maplibregl.MercatorCoordinate.fromLngLat([s[i].lon, s[i].lat]);
+  const pts: Pt[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!onTop.has(i) && !s[i].corner) continue;
+    const m = merc(i);
+    pts.push({ x: m.x, y: m.y, z: cableZ(i) });
   }
-  return out.length > 1 ? out : null;
+  if (pts.length < 2) return null;
+
+  // Towers: where the cable rests on the ground's hull, then more along long
+  // straight spans so none runs farther than TOWER_M unheld.
+  const end = s[n - 1].d;
+  const held: number[] = [0];
+  for (const i of top) {
+    if (s[i].d - s[held[held.length - 1]].d >= TOWER_GAP_M && end - s[i].d >= TOWER_GAP_M) held.push(i);
+  }
+  held.push(n - 1);
+  const stand: number[] = [];
+  for (let j = 1; j < held.length; j++) {
+    const a = held[j - 1], b = held[j];
+    const span = s[b].d - s[a].d;
+    const more = Math.ceil(span / TOWER_M) - 1;
+    let i = a;
+    for (let q = 1; q <= more; q++) {
+      const want = s[a].d + (span * q) / (more + 1);
+      while (i < b && s[i + 1].d <= want) i++;
+      const pick = i + 1 <= b && s[i + 1].d - want < want - s[i].d ? i + 1 : i;
+      if (pick > a && pick < b) stand.push(pick);
+    }
+    if (b !== n - 1) stand.push(b);
+  }
+  k = 0;
+  const towers: Cable['towers'] = [];
+  for (const i of stand.sort((a, b) => a - b)) {
+    const h = ground[at + i];
+    if (!Number.isFinite(h)) continue;
+    const m = merc(i);
+    towers.push({ foot: { x: m.x, y: m.y, z: h * TERRAIN_EXAGGERATION - FOOT_M }, top: { x: m.x, y: m.y, z: cableZ(i) } });
+  }
+  return { pts, towers };
 }
 
 async function buildCables(lifts: GeoJSON.Feature[]): Promise<Cable[]> {
@@ -127,7 +172,7 @@ async function buildCables(lifts: GeoJSON.Feature[]): Promise<Cable[]> {
   for (const l of lines) {
     const c = stringCable(l.s, ground, at);
     at += l.s.length;
-    if (c) out.push({ osmId: l.osmId, pts: c });
+    if (c) out.push({ osmId: l.osmId, ...c });
   }
   return out;
 }
@@ -143,10 +188,11 @@ uniform vec2 u_width;
 uniform vec4 u_color;
 uniform vec4 u_color_closed;
 uniform float u_selected_only;
+uniform float u_tower;
 attribute vec3 a_start;
 attribute vec3 a_end;
 attribute vec2 a_corner;
-attribute vec2 a_state;
+attribute vec3 a_state;
 varying vec4 v_color;
 void main() {
   vec4 s = u_matrix * vec4(a_start, 1.0);
@@ -160,8 +206,9 @@ void main() {
   float len = length(dir);
   dir = len > 1e-6 ? dir / len : vec2(1.0, 0.0);
   vec2 across = vec2(-dir.y, dir.x);
-  float w = mix(u_width.x, u_width.y, a_state.x);
-  if (u_selected_only > 0.5) w *= a_state.y;
+  // a_state: closed, selected, tower.
+  float w = mix(u_width.x, u_width.y, a_state.x) * mix(1.0, u_tower, a_state.z);
+  if (u_selected_only > 0.5) w *= a_state.y * (1.0 - a_state.z);
   vec4 p = a_corner.x < 0.5 ? s : e;
   // Square ends, so spans meet without a gap where the cable bends.
   vec2 off = (across * a_corner.y + dir * (a_corner.x * 2.0 - 1.0)) * w * 0.5;
@@ -238,21 +285,24 @@ function cableLayer(): CustomLayerInterface {
 
   function upload() {
     if (!gl) return;
-    const quads = cables.reduce((n, c) => n + c.pts.length - 1, 0);
+    const quads = cables.reduce((n, c) => n + c.pts.length - 1 + c.towers.length, 0);
     origin = cables.length ? { x: cables[0].pts[0].x, y: cables[0].pts[0].y } : { x: 0, y: 0 };
     // Per corner: start xyz, end xyz, (end?, side).
     const v = new Float32Array(quads * 4 * 8);
     const ix = new Uint32Array(quads * 6);
     let q = 0;
+    const quad = (a: Pt, b: Pt) => {
+      const corners = [[0, -1], [0, 1], [1, -1], [1, 1]];
+      corners.forEach(([t, side], j) => {
+        v.set([a.x - origin.x, a.y - origin.y, a.z, b.x - origin.x, b.y - origin.y, b.z, t, side], (q * 4 + j) * 8);
+      });
+      ix.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4 + 1, q * 4 + 3, q * 4 + 2], q * 6);
+      q++;
+    };
+    // Each cable's spans, then its towers (uploadState walks them in the same order).
     for (const c of cables) {
-      for (let i = 1; i < c.pts.length; i++, q++) {
-        const a = c.pts[i - 1], b = c.pts[i];
-        const corners = [[0, -1], [0, 1], [1, -1], [1, 1]];
-        corners.forEach(([t, side], j) => {
-          v.set([a.x - origin.x, a.y - origin.y, a.z, b.x - origin.x, b.y - origin.y, b.z, t, side], (q * 4 + j) * 8);
-        });
-        ix.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4 + 1, q * 4 + 3, q * 4 + 2], q * 6);
-      }
+      for (let i = 1; i < c.pts.length; i++) quad(c.pts[i - 1], c.pts[i]);
+      for (const t of c.towers) quad(t.foot, t.top);
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, geo);
     gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
@@ -267,12 +317,13 @@ function cableLayer(): CustomLayerInterface {
   function uploadState() {
     if (!gl) return;
     const quads = count / 6;
-    const s = new Float32Array(quads * 4 * 2);
+    const s = new Float32Array(quads * 4 * 3);
     let q = 0;
     for (const c of cables) {
       const closed = liftStatusOf(c.osmId) === 'closed' ? 1 : 0;
       const sel = selected != null && c.osmId === selected ? 1 : 0;
-      for (let i = 1; i < c.pts.length; i++, q++) for (let j = 0; j < 4; j++) s.set([closed, sel], (q * 4 + j) * 2);
+      const n = c.pts.length - 1;
+      for (let i = 0; i < n + c.towers.length; i++, q++) for (let j = 0; j < 4; j++) s.set([closed, sel, i < n ? 0 : 1], (q * 4 + j) * 3);
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, stateBuf);
     gl.bufferData(gl.ARRAY_BUFFER, s, gl.DYNAMIC_DRAW);
@@ -290,7 +341,7 @@ function cableLayer(): CustomLayerInterface {
       stateBuf = g.createBuffer();
       idx = g.createBuffer();
       for (const a of ['a_start', 'a_end', 'a_corner', 'a_state']) loc[a] = g.getAttribLocation(prog, a);
-      for (const u of ['u_matrix', 'u_half', 'u_near', 'u_width', 'u_color', 'u_color_closed', 'u_selected_only']) uni[u] = g.getUniformLocation(prog, u);
+      for (const u of ['u_matrix', 'u_half', 'u_near', 'u_width', 'u_color', 'u_color_closed', 'u_selected_only', 'u_tower']) uni[u] = g.getUniformLocation(prog, u);
       geometryDirty = true;
     },
     onRemove(_map, g) {
@@ -332,7 +383,9 @@ function cableLayer(): CustomLayerInterface {
       g.vertexAttribPointer(loc.a_corner, 2, g.FLOAT, false, 8 * F, 6 * F);
       g.bindBuffer(g.ARRAY_BUFFER, stateBuf);
       g.enableVertexAttribArray(loc.a_state);
-      g.vertexAttribPointer(loc.a_state, 2, g.FLOAT, false, 2 * F, 0);
+      g.vertexAttribPointer(loc.a_state, 3, g.FLOAT, false, 3 * F, 0);
+      // Towers come in as the map closes in (they'd only clutter a whole-resort view).
+      g.uniform1f(uni.u_tower, byZoom(zoom, [13.5, 0], [15, 0.8]));
       g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, idx);
       // Hidden behind the mountain where it goes behind it, but never
       // hiding its own white edge from itself.
