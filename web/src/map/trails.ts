@@ -5,6 +5,7 @@ import { absUrl, type ResortPackage } from '../api';
 import type { TrailPick } from '../store';
 import { map } from './map';
 import { baseFeature, baseLiftFeatures, liftStatusOf } from './status';
+import { cableAt, cablesShown, selectCable } from './cables';
 
 const RUN_LAYERS = ['runs', 'runs-closed', 'runs-freeride', 'runs-other', 'runs-area', 'runs-label'];
 const LIFT_LAYERS = ['lifts', 'lifts-closed', 'lifts-label'];
@@ -21,6 +22,12 @@ function lines(g: GeoJSON.Geometry | null | undefined): [number, number][][] {
 /** The run or lift drawn under a tap, if any (lifts win: they are thin and on top). */
 export function trailAt(point: { x: number; y: number }, px = 12): TrailPick | null {
   if (!map?.getLayer('runs')) return null;
+  // In 3D a lift's cable hangs above its line on the ground: a tap on the cable picks it.
+  const cable = cableAt(point, px);
+  const lift = cable ? baseFeature('lift', cable) : null;
+  if (lift && typeof lift.properties?.name === 'string' && lift.properties.name) {
+    return { kind: 'lift', osmId: cable, name: lift.properties.name, difficulty: null, coords: lines(lift.geometry).flat() };
+  }
   const box: [PointLike, PointLike] = [[point.x - px, point.y - px], [point.x + px, point.y + px]];
   for (const [kind, layers] of [['lift', LIFT_LAYERS], ['run', RUN_LAYERS]] as const) {
     const ls = layers.filter((l) => map.getLayer(l));
@@ -47,8 +54,11 @@ export function trailAt(point: { x: number; y: number }, px = 12): TrailPick | n
 export function highlightTrail(t: TrailPick | null) {
   const src = map?.getSource('trail-selected') as GeoJSONSource | undefined;
   if (!src) return;
-  const full = t?.osmId ? baseFeature(t.kind, t.osmId) : null;
-  const geom: GeoJSON.Geometry | null = full?.geometry ?? (t && t.coords.length > 1 ? { type: 'LineString', coordinates: t.coords } : null);
+  selectCable(t?.kind === 'lift' ? t.osmId : null);
+  // A lift in 3D is marked on its cable, not on the ground under it.
+  const onCable = t?.kind === 'lift' && t.osmId != null && cablesShown();
+  const full = t?.osmId && !onCable ? baseFeature(t.kind, t.osmId) : null;
+  const geom: GeoJSON.Geometry | null = full?.geometry ?? (t && !onCable && t.coords.length > 1 ? { type: 'LineString', coordinates: t.coords } : null);
   src.setData({ type: 'FeatureCollection', features: geom ? [{ type: 'Feature', properties: {}, geometry: geom }] : [] });
 }
 

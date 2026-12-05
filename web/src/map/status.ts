@@ -14,6 +14,10 @@ let current: { resortId: string; status: ResortStatus | null } | null = null;
 /** "Hide closed runs" in the map menu: closed runs are left off the map. */
 let hideClosed = false;
 
+/** Called whenever the lifts are drawn again with new status (the 3D cables follow). */
+let liftsRedrawn: (() => void) | null = null;
+export function onLiftsRedrawn(fn: () => void) { liftsRedrawn = fn; }
+
 /** Hide or show closed runs (the runs as last decorated are redrawn). */
 export function setHideClosed(map: MLMap, on: boolean) {
   if (hideClosed === on) return;
@@ -91,6 +95,7 @@ export function redrawBase(map: MLMap, resortId: string) {
   const { runs, lifts } = decorate(current?.resortId === resortId ? current.status : null);
   (map.getSource('runs') as GeoJSONSource | undefined)?.setData(runs);
   (map.getSource('lifts') as GeoJSONSource | undefined)?.setData(lifts);
+  liftsRedrawn?.();
 }
 
 export function clearBase() {
@@ -106,6 +111,7 @@ export function applyStatus(map: MLMap, resortId: string, status: ResortStatus |
   const { runs, lifts } = decorate(status);
   (map.getSource('runs') as GeoJSONSource | undefined)?.setData(runs);
   (map.getSource('lifts') as GeoJSONSource | undefined)?.setData(lifts);
+  liftsRedrawn?.();
 }
 
 function decorate(status: ResortStatus | null): { runs: GeoJSON.FeatureCollection; lifts: GeoJSON.FeatureCollection } {

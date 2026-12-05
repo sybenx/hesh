@@ -9,6 +9,7 @@ import { addContours, addTrees, applyLook, remember3d, removeTrees, resetContour
 import { clearBase, redrawBase, setBase } from './status';
 import { type Facing, orientTrails, savedFacing, saveFacing, uphillAt } from './facing';
 import { loadAccess } from './trails';
+import { clearCables, showCables, TERRAIN_EXAGGERATION } from './cables';
 
 let protocolAdded = false;
 export let map: MLMap;
@@ -117,6 +118,7 @@ export function clearResort() {
   for (const id of ['contours', 'terrain', 'imagery']) if (map.getSource(id)) map.removeSource(id);
   resetContours();
   removeTrees(map);
+  clearCables(map);
   clearBase();
   hasTerrain = false;
   terrainAvailable = false;
@@ -133,7 +135,7 @@ export function clearResort() {
 }
 
 function turnTerrainOn() {
-  map.setTerrain({ source: 'terrain', exaggeration: 1.25 });
+  map.setTerrain({ source: 'terrain', exaggeration: TERRAIN_EXAGGERATION });
   map.setSky({ 'sky-color': '#cfe0f3', 'horizon-color': '#eef3f8', 'fog-color': '#eef1f5', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85, 'atmosphere-blend': 0.6 });
   hasTerrain = true;
   changed();
@@ -208,6 +210,8 @@ export async function showResort(pkg: ResortPackage) {
     }, 'boundary-glow');
     // Contour lines for the Snow look, from the same elevation tiles.
     addContours(map, absUrl(dem.url), dem.encoding ?? 'mapbox', dem.maxzoom ?? 14);
+    // Lifts strung in the air for 3D, from the same heights.
+    void showCables(map, lifts.features);
     terrainAvailable = true;
     const enable3d = () => {
       if (gen !== showing) return;
