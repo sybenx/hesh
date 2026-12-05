@@ -4201,7 +4201,7 @@
       },
       "ResortStatus": {
         "type": "object",
-        "description": "The newest shared status, with each entry matched to the resort map:\n`osm_ids` are the runs.geojson / lifts.geojson features with that name\n(segment suffixes such as \" - Upper\" and lift numbers such as \"#38\"\nare ignored when matching). An entry with no `osm_ids` is shown in\nlists but not on the map.\n",
+        "description": "The newest shared status, with each entry matched to the resort map:\n`osm_ids` are the runs.geojson / lifts.geojson features with that name\n(segment suffixes such as \" - Upper\" and lift numbers such as \"#38\"\nare ignored when matching). An entry with no `osm_ids` is shown in\nlists but not on the map.\n\nWhen the page lists a run in parts (\"X - Upper\", \"X - Lower\") and the\nmap has it as one run \"X\" drawn in several pieces, each part gets the\npieces of its share of the run, top to bottom, so only the open part\nshows as open. A feature can still be named by more than one entry:\nit is then open if any of them is open, and a lift takes the most\nopen status (open, hold, scheduled, closed, unknown). Every client\nreads it this way, so the map and a run's card agree.\n",
         "required": [
           "resort_id",
           "source_time",

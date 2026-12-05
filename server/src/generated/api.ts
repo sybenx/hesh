@@ -1891,6 +1891,14 @@ export interface components {
          *     (segment suffixes such as " - Upper" and lift numbers such as "#38"
          *     are ignored when matching). An entry with no `osm_ids` is shown in
          *     lists but not on the map.
+         *
+         *     When the page lists a run in parts ("X - Upper", "X - Lower") and the
+         *     map has it as one run "X" drawn in several pieces, each part gets the
+         *     pieces of its share of the run, top to bottom, so only the open part
+         *     shows as open. A feature can still be named by more than one entry:
+         *     it is then open if any of them is open, and a lift takes the most
+         *     open status (open, hold, scheduled, closed, unknown). Every client
+         *     reads it this way, so the map and a run's card agree.
          */
         ResortStatus: {
             resort_id: components["schemas"]["Id"];
