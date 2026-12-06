@@ -779,3 +779,5 @@ html.page #ui { position: static; pointer-events: auto; }
 .tl-mini .round.small svg { width: 16px; height: 16px; }
 .tl-mini-track { flex: 1; min-width: 0; }
 .tl-mini .slider { margin: 0; }
+.av.is-away { opacity: 0.7; }
+.rdot.is-away .rdot-av { transform: scale(0.88); opacity: 0.85; }

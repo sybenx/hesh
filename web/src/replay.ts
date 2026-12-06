@@ -2,8 +2,10 @@
 import type { LastSeen } from './api';
 import { isLive, serverNow, state, viewT, type RiderTrack } from './store';
 import { zonedMs } from './time';
+import { areaResort, offArea } from './area';
 
-export type Look = 'riding' | 'paused' | 'stopped' | 'waiting' | 'stale' | 'none';
+/** 'away': recording, but off the ski area (in town, driving home). */
+export type Look = 'riding' | 'away' | 'paused' | 'stopped' | 'waiting' | 'stale' | 'none';
 
 /** Index of the last fix at or before t, or -1. */
 export function idxAt(ts: number[], t: number): number {
@@ -55,6 +57,23 @@ export function lookOfLive(ls: LastSeen | undefined): Look {
   return ls.state;
 }
 
+/** Off the shown ski area, judged only when the rider is recording at it. */
+function offShown(ls: LastSeen | undefined, p: { lon: number; lat: number }, acc?: number | null): boolean {
+  if (ls?.resort_id && ls.resort_id !== areaResort()) return false;
+  return offArea(p.lon, p.lat, acc);
+}
+
+/** A road or path back through the ski area for a minute doesn't count as
+ *  being back: off stays off until they've been on it this long. */
+const BACK_ON_MS = 2 * 60_000;
+const lastOff = new Map<string, number>();
+
+function awayLive(id: string, t: number, off: boolean): boolean {
+  if (off) { lastOff.set(id, t); return true; }
+  const at = lastOff.get(id);
+  return at !== undefined && t >= at && t - at < BACK_ON_MS;
+}
+
 /** What the map shows for one rider right now (live) or at the replay time. */
 export function riderNow(id: string): RiderNow {
   const tr = state.tracks.get(id);
@@ -68,7 +87,8 @@ export function riderNow(id: string): RiderNow {
       if (t === null || tr.t[i] > t) { pos = { lon: tr.lon[i], lat: tr.lat[i] }; t = tr.t[i]; }
     }
     // Live speed from the server (0.8), else the last fix's.
-    const look = lookOfLive(ls);
+    let look = lookOfLive(ls);
+    if (look === 'riding' && pos && t !== null && awayLive(id, t, offShown(ls, pos, ls?.fix?.acc))) look = 'away';
     // Waiting (0.8): away from every mountain, so no dot; the strip says so.
     if (look === 'waiting') return { pos: null, look, t: ls?.t ?? null, spd: null, alt: null, ls };
     return { pos, look, t, spd: look === 'riding' ? (ls?.speed_mps ?? ls?.fix?.spd ?? null) : null, alt: ls?.fix?.alt ?? (tr?.alt[tr.alt.length - 1] ?? null), ls };
@@ -89,13 +109,18 @@ export function riderNow(id: string): RiderNow {
   }
   // Riding but quiet longer than the server's stale threshold: out of date.
   if (look === 'riding' && T - at.t > state.staleAfterMs) look = 'stale';
+  if (look === 'riding' && offArea(at.lon, at.lat)) look = 'away';
   return { pos: { lon: at.lon, lat: at.lat }, look, t: at.t, spd: look === 'riding' ? at.spd : null, alt: at.alt };
 }
 
 /** Riders moving right now: riding and not stale. Paused riders do not count. */
 export function ridingNowCount(): number {
   let n = 0;
-  for (const ls of state.lastSeen.values()) if (ls.state === 'riding' && !ls.stale) n++;
+  for (const ls of state.lastSeen.values()) {
+    if (ls.state !== 'riding' || ls.stale) continue;
+    if (ls.fix && offShown(ls, ls.fix, ls.fix.acc)) continue;
+    n++;
+  }
   return n;
 }
 

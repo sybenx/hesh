@@ -1,4 +1,5 @@
 import maplibregl, { type LngLatBoundsLike, type GeoJSONSource, type Map as MLMap } from 'maplibre-gl';
+import { clearArea, setArea } from '../area';
 import { Protocol } from 'pmtiles';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { ResortPackage } from '../api';
@@ -132,6 +133,7 @@ export function clearResort() {
   hasTerrain = false;
   terrainAvailable = false;
   map.setPaintProperty('boundary-fill', 'fill-opacity', 1);
+  clearArea();
   map.setPaintProperty('bg', 'background-color', '#e8eaed');
   const empty: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
   for (const id of ['boundary', 'runs', 'lifts', 'stations']) (map.getSource(id) as GeoJSONSource | undefined)?.setData(empty);
@@ -179,6 +181,7 @@ export async function showResort(pkg: ResortPackage) {
   if (resortBounds) clearResort();
   const gen = ++showing;
   (map.getSource('boundary') as GeoJSONSource).setData(boundary);
+  setArea(pkg.resort.id, boundary);
   // With the run status already drawn in when it came first.
   const shown = setBase(pkg.resort.id, runs, lifts);
   void loadAccess(pkg);

@@ -62,6 +62,7 @@ function subOf(id: string, now: RiderNow, live: boolean): { text: string; low: b
   if (now.look === 'stale') return { text: live && ls ? fmt.agoShort(ls.t) : now.t ? `at ${fmt.clock(now.t)}` : '', low: false };
   const lowAt = state.tunables?.battery_low_pct ?? 20;
   if (live && ls?.batt != null && ls.batt <= lowAt && !(isMe(id) && state.tracker?.charging)) return { text: `${ls.batt}%`, low: true };
+  if (now.look === 'away') return { text: 'Off the slopes', low: false };
   if (isMoving(now)) return { text: fmt.speed(now.spd), low: false };
   return { text: placeName(id, now), low: false };
 }

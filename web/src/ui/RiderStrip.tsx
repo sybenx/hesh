@@ -9,7 +9,7 @@ import { state, update } from '../store';
 import { Avatar } from './common';
 import { fmt } from './format';
 
-const ORDER: Record<Look, number> = { riding: 0, waiting: 1, paused: 2, stopped: 3, stale: 4, none: 5 };
+const ORDER: Record<Look, number> = { riding: 0, away: 1, waiting: 1, paused: 2, stopped: 3, stale: 4, none: 5 };
 
 type Tone = '' | 'warn' | 'alert';
 
@@ -38,6 +38,7 @@ function wordFor(now: RiderNow, live: boolean): { text: string; tone: Tone } {
       if (ls.reason === 'low_battery') return { text: ls.batt != null ? `Stopped, battery ${ls.batt}%` : 'Stopped, battery low', tone: 'alert' };
       return { text: ls.state_since != null ? `Stopped ${fmt.clock(ls.state_since)}` : 'Stopped', tone: '' };
     }
+    if (now.look === 'away') return { text: 'Off the slopes', tone: '' };
     if (ls.low_power) return { text: 'Saving battery', tone: 'warn' };
     return { text: 'Riding', tone: '' };
   }
@@ -45,6 +46,7 @@ function wordFor(now: RiderNow, live: boolean): { text: string; tone: Tone } {
     case 'none': return { text: live ? 'Not out yet' : 'Not out', tone: '' };
     case 'paused': return { text: 'Paused', tone: '' };
     case 'stopped': return { text: 'Stopped', tone: '' };
+    case 'away': return { text: 'Off the slopes', tone: '' };
     case 'stale': return { text: now.t ? `Last seen ${fmt.clock(now.t)}` : 'Not moving', tone: '' };
     default: return { text: 'Riding', tone: '' };
   }

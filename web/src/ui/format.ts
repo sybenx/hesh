@@ -91,6 +91,7 @@ export function statusLine(now: RiderNow, live: boolean): string {
     if (now.look === 'stale') return now.t ? `Last seen at ${fmt.clock(now.t)}` : 'Not out';
     if (now.look === 'paused') return 'Taking a break';
     if (now.look === 'stopped') return 'Stopped';
+    if (now.look === 'away') return 'Off the slopes';
     return now.spd != null && now.spd > 0.8 ? `Riding · ${fmt.speed(now.spd)}` : 'Riding';
   }
   if (!ls) return 'Not out today';
@@ -101,6 +102,7 @@ export function statusLine(now: RiderNow, live: boolean): string {
     const why = REASON[ls.reason ?? 'user'] ?? 'Stopped';
     return ls.state_since != null ? `${why} at ${fmt.clock(ls.state_since)}` : why;
   }
+  if (now.look === 'away') return 'Off the slopes';
   const spd = ls.fix?.spd;
   return spd != null && spd > 0.8 ? `Riding · ${fmt.speed(spd)}` : 'Riding';
 }
