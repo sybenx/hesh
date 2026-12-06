@@ -106,6 +106,8 @@ export interface State {
   tunables: Tunables | null;
   /** riders the camera follows (one rider, or a group tapped on the map) */
   followIds: string[];
+  /** the camera is following on its own (whoever is out riding), not because the viewer asked */
+  followAuto: boolean;
   /** a run or lift tapped on the map */
   trail: TrailPick | null;
   /** closed runs hidden on the map (remembered on this device) */
@@ -170,6 +172,7 @@ export const state: State = {
   tracker: null,
   tunables: null,
   followIds: [],
+  followAuto: false,
   trail: null,
   hideClosed: (() => { try { return localStorage.getItem('corduroy.hideClosed') === '1'; } catch { return false; } })(),
   playing: false,

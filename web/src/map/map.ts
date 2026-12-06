@@ -81,6 +81,8 @@ let userMoved = false;
 let userMoves = 0;
 /** The viewer has moved the map since the resort opened. */
 export const viewerMoved = () => userMoved;
+/** How many times the viewer has moved the map since the page opened. */
+export const viewerMoveCount = () => userMoves;
 /** Which way the shown resort faces (null: north up), and the run and lift points the overview frames. */
 let facing: Facing | null = null;
 let contentPts: [number, number][] = [];
@@ -276,7 +278,7 @@ function pointsOf(features: GeoJSON.Feature[]): [number, number][] {
 
 /** Once the day's tracks arrive, frame them if the viewer hasn't moved the map. */
 export function refitIfUntouched() {
-  if (!userMoved && !overviewBounds) fitResort(true);
+  if (!userMoved && !overviewBounds && !(state.following && state.followIds.length)) fitResort(true);
 }
 
 /** Room the floating UI takes, so fitted things are not hidden under it. */
@@ -333,6 +335,13 @@ export function fitPoints(points: [number, number][]) {
  * the content small; this frames the points themselves.
  */
 export function fitRotated(points: [number, number][], bearing: number, o: { maxZoom: number; duration: number; pitch?: number }) {
+  const f = frameRotated(points, bearing, o.maxZoom);
+  if (!f) return;
+  map.easeTo({ center: f.center, zoom: f.zoom, bearing, ...(o.pitch != null ? { pitch: o.pitch } : {}), duration: o.duration, freezeElevation: true });
+}
+
+/** Where fitRotated would put the camera, and at what zoom, without moving it. */
+export function frameRotated(points: [number, number][], bearing: number, maxZoom: number, zoomAt?: (fit: number) => number): { center: maplibregl.LngLat; zoom: number } | null {
   const pad = uiPadding();
   const c = map.getContainer();
   const availW = c.clientWidth - pad.left - pad.right, availH = c.clientHeight - pad.top - pad.bottom;
@@ -344,18 +353,17 @@ export function fitRotated(points: [number, number][], bearing: number, o: { max
     const x = m.x * cos - m.y * sin, y = m.x * sin + m.y * cos;
     x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
   }
-  if (!(availW > 0 && availH > 0 && x1 >= x0)) return;
+  if (!(availW > 0 && availH > 0 && x1 >= x0)) return null;
   // World size is 512 px at zoom 0.
   const fit = Math.min(availW / Math.max((x1 - x0) * 512, 1e-9), availH / Math.max((y1 - y0) * 512, 1e-9));
-  const zoom = Math.min(Math.log2(fit), o.maxZoom);
+  const zoom = zoomAt ? zoomAt(Math.log2(fit)) : Math.min(Math.log2(fit), maxZoom);
   const scale = 512 * 2 ** zoom;
   // The middle, turned back, then moved so it sits in the middle of the free area.
   const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
   const cx = mx * Math.cos(b) - my * Math.sin(b), cy = mx * Math.sin(b) + my * Math.cos(b);
   const ox = (pad.left - pad.right) / 2, oy = (pad.top - pad.bottom) / 2;
   const rx = ox * Math.cos(b) - oy * Math.sin(b), ry = ox * Math.sin(b) + oy * Math.cos(b);
-  const center = new maplibregl.MercatorCoordinate(cx - rx / scale, cy - ry / scale).toLngLat();
-  map.easeTo({ center, zoom, bearing, ...(o.pitch != null ? { pitch: o.pitch } : {}), duration: o.duration, freezeElevation: true });
+  return { center: new maplibregl.MercatorCoordinate(cx - rx / scale, cy - ry / scale).toLngLat(), zoom };
 }
 
 /** Near the shown resort (inside its boundary's box, give or take 300 m). */

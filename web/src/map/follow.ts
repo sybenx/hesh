@@ -1,14 +1,25 @@
 // The camera following one rider or a group (a merged bubble tapped on the
-// map, a rider card's Follow, or Follow me). Dragging the map stops it.
-import maplibregl from 'maplibre-gl';
+// map, a rider card's Follow, Follow me, or on its own). Dragging the map
+// stops it.
+//
+// On its own: watching today live, the map follows whoever is out riding
+// until the viewer moves the map or stops it. A rider out riding follows
+// themself and anyone riding near them. Tapping a rider who is riding
+// follows just them while their card is open.
+//
+// The zoom goes with speed: close in when they are slow or standing, wider
+// when they are flying, with room ahead of them in the way they are going.
+import { showingLive } from '../derive';
 import { riderNow } from '../replay';
 import { isLive, state, update } from '../store';
-import { atResort, fitRotated, focusOn, lookUphillFrom, map, uiPadding, viewerMoved } from './map';
+import { atResort, focusOn, frameRotated, lookUphillFrom, map, uiPadding, viewerMoveCount, viewerMoved } from './map';
 
 /** Follow these riders: the map keeps them in view as they move. */
 export function follow(ids: string[]) {
-  update({ followIds: ids, following: true, selected: ids.length === 1 ? state.selected : null, panel: state.panel === 'trail' ? null : state.panel, trail: null });
-  last = '';
+  // The viewer chose who to follow: the map won't pick for them again today.
+  autoOff = true;
+  update({ followIds: ids, following: true, followAuto: false, selected: ids.length === 1 ? state.selected : null, panel: state.panel === 'trail' ? null : state.panel, trail: null });
+  restart();
   applyFollow(true);
 }
 
@@ -16,40 +27,167 @@ export function stopFollowing() {
   update({ following: false, followIds: [] });
 }
 
+// ---------------------------------------------------------------- on its own
+
+/** The viewer stopped the camera following on its own; it stays stopped for this day. */
+let autoOff = false;
+/** The viewer's map moves when this day opened: a move after it means they took over. */
+let movesAtStart = 0;
+
+/** A new day or resort on screen: following on its own may start again. */
+export function resetAutoFollow() {
+  autoOff = false;
+  movesAtStart = viewerMoveCount();
+  if (state.followAuto) update({ followAuto: false, following: false, followIds: [] });
+}
+
+function metersApart(a: { lon: number; lat: number }, b: { lon: number; lat: number }): number {
+  const dy = (b.lat - a.lat) * 111_320;
+  const dx = (b.lon - a.lon) * 111_320 * Math.cos((a.lat * Math.PI) / 180);
+  return Math.hypot(dx, dy);
+}
+
+/** Riding together: within this of you. */
+const NEAR_ME_M = 1500;
+
+function autoTargets(): string[] {
+  const riding: string[] = [];
+  for (const id of state.riders.keys()) {
+    const n = riderNow(id);
+    if (n.pos && n.look === 'riding') riding.push(id);
+  }
+  const sel = state.selected;
+  if (sel) return riding.includes(sel) ? [sel] : [];
+  const me = state.me?.rider.id;
+  const mine = me ? riderNow(me).pos : null;
+  if (me && mine && riding.includes(me)) {
+    return riding.filter((id) => id === me || metersApart(mine, riderNow(id).pos!) <= NEAR_ME_M);
+  }
+  return riding;
+}
+
+/** Start, update or end following on its own. Called on every change. */
+export function autoFollow() {
+  if (state.followAuto && !state.following) {
+    // Dragged, the timeline, Stop following, a run picked: the viewer took over.
+    autoOff = true;
+    update({ followAuto: false, followIds: [] });
+    return;
+  }
+  if (state.following && !state.followAuto) return;
+  // Pinching or turning the map while it follows is fine; moving it before it started means no.
+  const may = !autoOff && showingLive() && !state.dayLoading && !!state.pkg && (state.followAuto || viewerMoveCount() === movesAtStart);
+  if (!may) {
+    if (state.followAuto) update({ followAuto: false, following: false, followIds: [] });
+    return;
+  }
+  const ids = autoTargets();
+  const same = ids.length === state.followIds.length && ids.every((id, i) => id === state.followIds[i]);
+  if (state.followAuto && same) return;
+  // Nobody riding: stay on, holding the camera where it is, until someone is.
+  update({ followAuto: true, following: true, followIds: ids });
+  restart();
+  if (ids.length) applyFollow(true);
+}
+
+// ---------------------------------------------------------------- the camera
+
+/** How far ahead of a moving rider the map leaves room. */
+const AHEAD_S = 30;
+/** Room around them: this much plus a stretch that grows with speed. */
+const ROOM_M = 80;
+const ROOM_PER_MPS = 20;
+const MIN_ROOM_M = 120;
+const MAX_ROOM_M = 650;
+const MIN_ZOOM = 12;
+const MAX_ZOOM = 16.2;
+/** Zooming in waits for a clear change, so speed wobbles don't pump the map. */
+const ZOOM_IN_SLACK = 0.45;
+const ZOOM_OUT_SLACK = 0.12;
+
 let last = '';
+/** Speed, smoothed: the fastest followed rider's, eased over the last pings. */
+let speed = 0;
+/** The viewer's own pinch while following: kept as a nudge on the chosen zoom. */
+let zoomNudge = 0;
+let lastTarget: number | null = null;
+
+function restart() {
+  last = '';
+  speed = 0;
+  zoomNudge = 0;
+  lastTarget = null;
+}
+
+/** Pinching while the map follows keeps the viewer's zoom, nudged from ours. */
+export function watchFollowZoom() {
+  map.on('zoomend', (e) => {
+    if (!(e as { originalEvent?: Event }).originalEvent || !state.following || lastTarget === null) return;
+    zoomNudge = Math.max(-3, Math.min(3, map.getZoom() - lastTarget));
+  });
+}
+
+/** Which way a rider is heading, from their last few seconds of track (unit east, north), or null. */
+function heading(id: string): [number, number] | null {
+  const tr = state.tracks.get(id);
+  if (!tr || tr.t.length < 2) return null;
+  const n = tr.t.length - 1;
+  let j = n - 1;
+  while (j > 0 && tr.t[n] - tr.t[j] < 6000) j--;
+  const dy = (tr.lat[n] - tr.lat[j]) * 111_320;
+  const dx = (tr.lon[n] - tr.lon[j]) * 111_320 * Math.cos((tr.lat[n] * Math.PI) / 180);
+  const d = Math.hypot(dx, dy);
+  return d >= 4 ? [dx / d, dy / d] : null;
+}
+
+function offset(p: { lon: number; lat: number }, east: number, north: number): [number, number] {
+  return [p.lon + east / (111_320 * Math.cos((p.lat * Math.PI) / 180)), p.lat + north / 111_320];
+}
 
 /** Keep the followed riders in view. Called on every change; moves only when they moved. */
 export function applyFollow(first = false) {
   if (!map || !state.following || !state.followIds.length) return;
   const pts: [number, number][] = [];
+  const here: { lon: number; lat: number }[] = [];
+  let fast = 0;
   for (const id of state.followIds) {
-    const p = riderNow(id).pos;
-    if (p) pts.push([p.lon, p.lat]);
+    const n = riderNow(id);
+    if (!n.pos) continue;
+    here.push(n.pos);
+    pts.push([n.pos.lon, n.pos.lat]);
+    const v = n.look === 'riding' ? n.spd ?? 0 : 0;
+    fast = Math.max(fast, v);
+    const dir = v > 1.5 ? heading(id) : null;
+    if (dir) pts.push(offset(n.pos, dir[0] * v * AHEAD_S, dir[1] * v * AHEAD_S));
   }
   if (!pts.length) return;
   const key = pts.map((p) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`).join(';');
   if (key === last && !first) return;
   last = key;
-  if (pts.length === 1) {
-    // Follow me, at the resort: look up the slope you're on.
-    if (first && state.followIds[0] === state.me?.rider.id && atResort(pts[0][0], pts[0][1])) {
-      void lookUphillFrom(pts[0][0], pts[0][1], 14.5);
-      return;
-    }
-    focusOn(pts[0][0], pts[0][1], first ? 14.5 : undefined, first ? 800 : 900);
+  speed = first ? fast : speed * 0.7 + fast * 0.3;
+
+  // Follow me, at the resort, from a standstill: look up the slope you're on.
+  if (first && state.followIds.length === 1 && state.followIds[0] === state.me?.rider.id && fast < 1.5 && atResort(here[0].lon, here[0].lat)) {
+    void lookUphillFrom(here[0].lon, here[0].lat, 15.5);
     return;
   }
-  const b = new maplibregl.LngLatBounds();
-  pts.forEach((p) => b.extend(p));
-  // Close together: keep the zoom and center them (a tapped bubble stays one
-  // bubble). Spread out: fit them.
-  const c = b.getCenter();
-  const sw = map.project(b.getSouthWest()), ne = map.project(b.getNorthEast());
-  const pad = uiPadding();
-  const fits = Math.abs(ne.x - sw.x) < map.getContainer().clientWidth - pad.left - pad.right - 60
-    && Math.abs(sw.y - ne.y) < map.getContainer().clientHeight - pad.top - pad.bottom - 60;
-  if (fits) focusOn(c.lng, c.lat, undefined, first ? 800 : 900);
-  else fitRotated(pts, map.getBearing(), { maxZoom: 15.5, duration: 900 });
+
+  // Room around the middle of them, more the faster they go.
+  const room = Math.max(MIN_ROOM_M, Math.min(MAX_ROOM_M, ROOM_M + speed * ROOM_PER_MPS));
+  const mid = { lon: here.reduce((a, p) => a + p.lon, 0) / here.length, lat: here.reduce((a, p) => a + p.lat, 0) / here.length };
+  pts.push(offset(mid, -room, -room), offset(mid, room, room));
+
+  const now = map.getZoom();
+  const f = frameRotated(pts, map.getBearing(), MAX_ZOOM, (fit) => {
+    const target = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, fit));
+    lastTarget = target;
+    const want = Math.max(MIN_ZOOM, Math.min(17, target + zoomNudge));
+    // Out at once when they would leave the screen, in only on a clear change.
+    if (first || want < now - ZOOM_OUT_SLACK || want > now + ZOOM_IN_SLACK) return want;
+    return Math.min(now, fit + zoomNudge);
+  });
+  if (!f) return;
+  map.easeTo({ center: f.center, zoom: f.zoom, duration: first ? 800 : 900, freezeElevation: true });
 }
 
 /** Where the viewer is: their own dot when they're out riding now, else the
@@ -74,15 +212,17 @@ async function viewerPosition(): Promise<{ lon: number; lat: number } | null> {
   }
 }
 
+const followingSomeone = () => state.following && state.followIds.length > 0;
+
 let openedOn: string | null = null;
 
 /** Opening the map at the resort you're at: on you, looking up your slope.
  *  Once per resort shown, and never after the viewer moved the map. */
 export async function openOnViewer() {
   const id = state.pkg?.resort.id;
-  if (!id || openedOn === id || viewerMoved() || state.following) return;
+  if (!id || openedOn === id || viewerMoved() || followingSomeone()) return;
   const pos = await viewerPosition();
-  if (!pos || state.pkg?.resort.id !== id || openedOn === id || viewerMoved() || state.following) return;
+  if (!pos || state.pkg?.resort.id !== id || openedOn === id || viewerMoved() || followingSomeone()) return;
   if (!atResort(pos.lon, pos.lat)) return;
   openedOn = id;
   await lookUphillFrom(pos.lon, pos.lat, 15);
@@ -91,7 +231,7 @@ export async function openOnViewer() {
 /** A selected rider hidden behind the cards (their card just opened, say) slides into view. */
 export function keepSelectedInView() {
   const id = state.selected;
-  if (!id || !map || state.following) return;
+  if (!id || !map || followingSomeone()) return;
   const p = riderNow(id).pos;
   if (!p) return;
   const pt = map.project([p.lon, p.lat]);

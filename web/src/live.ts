@@ -7,7 +7,7 @@ import { LiveStream } from './stream';
 import { changed, mergeTrack, serverNow, state, update, type ChatItem } from './store';
 import { map, refitIfUntouched, showResort } from './map/map';
 import { applyStatus } from './map/status';
-import { openOnViewer } from './map/follow';
+import { openOnViewer, resetAutoFollow } from './map/follow';
 import { autoSavePackage, checkSaved, setPrimer } from './offline';
 import { keepTrying } from './retry';
 import { openStatusInApp } from './nativeApp';
@@ -150,7 +150,7 @@ export function lookAround(id: string) {
   state.trip = null;
   state.tracks.clear(); state.segments.clear(); state.events.clear(); state.media.clear(); state.stats.clear();
   state.tracksRev++;
-  update({ date: null, days: [], viewTime: null, selected: null, following: false, mediaZipUrl: null, phase: state.trips.length ? 'ready' : 'no-trip' });
+  update({ date: null, days: [], viewTime: null, selected: null, following: false, followAuto: false, followIds: [], mediaZipUrl: null, phase: state.trips.length ? 'ready' : 'no-trip' });
   void lookAtResort(id);
 }
 
@@ -286,7 +286,8 @@ export async function showDay(date: string) {
   refreshDays();
   const req = ++dayReq;
   const isToday = date === state.today;
-  update({ date, cursor: null, dayLoading: true, viewTime: null, selected: null, following: false });
+  update({ date, cursor: null, dayLoading: true, viewTime: null, selected: null, following: false, followAuto: false, followIds: [] });
+  resetAutoFollow();
   state.tracks.clear();
   state.segments.clear();
   state.events.clear();

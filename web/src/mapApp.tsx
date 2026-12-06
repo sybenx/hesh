@@ -3,7 +3,7 @@ import { render } from 'preact';
 import { createMap } from './map/map';
 import { drawTail, drawTracks, updateTrackTime } from './map/tracks';
 import { drawRiders, watchCamera } from './map/riders';
-import { applyFollow, keepSelectedInView } from './map/follow';
+import { applyFollow, autoFollow, keepSelectedInView, watchFollowZoom } from './map/follow';
 import { setHideClosed } from './map/status';
 import { drawMedia } from './map/media';
 import { state, subscribe, update } from './store';
@@ -27,11 +27,13 @@ export function startMap() {
     updateTrackTime();
     drawRiders();
     drawMedia();
+    autoFollow();
     applyFollow();
     measure();
   });
   map.on('load', () => { lastRev = -1; drawTracks(); });
   watchCamera();
+  watchFollowZoom();
   setHideClosed(map, state.hideClosed);
 
   render(<App />, document.getElementById('ui')!);
