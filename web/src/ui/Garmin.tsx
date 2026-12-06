@@ -79,7 +79,7 @@ function lines(i: Item): { title: string; detail: string; ok: boolean; day?: { t
   if (!r.duplicate && r.points > 0 && days.length) {
     return days.map((d) => ({
       title: dateLabel(d.date, r.start),
-      detail: `${d.run_count} ${d.run_count === 1 ? 'run' : 'runs'} · ${fmt.height(d.vertical_m)}`,
+      detail: `${d.run_count} ${d.run_count === 1 ? 'run' : 'runs'} · ${fmt.height(d.vertical_m)} downhill`,
       ok: true,
       day: { trip_id: d.trip_id, date: d.date },
     }));

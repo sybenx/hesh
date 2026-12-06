@@ -64,7 +64,7 @@ function lines(p: DayStats, w: DayStats): Line[] {
     ({ label, phone: show(a), watch: show(b), diff: diffOf(a, b, show) });
   return [
     row('Runs', p.run_count, w.run_count, (x) => String(Math.round(x))),
-    row('Vertical', p.vertical_m, w.vertical_m, (x) => fmt.height(x)),
+    row('Downhill', p.vertical_m, w.vertical_m, (x) => fmt.height(x)),
     row('Top speed', p.top_speed_mps, w.top_speed_mps, (x) => fmt.speed(x)),
     row('Distance', p.distance_m, w.distance_m, (x) => fmt.distance(x)),
     row('On snow', p.on_snow_ms, w.on_snow_ms, snowTime),

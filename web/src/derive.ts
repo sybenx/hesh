@@ -78,3 +78,12 @@ export function groupOn(osmId: string | null, name: string, kind: 'run' | 'lift'
   }
   return out.sort((a, b) => b.last - a.last);
 }
+
+/** The highest point on a rider's drawn track for the shown day, in meters. */
+export function highestOf(riderId: string): number | null {
+  const tr = state.tracks.get(riderId);
+  if (!tr) return null;
+  let hi = -Infinity;
+  for (const a of tr.alt) if (a != null && a > hi) hi = a;
+  return Number.isFinite(hi) ? hi : null;
+}

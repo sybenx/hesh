@@ -2,7 +2,7 @@
 // battery, the day's numbers, and the day's runs. Follow and Message.
 import { useState } from 'preact/hooks';
 import type { Segment } from '../api';
-import { placeOf, showingLive } from '../derive';
+import { highestOf, placeOf, showingLive } from '../derive';
 import { follow } from '../map/follow';
 import { riderNow } from '../replay';
 import { state, update } from '../store';
@@ -37,7 +37,7 @@ function DayList({ riderId }: { riderId: string }) {
               <span class="seg-time">{fmt.clockShort(g.start)}</span>
               <DiffMark d={g.difficulty} />
               <span class="seg-name">{g.name ?? 'Unnamed run'}</span>
-              <span class="seg-num">{fmt.height(g.vertical_m)}</span>
+              <span class="seg-num">{fmt.height(g.vertical_m)} down</span>
             </button>
           </li>
         ))}
@@ -55,7 +55,6 @@ export function RiderSheet() {
   const now = riderNow(id);
   const ls = now.ls;
   const st = s.stats.get(id);
-  const air = st?.biggest_air_ms;
   const place = now.look === 'riding' ? placeOf(id, now) : null;
   const status = place ? (place.kind === 'lift' ? `On ${place.name}` : `Riding ${place.name}`) : statusLine(now, live);
   const following = s.following && s.followIds.length === 1 && s.followIds[0] === id;
@@ -73,7 +72,7 @@ export function RiderSheet() {
         {now.pos && (
           <div class="metrics">
             <div class="metric"><div class="metric-v">{now.look === 'riding' ? fmt.speed(now.spd) : '–'}</div><div class="metric-l">Speed</div></div>
-            <div class="metric"><div class="metric-v">{fmt.height(now.alt)}</div><div class="metric-l">Height</div></div>
+            <div class="metric"><div class="metric-v">{fmt.height(now.alt)}</div><div class="metric-l">Elevation</div></div>
             {live ? (
               <div class="metric">
                 <div class="metric-v">{ls?.batt != null ? <span class={`batt${ls.batt <= (s.tunables?.battery_low_pct ?? 20) ? ' low' : ''}`}><IconBattery pct={ls.batt} /> {ls.batt}%</span> : '–'}</div>
@@ -87,9 +86,9 @@ export function RiderSheet() {
         {st && st.run_count > 0 && (
           <div class="stats">
             <div><b>{st.run_count}</b><small>{st.run_count === 1 ? 'Run' : 'Runs'}</small></div>
-            <div><b>{fmt.heightShort(st.vertical_m)}</b><small>Vertical</small></div>
+            <div><b>{fmt.heightShort(st.vertical_m)}</b><small>Downhill</small></div>
             <div><b>{fmt.speed(st.top_speed_mps)}</b><small>Top speed</small></div>
-            {air != null ? <div><b>{(air / 1000).toFixed(1)} s</b><small>Biggest air</small></div> : <div><b>{fmt.distance(st.distance_m)}</b><small>Distance</small></div>}
+            <div><b>{fmt.height(highestOf(id))}</b><small>Highest</small></div>
           </div>
         )}
         <DayList riderId={id} />

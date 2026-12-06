@@ -7,6 +7,7 @@ import { serverNow, state, update } from '../store';
 import { dayName, localDate } from '../time';
 import { Avatar, useEscape, useStore } from './common';
 import { fmt } from './format';
+import { highestOf } from '../derive';
 import { IcClose, IcDownload, IcShare, shareText, watchLink } from './entryParts';
 import { compareFor } from './compareData';
 import { PhoneVsWatch } from './Compare';
@@ -73,10 +74,10 @@ function DayTracks({ me }: { me: string | null }) {
 function Tiles({ st }: { st: DayStats }) {
   const tiles: [string, string][] = [
     [String(st.run_count), st.run_count === 1 ? 'Run' : 'Runs'],
-    [shortHeight(st.vertical_m), 'Vertical'],
+    [shortHeight(st.vertical_m), 'Downhill'],
     [fmt.speed(st.top_speed_mps), 'Top speed'],
     [st.biggest_air_ms ? `${(st.biggest_air_ms / 1000).toFixed(1)} s` : '–', 'Biggest air'],
-    [String(st.named_runs.length), 'Named runs'],
+    [fmt.height(highestOf(st.rider_id)), 'Highest'],
     [onSnow(st.on_snow_ms), 'On snow'],
   ];
   return (
@@ -109,7 +110,7 @@ export function DaySummary() {
   const share = () => {
     const link = watchLink();
     if (mine) {
-      const bits = [`${mine.run_count} ${mine.run_count === 1 ? 'run' : 'runs'}`, fmt.height(mine.vertical_m), `top speed ${fmt.speed(mine.top_speed_mps)}`];
+      const bits = [`${mine.run_count} ${mine.run_count === 1 ? 'run' : 'runs'}`, `${fmt.height(mine.vertical_m)} downhill`, `top speed ${fmt.speed(mine.top_speed_mps)}`];
       void shareText({ text: `My day at ${resort}: ${bits.join(', ')}.`, url: link });
     } else {
       void shareText({ text: `Our day at ${resort}.`, url: link });
@@ -141,7 +142,7 @@ export function DaySummary() {
                       <Avatar r={r} size={28} />
                       <span class="en-group-name">{r.id === meId ? 'You' : r.name}</span>
                       <span class="en-bar"><span style={{ width: `${Math.max(4, Math.round((g.vertical_m / top) * 100))}%`, background: r.color }} /></span>
-                      <span class="en-group-v">{fmt.height(g.vertical_m)}</span>
+                      <span class="en-group-v">{fmt.height(g.vertical_m)} down</span>
                     </li>
                   );
                 })}
