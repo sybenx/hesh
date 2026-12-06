@@ -1382,6 +1382,16 @@ export interface components {
             battery_low_pct: number;
             /** @default 30000 */
             battery_low_fix_interval_ms: number;
+            /**
+             * @description GPS rate (0.9.3) while Riding inside the session resort's buffer but
+             *     outside its boundary itself: a village, a parking lot, the road
+             *     in. Nobody rides there, so the phone saves its battery until the
+             *     rider is back on the ski area. Back inside the boundary, the rate
+             *     returns to `fix_interval_ms` at the next fix. With low battery the
+             *     slower of the two rates applies.
+             * @default 30000
+             */
+            off_area_fix_interval_ms: number;
             /** @default 10 */
             battery_stop_pct: number;
             /**
@@ -1601,6 +1611,12 @@ export interface components {
          * @description One rider's merged track for the day, columnar: index i of every array
          *     is one fix. Garmin is preferred over phone where both exist. `alt` and
          *     `spd` hold null where the fix had no value.
+         *     Time off the ski area is not part of the merged track (0.9.3): fixes
+         *     outside the resort's boundary itself (in its buffer: the village, the
+         *     road in) are left out unless they fall inside a run or lift. They are
+         *     kept on the server, and the rider's live position still shows where
+         *     they are. Points sent before the day is processed may include them
+         *     for a minute or two; a later `full` top-up drops them.
          */
         Track: {
             rider_id: components["schemas"]["Id"];
