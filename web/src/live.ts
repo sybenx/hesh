@@ -362,7 +362,11 @@ export function goLive() {
     return;
   }
   if (state.today && state.date !== state.today && state.days.includes(state.today)) void showDay(state.today);
-  else update({ viewTime: null });
+  else {
+    // Back to now: the map follows whoever is riding again.
+    update({ viewTime: null, following: false, followAuto: false, followIds: [] });
+    resetAutoFollow();
+  }
 }
 
 let topUpTimer: number | null = null;

@@ -7,17 +7,20 @@
 // themself and anyone riding near them. Tapping a rider who is riding
 // follows just them while their card is open.
 //
+// Playing the replay, the map follows the tapped rider, else whoever is on a
+// run, until the viewer moves the map; pressing Play again picks it back up.
+//
 // The zoom goes with speed: close in when they are slow or standing, wider
 // when they are flying, with room ahead of them in the way they are going.
 import { showingLive } from '../derive';
-import { riderNow } from '../replay';
-import { isLive, state, update } from '../store';
-import { atResort, focusOn, frameRotated, lookUphillFrom, map, uiPadding, viewerMoveCount, viewerMoved } from './map';
+import { idxAt, riderNow } from '../replay';
+import { isLive, state, update, viewT } from '../store';
+import { atResort, focusOn, follow as mapFollow, frameRotated, lookUphillFrom, map, uiPadding, viewerMoveCount, viewerMoved } from './map';
 
 /** Follow these riders: the map keeps them in view as they move. */
 export function follow(ids: string[]) {
   // The viewer chose who to follow: the map won't pick for them again today.
-  autoOff = true;
+  if (showingLive()) autoOff = true;
   update({ followIds: ids, following: true, followAuto: false, selected: ids.length === 1 ? state.selected : null, panel: state.panel === 'trail' ? null : state.panel, trail: null });
   restart();
   applyFollow(true);
@@ -31,6 +34,9 @@ export function stopFollowing() {
 
 /** The viewer stopped the camera following on its own; it stays stopped for this day. */
 let autoOff = false;
+/** The viewer moved the map during this play of the replay. */
+let replayOff = false;
+let wasPlaying = false;
 /** The viewer's map moves when this day opened: a move after it means they took over. */
 let movesAtStart = 0;
 
@@ -66,16 +72,45 @@ function autoTargets(): string[] {
   return riding;
 }
 
+/** Playing the replay: the tapped rider, else whoever is on a run or lift at the replay time. */
+function replayTargets(): string[] {
+  const T = viewT();
+  const sel = state.selected;
+  if (sel) return riderNow(sel).pos ? [sel] : [];
+  const out: string[] = [];
+  for (const [id, segs] of state.segments) {
+    if (!state.riders.has(id) || !riderNow(id).pos) continue;
+    if (segs.some((g) => g.type !== 'idle' && g.start <= T && T <= g.end)) out.push(id);
+  }
+  return out;
+}
+
 /** Start, update or end following on its own. Called on every change. */
 export function autoFollow() {
+  if (state.playing && !wasPlaying) replayOff = false;
+  wasPlaying = state.playing;
   if (state.followAuto && !state.following) {
     // Dragged, the timeline, Stop following, a run picked: the viewer took over.
-    autoOff = true;
+    if (showingLive()) autoOff = true; else replayOff = true;
     update({ followAuto: false, followIds: [] });
     return;
   }
   if (state.following && !state.followAuto) return;
+  if (state.playing) {
+    if (replayOff) return;
+    const ids = replayTargets();
+    // Between runs nobody is on one: hold on whoever was, the next run is a jump away.
+    if (!ids.length && state.followAuto) return;
+    const same = ids.length === state.followIds.length && ids.every((id, i) => id === state.followIds[i]);
+    if (state.followAuto && same) return;
+    update({ followAuto: true, following: true, followIds: ids });
+    restart();
+    if (ids.length) applyFollow(true);
+    return;
+  }
   // Pinching or turning the map while it follows is fine; moving it before it started means no.
+  // Paused in the replay: the camera rests where it is.
+  if (state.followAuto && !showingLive() && !state.playing) { update({ followAuto: false, following: false, followIds: [] }); return; }
   const may = !autoOff && showingLive() && !state.dayLoading && !!state.pkg && (state.followAuto || viewerMoveCount() === movesAtStart);
   if (!may) {
     if (state.followAuto) update({ followAuto: false, following: false, followIds: [] });
@@ -121,6 +156,7 @@ function restart() {
 
 /** Pinching while the map follows keeps the viewer's zoom, nudged from ours. */
 export function watchFollowZoom() {
+  mapFollow.again = () => { last = ''; applyFollow(true); };
   map.on('zoomend', (e) => {
     if (!(e as { originalEvent?: Event }).originalEvent || !state.following || lastTarget === null) return;
     zoomNudge = Math.max(-3, Math.min(3, map.getZoom() - lastTarget));
@@ -131,7 +167,8 @@ export function watchFollowZoom() {
 function heading(id: string): [number, number] | null {
   const tr = state.tracks.get(id);
   if (!tr || tr.t.length < 2) return null;
-  const n = tr.t.length - 1;
+  const n = isLive() ? tr.t.length - 1 : idxAt(tr.t, viewT());
+  if (n < 1) return null;
   let j = n - 1;
   while (j > 0 && tr.t[n] - tr.t[j] < 6000) j--;
   const dy = (tr.lat[n] - tr.lat[j]) * 111_320;
@@ -187,6 +224,11 @@ export function applyFollow(first = false) {
     return Math.min(now, fit + zoomNudge);
   });
   if (!f) return;
+  if (state.playing && !first) {
+    // Replay moves every frame: follow straight on, the zoom gliding.
+    map.jumpTo({ center: f.center, zoom: now + (f.zoom - now) * 0.06 });
+    return;
+  }
   map.easeTo({ center: f.center, zoom: f.zoom, duration: first ? 800 : 900, freezeElevation: true });
 }
 

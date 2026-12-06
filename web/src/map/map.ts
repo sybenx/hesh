@@ -79,6 +79,10 @@ export let terrainAvailable = false;
 let userMoved = false;
 /** Counts the viewer's own moves (drags, pinches, turns). */
 let userMoves = 0;
+/** The camera is following riders (map/follow.ts): framing the resort would undo it. */
+const followingSomeone = () => state.following && state.followIds.length > 0;
+/** Set by map/follow.ts: frame the followed riders again (after the map turned or tilted). */
+export const follow = { again: () => {} };
 /** The viewer has moved the map since the resort opened. */
 export const viewerMoved = () => userMoved;
 /** How many times the viewer has moved the map since the page opened. */
@@ -229,6 +233,7 @@ export async function showResort(pkg: ResortPackage) {
       // viewer has already moved the map. Over one spot (you), just tilt.
       map.once('idle', () => {
         if (userMoved || gen !== showing) return;
+        if (followingSomeone()) { map.easeTo({ pitch: 55, duration: 700, freezeElevation: true }); map.once('moveend', () => follow.again()); return; }
         if (held === 'spot') { if (hasTerrain) map.easeTo({ pitch: 55, duration: 700, freezeElevation: true }); }
         else fitResort(true);
       });
@@ -259,7 +264,10 @@ export async function showResort(pkg: ResortPackage) {
       facing = f;
       saveFacing(pkg.resort.id, pkg.resort.package_version, f);
       // First visit: turn to face up the mountain, unless the viewer moved.
-      if (!userMoved && held === 'overview' && (f?.bearing ?? null) !== before) fitResort(true);
+      if (userMoved || (f?.bearing ?? null) === before) return;
+      // Following someone: turn to face up the mountain around them instead.
+      if (followingSomeone()) { if (f) { map.easeTo({ bearing: f.bearing, duration: 700, freezeElevation: true }); map.once('moveend', () => follow.again()); } return; }
+      if (held === 'overview') fitResort(true);
     }).catch((e) => console.warn('heights', e));
   }
   fitResort(gen > 1);
@@ -278,7 +286,7 @@ function pointsOf(features: GeoJSON.Feature[]): [number, number][] {
 
 /** Once the day's tracks arrive, frame them if the viewer hasn't moved the map. */
 export function refitIfUntouched() {
-  if (!userMoved && !overviewBounds && !(state.following && state.followIds.length)) fitResort(true);
+  if (!userMoved && !overviewBounds && !followingSomeone()) fitResort(true);
 }
 
 /** Room the floating UI takes, so fitted things are not hidden under it. */

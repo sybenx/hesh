@@ -9,7 +9,7 @@
 // Replay only swaps layer filters, at most four times a second while
 // dragging, with the final value always applied.
 import type { GeoJSONSource, ExpressionSpecification, FilterSpecification } from 'maplibre-gl';
-import { idxAt, trackAt } from '../replay';
+import { drawFrom, idxAt, trackAt } from '../replay';
 import { isLive, serverNow, state, viewT } from '../store';
 import { map } from './map';
 
@@ -38,17 +38,20 @@ export function drawTracks() {
     const rider = state.riders.get(id);
     drawn.set(id, tr.t.length);
     if (!rider || tr.t.length < 2) continue;
+    const from = drawFrom(id);
+    const i0 = from === -Infinity ? 0 : Math.max(0, idxAt(tr.t, from) + 1);
+    if (i0 >= tr.t.length - 1) continue;
     let line: [number, number][] = [];
-    let t0 = tr.t[0];
+    let t0 = tr.t[i0];
     let tLast = t0;
     const flush = () => {
       if (line.length > 1) features.push({ type: 'Feature', properties: { rider: id, color: rider.color, t0, t1: tLast }, geometry: { type: 'LineString', coordinates: line } });
     };
     const n = tr.t.length;
-    for (let i = 0; i < n; i++) {
+    for (let i = i0; i < n; i++) {
       const t = tr.t[i];
       const p: [number, number] = [tr.lon[i], tr.lat[i]];
-      if (i > 0 && t - tr.t[i - 1] > GAP_MS) {
+      if (i > i0 && t - tr.t[i - 1] > GAP_MS) {
         flush();
         line = [p]; t0 = t; tLast = t;
         continue;
@@ -81,7 +84,8 @@ export function drawTail() {
   const features: GeoJSON.Feature[] = [];
   for (const [id, tr] of state.tracks) {
     const rider = state.riders.get(id);
-    const from = Math.max(0, (drawn.get(id) ?? 0) - 1);
+    const start = drawFrom(id);
+    const from = Math.max(0, (drawn.get(id) ?? 0) - 1, start === -Infinity ? 0 : idxAt(tr.t, start) + 1);
     if (!rider || tr.t.length - from < 2) continue;
     const coords: [number, number][] = [];
     for (let i = from; i < tr.t.length; i++) {
@@ -137,7 +141,7 @@ export function updateTrackTime() {
         const rider = state.riders.get(id);
         if (!rider) continue;
         const i = idxAt(tr.t, T);
-        if (i < 0 || i >= tr.t.length - 1) continue;
+        if (i < 0 || i >= tr.t.length - 1 || tr.t[i] < drawFrom(id)) continue;
         // From the start of the piece that holds T up to T.
         let j = i;
         while (j > 0 && T - tr.t[j - 1] <= PIECE_MS && tr.t[j] - tr.t[j - 1] <= GAP_MS) j--;

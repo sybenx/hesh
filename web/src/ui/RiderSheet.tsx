@@ -1,31 +1,27 @@
 // A rider's day card (Rider): what they are doing now, speed, height and
-// battery, the day's numbers, and every run and lift. Follow and Message.
+// battery, the day's numbers, and the day's runs. Follow and Message.
 import { useState } from 'preact/hooks';
 import type { Segment } from '../api';
 import { placeOf, showingLive } from '../derive';
 import { follow } from '../map/follow';
-import { fitPoints, focusOn } from '../map/map';
 import { riderNow } from '../replay';
 import { state, update } from '../store';
 import { dayName } from '../time';
 import { Avatar, useStore } from './common';
 import { fmt, statusLine } from './format';
-import { IconBattery, IconChat, IconClose, IconFollow, IconLift } from './icons';
+import { IconBattery, IconChat, IconClose, IconFollow, IconPause, IconPlay } from './icons';
+import { togglePlay } from './Timeline';
 import { DiffMark } from './TrailCard';
 
-/** Jump the map to one run or lift: replay at its end, framed. */
+/** Watch one run: replay from its start, following them. */
 function showSegment(riderId: string, seg: Segment) {
-  const tr = state.tracks.get(riderId);
-  update({ viewTime: seg.end, selected: riderId, following: false, followIds: [], playing: false });
-  if (!tr) return;
-  const pts: [number, number][] = [];
-  for (let i = 0; i < tr.t.length; i++) if (tr.t[i] >= seg.start && tr.t[i] <= seg.end) pts.push([tr.lon[i], tr.lat[i]]);
-  fitPoints(pts.filter((_, i) => i % 5 === 0 || i === pts.length - 1));
+  update({ viewTime: seg.start, selected: riderId, following: false, followIds: [], playing: true });
 }
 
+/** The day's runs, newest first. Lifts and standing around aren't what anyone looks back at. */
 function DayList({ riderId }: { riderId: string }) {
   const [open, setOpen] = useState(false);
-  const segs = (state.segments.get(riderId) ?? []).filter((x) => x.type !== 'idle');
+  const segs = (state.segments.get(riderId) ?? []).filter((x) => x.type === 'run');
   if (!segs.length) return null;
   const shown = open ? segs : segs.slice(-4);
   return (
@@ -39,9 +35,9 @@ function DayList({ riderId }: { riderId: string }) {
           <li key={g.start}>
             <button class="seg" onClick={() => showSegment(riderId, g)}>
               <span class="seg-time">{fmt.clockShort(g.start)}</span>
-              {g.type === 'lift' ? <span class="seg-ico"><IconLift size={18} /></span> : <DiffMark d={g.difficulty} />}
-              <span class="seg-name">{g.name ?? (g.type === 'lift' ? 'Lift' : 'Unnamed run')}</span>
-              <span class="seg-num">{g.type === 'run' ? fmt.height(g.vertical_m) : fmt.duration(g.end - g.start)}</span>
+              <DiffMark d={g.difficulty} />
+              <span class="seg-name">{g.name ?? 'Unnamed run'}</span>
+              <span class="seg-num">{fmt.height(g.vertical_m)}</span>
             </button>
           </li>
         ))}
@@ -104,9 +100,11 @@ export function RiderSheet() {
             onClick={() => (following ? update({ following: false, followIds: [] }) : follow([id]))}>
             <IconFollow size={18} /> {following ? 'Following' : 'Follow'}
           </button>
-        ) : now.pos ? (
-          <button class="btn" onClick={() => focusOn(now.pos!.lon, now.pos!.lat, 15.5)}>Zoom in</button>
-        ) : null}
+        ) : (
+          <button class={`btn${s.playing ? ' primary' : ''}`} aria-pressed={s.playing} onClick={togglePlay}>
+            {s.playing ? <IconPause /> : <IconPlay />} {s.playing ? 'Pause' : 'Play'}
+          </button>
+        )}
         <button class="btn" onClick={() => update({ panel: 'chat', selected: null })}><IconChat size={18} /> Message</button>
       </div>
     </section>

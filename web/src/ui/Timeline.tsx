@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { goLive } from '../live';
 import { cachePackage, packageBytes, pkgKey, sizeLabel } from '../offline';
-import { dayRange, ridingNowCount } from '../replay';
+import { dayRange, playFrom, playStep, ridingNowCount } from '../replay';
 import { isLive, serverNow, state, update, viewT } from '../store';
 import { dayName } from '../time';
 import { useStore } from './common';
@@ -13,8 +13,6 @@ import { IconDownload, IconPause, IconPlay, IconRewind } from './icons';
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const STEP_MS = 15 * 60_000;
-/** A whole day plays in about this long; never slower than a minute a second. */
-const PLAY_DAY_MS = 60_000;
 
 /** Today or a trip day someone can go live from. */
 function canGoLive() {
@@ -37,22 +35,34 @@ export function rewind() {
 }
 
 /** Play the replay forward until the end of the day (or live). */
-function usePlayer() {
-  const s = state;
+/** Replay speed on a run: a ten-minute run plays in half a minute. */
+const RUN_RATE = 20;
+
+/** Play or pause the replay. Playing shows runs only (a tapped rider's, else
+ *  everyone's), one after the other; lifts and standing around are skipped. */
+export function togglePlay() {
+  if (state.playing) { update({ playing: false }); return; }
+  const [, hi] = dayRange();
+  update({ playing: true, viewTime: playFrom(state.viewTime ?? hi, state.selected) });
+}
+
+/** The replay clock. Mounted once by App, so opening a rider's card doesn't stop it. */
+export function usePlayer() {
+  const s = useStore();
   useEffect(() => {
     if (!s.playing) return;
     let raf = 0;
     let prev = performance.now();
     const tick = (now: number) => {
-      const dt = now - prev;
+      const dt = Math.min(now - prev, 400);
       prev = now;
-      const [lo, hi] = dayRange();
-      const rate = Math.max(60, (hi - lo) / PLAY_DAY_MS);
+      const [, hi] = dayRange();
       const T = state.viewTime ?? hi;
-      const next = T + dt * rate;
-      if (next >= hi) {
+      const next = playStep(T, dt * RUN_RATE, state.selected);
+      if (next === null || next >= hi) {
+        // Past the last run: today goes back to live, another day rests there.
         if (state.date === state.today) update({ viewTime: null, playing: false });
-        else update({ viewTime: hi, playing: false });
+        else update({ viewTime: Math.min(T, hi), playing: false });
         return;
       }
       update({ viewTime: Math.round(next) });
@@ -125,7 +135,6 @@ function Slider({ lo, hi, live }: { lo: number; hi: number; live: boolean }) {
 /** The timeline part of the bottom card. */
 export function Timeline() {
   const s = useStore();
-  usePlayer();
   const [lo, hi] = dayRange();
   const today = s.date === s.today;
   const live = isLive() && today;
@@ -146,7 +155,7 @@ export function Timeline() {
             <>
               <button class="round" aria-label="Back 15 minutes" onClick={rewind}><IconRewind /></button>
               <button class="round dark" aria-label={s.playing ? 'Pause the replay' : 'Play the replay'} aria-pressed={s.playing}
-                onClick={() => update({ playing: !s.playing, viewTime: state.viewTime ?? hi })}>
+                onClick={togglePlay}>
                 {s.playing ? <IconPause /> : <IconPlay />}
               </button>
             </>

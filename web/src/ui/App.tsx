@@ -15,7 +15,7 @@ import { MediaViewer } from './MediaViewer';
 import { TopRecordCard } from './RecordCards';
 import { RiderSheet } from './RiderSheet';
 import { RunsLifts } from './RunsLifts';
-import { RidingNow, SaveOffer } from './Timeline';
+import { RidingNow, SaveOffer, usePlayer } from './Timeline';
 import { FollowBanner } from './Together';
 import { TrailCard } from './TrailCard';
 import { TopBar } from './TopBar';
@@ -69,6 +69,7 @@ export function App() {
     return () => { map.off('click', click); map.off('dragstart', drag); };
   }, []);
   const s = useStore();
+  usePlayer();
   // The run's band goes when its card does.
   useEffect(() => { if (s.panel !== 'trail' && s.panel !== 'status' && s.trail) { highlightTrail(null); update({ trail: null }); } }, [s.panel]);
   return (

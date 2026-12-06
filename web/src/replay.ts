@@ -99,7 +99,8 @@ export function ridingNowCount(): number {
   return n;
 }
 
-/** Slider range for the shown day: from the first data to now (today) or the last data. */
+/** Slider range for the shown day: from the first lift or run (else the first
+ *  data) to now (today) or the last data. Time in town before it isn't the day. */
 export function dayRange(): [number, number] {
   const tz = state.trip?.resort.timezone ?? 'UTC';
   const date = state.date;
@@ -110,10 +111,12 @@ export function dayRange(): [number, number] {
     lo = Math.min(lo, tr.t[0]);
     hi = Math.max(hi, tr.t[tr.t.length - 1]);
   }
-  for (const m of state.media.values()) { lo = Math.min(lo, m.taken_at); hi = Math.max(hi, m.taken_at); }
+  const ride = firstRideStart();
+  if (ride !== null) lo = ride;
+  for (const m of state.media.values()) { if (ride === null) lo = Math.min(lo, m.taken_at); hi = Math.max(hi, m.taken_at); }
   const dayStart = zonedMs(date, 0, 0, tz);
   const dayEnd = dayStart + 24 * 3600_000 - 1;
-  for (const m of state.messages.values()) if (m.t >= dayStart && m.t <= dayEnd) { lo = Math.min(lo, m.t); hi = Math.max(hi, m.t); }
+  for (const m of state.messages.values()) if (m.t >= dayStart && m.t <= dayEnd) { if (ride === null) lo = Math.min(lo, m.t); hi = Math.max(hi, m.t); }
   const half = 30 * 60_000;
   const isToday = date === state.today;
   if (!isFinite(lo)) lo = zonedMs(date, 8, 30, tz);
@@ -122,4 +125,56 @@ export function dayRange(): [number, number] {
   end = Math.min(end, dayEnd);
   if (end - lo < half) lo = end - half;
   return [lo, end];
+}
+
+// ---------------------------------------------------------------- runs
+
+/** Runs, in time order: one rider's, or everyone's. */
+function runsOf(riderId?: string | null): Array<{ start: number; end: number }> {
+  const out: Array<{ start: number; end: number }> = [];
+  for (const [id, segs] of state.segments) {
+    if (riderId && id !== riderId) continue;
+    for (const g of segs) if (g.type === 'run') out.push({ start: g.start, end: g.end });
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/** Replay plays runs and skips the rest: the time to show after `t`, moved on `ms` of run time.
+ *  null when there is no run left. Without any runs (not worked out yet) plain time is used. */
+export function playStep(t: number, ms: number, riderId?: string | null): number | null {
+  const runs = runsOf(riderId);
+  if (!runs.length) return t + ms;
+  for (const r of runs) {
+    if (t < r.start) return r.start;
+    if (t < r.end) return Math.min(t + ms, r.end + 1);
+  }
+  return null;
+}
+
+/** Where replay starts: at `t` when that is inside or before a run, else the first run. */
+export function playFrom(t: number, riderId?: string | null): number {
+  const runs = runsOf(riderId);
+  if (!runs.length) return t;
+  return runs.some((r) => t < r.end) ? t : runs[0].start;
+}
+
+/** The first run of the day, or null: where the day starts for the timeline. */
+export function firstRideStart(riderId?: string | null): number | null {
+  let lo = Infinity;
+  for (const [id, segs] of state.segments) {
+    if (riderId && id !== riderId) continue;
+    for (const g of segs) if (g.type !== 'idle' && g.start < lo) lo = g.start;
+  }
+  return isFinite(lo) ? lo : null;
+}
+
+/** The part of a rider's track worth drawing: from just before their first
+ *  lift or run (not the walk around town or the drive in). Nothing while
+ *  their day has been worked out and has no ride yet; everything when it
+ *  hasn't been worked out at all. */
+export function drawFrom(riderId: string): number {
+  const segs = state.segments.get(riderId);
+  if (!segs || !segs.length) return -Infinity;
+  const first = firstRideStart(riderId);
+  return first === null ? Infinity : first - 60_000;
 }
