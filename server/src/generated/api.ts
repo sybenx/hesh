@@ -223,7 +223,12 @@ export interface paths {
          *     is null outside every one, or
          *     when the server has no index yet. `resort_id` is set when one of the
          *     server's resorts (boundary plus buffer) already holds the spot, so
-         *     there is nothing to add.
+         *     there is nothing to add. It is also set (0.9.2) when the ski area
+         *     found is already one of the server's resorts: at least half of
+         *     one's area lies inside the other's boundary. That covers a resort
+         *     added some other way (the map pipeline, say) that was never
+         *     linked to its ski area, and a ski area that is part of a bigger
+         *     resort.
          */
         get: operations["skiAreaHere"];
         put?: never;
@@ -257,7 +262,11 @@ export interface paths {
          *     is built in the background; `map_building` stays true on the
          *     resort until it is in, then `package_version` changes and a
          *     `resort` stream event goes out. Asking again for the same ski area
-         *     returns the same resort (200).
+         *     returns the same resort (200). So does asking for a ski area that
+         *     is already one of the server's resorts, by the rule in
+         *     `skiAreaHere` (0.9.2): nothing new is made, and that resort, if
+         *     no ski area is linked to it yet, gets this one as its
+         *     `ski_area_id`.
          */
         post: operations["addSkiAreaResort"];
         delete?: never;
