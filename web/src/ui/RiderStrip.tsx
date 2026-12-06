@@ -72,8 +72,7 @@ export function RiderStrip() {
     return ORDER[a.now.look] - ORDER[b.now.look] || a.r.name.localeCompare(b.r.name);
   });
   const select = (r: Rider) => {
-    // Your own chip opens You.
-    if (r.id === meId) { update({ panel: 'you' }); return; }
+    // Your own chip opens your day, like anyone's (your picture up top opens You).
     const p = riderNow(r.id).pos;
     update({ selected: r.id, panel: null, trail: null });
     // After their card is up, so the dot lands above it.
