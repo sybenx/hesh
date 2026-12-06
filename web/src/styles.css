@@ -249,7 +249,7 @@ h2, p { margin: 0; }
 
 /* bottom card: timeline + riders */
 .card { overflow: hidden; }
-.tl { padding: 10px 14px 2px; border-bottom: 1px solid var(--line); }
+.tl { padding: 10px 14px 2px; border-bottom: 1px solid var(--line); -webkit-user-select: none; user-select: none; }
 .tl-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .tl-time { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .tl-time b { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
@@ -268,6 +268,8 @@ h2, p { margin: 0; }
 .live-btn.is-lit:active { transform: scale(0.96); }
 
 .slider { position: relative; height: 34px; margin: 2px 0 0; touch-action: none; cursor: pointer; outline: none; }
+/* A bigger grab area than the bar: the labels around it drag too, instead of selecting text. */
+.slider::before { content: ''; position: absolute; left: -14px; right: -14px; top: 0; bottom: -22px; }
 .slider-track { position: absolute; left: 0; right: 0; top: 19px; height: 5px; border-radius: 3px; background: rgba(20, 26, 36, 0.1); overflow: hidden; }
 .slider-fill { height: 100%; background: #1b1f26; border-radius: 3px; }
 .slider.is-live .slider-fill { background: #1b1f26; }
@@ -779,5 +781,7 @@ html.page #ui { position: static; pointer-events: auto; }
 .tl-mini .round.small svg { width: 16px; height: 16px; }
 .tl-mini-track { flex: 1; min-width: 0; }
 .tl-mini .slider { margin: 0; }
+.tl-mini { -webkit-user-select: none; user-select: none; }
+.tl-mini .slider::before { left: 0; bottom: -4px; }
 .av.is-away { opacity: 0.7; }
 .rdot.is-away .rdot-av { transform: scale(0.88); opacity: 0.85; }
