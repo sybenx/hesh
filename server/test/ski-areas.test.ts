@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join as pjoin } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createResort } from '../src/packages.js';
 import { circle, compact, SkiAreaIndex } from '../src/skiareas.js';
 import { DEFAULT_PALETTE } from '../src/store.js';
 import { IN, join, setup, type T } from './helpers.js';
@@ -121,6 +122,27 @@ describe('At <ski area>? (0.9.0)', () => {
     const r = t.ctx.store.getResort(id)!;
     expect(r.map_building).toBe(0);
     expect(JSON.parse(r.boundary).type).toBe('Polygon');
+  });
+
+  it('treats a ski area that is already a resort as that resort (0.9.2)', async () => {
+    // Powder Mountain added by the map pipeline: its own, slightly different outline, no ski area linked.
+    const outline = { type: 'Polygon', coordinates: [[[-111.805, 41.362], [-111.765, 41.362], [-111.765, 41.402], [-111.805, 41.402], [-111.805, 41.362]]] };
+    const powder = createResort(t.ctx.store, t.cfg.packagesDir, { name: 'Powder Mountain', timezone: 'America/Denver', liftsClose: '16:00', bufferM: 500 }, outline);
+    // A neighbor that only touches Powder's east edge is a different place.
+    createResort(t.ctx.store, t.cfg.packagesDir, { name: 'Next Door', timezone: 'America/Denver', liftsClose: '16:00', bufferM: 500 }, { type: 'Polygon', coordinates: [[[-111.76, 41.36], [-111.72, 41.36], [-111.72, 41.40], [-111.76, 41.40], [-111.76, 41.36]]] });
+    const count = t.ctx.store.listResorts().length;
+    const a = await join(t, 'Aaron', DEFAULT_PALETTE[0]);
+    // The base, past Powder's buffer but within the ski area's reach: nothing to add.
+    const base = (await t.app.inject({ method: 'GET', url: '/api/ski-areas/here?lat=41.345&lon=-111.79', headers: a.auth })).json();
+    expect(base).toMatchObject({ ski_area: { id: 'osm-powder' }, resort_id: powder.id });
+    // Add anyway (an older app): the same resort, now linked, and no second map build.
+    const res = await t.app.inject({ method: 'POST', url: '/api/ski-areas/osm-powder/resort', headers: a.auth });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().resort.id).toBe(powder.id);
+    expect(t.ctx.store.listResorts().length).toBe(count);
+    expect(t.ctx.store.getResort(powder.id)!.ski_area_id).toBe('osm-powder');
+    expect(t.ctx.store.getResort(powder.id)!.map_building).toBe(0);
+    expect(existsSync(pjoin(t.ctx.mapBuilds!.requests, `${powder.id}.json`))).toBe(false);
   });
 
   it('says so for an unknown ski area', async () => {

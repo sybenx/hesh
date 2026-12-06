@@ -60,6 +60,28 @@ export function insideWithBuffer(lon: number, lat: number, g: GeoJsonPolygon, bu
   return bufferM > 0 && distanceToEdge(lon, lat, g) <= bufferM;
 }
 
+/**
+ * About how much of [a]'s area lies inside [b], from 0 to 1: the share of a
+ * grid of points over [a] that fall inside both. Good enough to tell "the
+ * same place drawn twice" (near 1) from neighbors that only touch (near 0).
+ */
+export function areaShare(a: GeoJsonPolygon, b: GeoJsonPolygon, steps = 24): number {
+  const [w, s, e, n] = bbox(a);
+  const [bw, bs, be, bn] = bbox(b);
+  if (bw > e || be < w || bs > n || bn < s) return 0;
+  let inA = 0, inBoth = 0;
+  for (let i = 0; i < steps; i++) {
+    const lon = w + ((e - w) * (i + 0.5)) / steps;
+    for (let j = 0; j < steps; j++) {
+      const lat = s + ((n - s) * (j + 0.5)) / steps;
+      if (!inside(lon, lat, a)) continue;
+      inA++;
+      if (inside(lon, lat, b)) inBoth++;
+    }
+  }
+  return inA ? inBoth / inA : 0;
+}
+
 export function haversine(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const toRad = Math.PI / 180;
   const dLat = (lat2 - lat1) * toRad;

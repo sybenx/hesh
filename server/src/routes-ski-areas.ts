@@ -8,11 +8,12 @@ import tzLookup from '@photostructure/tz-lookup';
 import type { Ctx } from './app.js';
 import type { GeoJsonPolygon } from './contract.js';
 import { ApiError } from './errors.js';
-import { insideWithBuffer } from './geo.js';
+import { areaShare, insideWithBuffer } from './geo.js';
 import type { MapBuilds } from './mapbuilds.js';
 import { createResort, packageDir } from './packages.js';
 import type { Helpers } from './routes-media-chat.js';
-import { circle, NEAR_M, type SkiAreaIndex } from './skiareas.js';
+import { circle, NEAR_M, type SkiAreaEntry, type SkiAreaIndex } from './skiareas.js';
+import type { ResortRow } from './store.js';
 
 export const DEFAULT_LIFTS_CLOSE = '16:00';
 export const DEFAULT_BUFFER_M = 500;
@@ -20,6 +21,22 @@ export const DEFAULT_BUFFER_M = 500;
 export async function registerSkiAreaRoutes(app: FastifyInstance, ctx: Ctx, h: Helpers, index: SkiAreaIndex, builds: MapBuilds): Promise<void> {
   const { store } = ctx;
   const mapped = () => store.listResorts().filter((r) => !r.hidden && existsSync(join(packageDir(ctx.cfg.packagesDir, r.id), 'boundary.geojson')));
+  // The resort this ski area already is (0.9.2): at least half of one's area
+  // inside the other's boundary. A resort from the map pipeline (Vail) has no
+  // ski area linked, so without this "At Vail?" made a second Vail.
+  const sameAs = (a: SkiAreaEntry): ResortRow | undefined => {
+    const g = a.geometry ?? circle(a.center[0], a.center[1], NEAR_M);
+    let best: ResortRow | undefined, bestShare = 0;
+    for (const r of mapped()) {
+      let share = 0;
+      try {
+        const b = JSON.parse(r.boundary) as GeoJsonPolygon;
+        share = Math.max(areaShare(g, b), areaShare(b, g));
+      } catch { continue; }
+      if (share >= 0.5 && share > bestShare) { best = r; bestShare = share; }
+    }
+    return best;
+  };
   const trackerResort = (id: string) => {
     const r = store.getResort(id)!;
     return { resort: store.resortSummary(r), boundary: JSON.parse(r.boundary) as GeoJsonPolygon };
@@ -38,7 +55,7 @@ export async function registerSkiAreaRoutes(app: FastifyInstance, ctx: Ctx, h: H
       });
       // Wherever a resort made from it would auto start: the base, the ticket booth, the lots.
       const a = index.at(lat, lon, DEFAULT_BUFFER_M + Number(store.tunables(auth.group).auto_start_margin_m ?? 0));
-      return { ski_area: a ? { id: a.id, name: a.name } : null, resort_id: resort?.id ?? null, near_m: NEAR_M };
+      return { ski_area: a ? { id: a.id, name: a.name } : null, resort_id: resort?.id ?? (a && sameAs(a)?.id) ?? null, near_m: NEAR_M };
     });
 
     api.post('/api/ski-areas/:id/resort', async (req, reply) => {
@@ -48,6 +65,12 @@ export async function registerSkiAreaRoutes(app: FastifyInstance, ctx: Ctx, h: H
       if (existing) return reply.code(200).send(trackerResort(existing.id));
       const a = index.get(id);
       if (!a) throw new ApiError(404, 'not_found', 'No such ski area.');
+      const same = sameAs(a);
+      if (same) {
+        if (!same.ski_area_id) store.setSkiArea(same.id, a.id, same.map_building === 1);
+        req.log.info({ resort: same.id, ski_area: a.id, name: a.name, rider: auth.rider.id }, 'ski area is a resort already');
+        return reply.code(200).send(trackerResort(same.id));
+      }
       const boundary = a.geometry ?? circle(a.center[0], a.center[1], NEAR_M);
       let timezone: string;
       try { timezone = tzLookup(a.center[1], a.center[0]); } catch { throw new ApiError(422, 'invalid', "Can't tell this ski area's time zone."); }
