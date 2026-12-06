@@ -64,6 +64,7 @@ object Json {
             staleAfterS = o.optLong("stale_after_s", d.staleAfterS),
             batteryLowPct = o.optInt("battery_low_pct", d.batteryLowPct),
             batteryLowFixIntervalMs = o.optLong("battery_low_fix_interval_ms", d.batteryLowFixIntervalMs).coerceAtLeast(200),
+            offAreaFixIntervalMs = o.optLong("off_area_fix_interval_ms", d.offAreaFixIntervalMs).coerceAtLeast(200),
             batteryStopPct = o.optInt("battery_stop_pct", d.batteryStopPct),
             jumpMinAirtimeMs = o.optLong("jump_min_airtime_ms", d.jumpMinAirtimeMs),
             jumpFreefallG = o.optDouble("jump_freefall_g", d.jumpFreefallG),

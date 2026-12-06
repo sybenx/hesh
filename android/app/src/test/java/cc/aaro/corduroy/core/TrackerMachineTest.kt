@@ -591,6 +591,35 @@ class TrackerMachineTest {
 
     // ---------------------------------------------------------------- boundary
 
+    /** In the buffer, about 160 m past the boundary itself: the village. */
+    private val village = EAST_EDGE + 0.002
+
+    @Test fun offTheSkiAreaGpsRunsSlowAndComesBackOnIt() {
+        started()
+        assertEquals(tunables.fixIntervalMs, ports.gpsInterval)
+        val before = ports.recorded.size
+        feed(3) { fix(lon = village) }
+        assertTrue(m.session.offArea)
+        assertEquals(tunables.offAreaFixIntervalMs, ports.gpsInterval)
+        assertEquals(TrackerState.RIDING, m.session.state)
+        assertTrue("still recorded, just slower", ports.recorded.size > before)
+        // A rough fix near the edge doesn't count as leaving.
+        feed(1) { fix() }
+        assertFalse(m.session.offArea)
+        feed(1) { fix(lon = EAST_EDGE + 0.0004, acc = 45.0) }
+        assertFalse(m.session.offArea)
+        assertEquals(tunables.fixIntervalMs, ports.gpsInterval)
+    }
+
+    @Test fun offTheSkiAreaOnLowBatteryTakesTheSlowerRate() {
+        started()
+        battery.percent = 15
+        m.onBattery(battery.read()!!)
+        feed(2) { fix(lon = village) }
+        assertEquals(maxOf(tunables.offAreaFixIntervalMs, tunables.batteryLowFixIntervalMs), ports.gpsInterval)
+    }
+
+
     private val farEast = EAST_EDGE + 0.02 // about 1.1 km past boundary plus buffer
 
     @Test fun outsideFiveMinutesStopsWithNotification() {

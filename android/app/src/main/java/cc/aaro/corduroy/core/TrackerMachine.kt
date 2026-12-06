@@ -81,6 +81,8 @@ data class Session(
     val skiDate: String = "",
     val dayOverAt: Long = 0,
     val lowPower: Boolean = false,
+    /** Contract 0.9.3: off the ski area itself (in the buffer: the village, the road in), so GPS runs slow. Not saved: the next fix decides. */
+    val offArea: Boolean = false,
     /** Last time movement counted (or the start of Riding). */
     val lastMoveAt: Long = 0,
     /** Reference fix for movement; a moved fix replaces it. */
@@ -547,6 +549,7 @@ class TrackerMachine(
             }
         }
         session = n
+        updateOffArea(fix, past, good)
         if (good && inside) trackClimb(fix)
         if (inside && recordable(fix)) keep(fix, now)
         if (checkStops(now)) return
@@ -1175,7 +1178,30 @@ class TrackerMachine(
 
     // ------------------------------------------------------------------ helpers
 
-    private fun interval(): Long = if (session.lowPower) t.batteryLowFixIntervalMs else t.fixIntervalMs
+    /** GPS rate while Riding: slower off the ski area itself (0.9.3) and on low battery; the slower one wins. */
+    private fun interval(): Long {
+        val base = if (session.offArea) max(t.fixIntervalMs, t.offAreaFixIntervalMs) else t.fixIntervalMs
+        return if (session.lowPower) max(base, t.batteryLowFixIntervalMs) else base
+    }
+
+    /**
+     * Contract 0.9.3: nobody rides in the village, the parking lot or on the
+     * road in, all inside the buffer but outside the boundary itself. A good
+     * fix clearly off the ski area (past the boundary by more than its own
+     * accuracy) slows GPS to off_area_fix_interval_ms; any fix back inside the
+     * boundary brings it back to full rate.
+     */
+    private fun updateOffArea(fix: Fix, past: Double?, good: Boolean) {
+        val r = resort ?: return
+        if (past == null) return
+        val beyondBoundary = past + r.bufferM
+        val was = session.offArea
+        val off = if (was) beyondBoundary > 0 else good && beyondBoundary > max(fix.acc ?: 0.0, OFF_AREA_MIN_M)
+        if (off == was) return
+        session = session.copy(offArea = off)
+        ports.log(if (off) "Off the ski area, ${distanceText(beyondBoundary)} past its edge: GPS every ${t.offAreaFixIntervalMs / 1000} s" else "Back on the ski area: GPS at full rate")
+        if (session.state == TrackerState.RIDING && !session.checking) ports.gps(true, interval())
+    }
 
     private fun keep(fix: Fix, now: Long) {
         ports.record(fix)
@@ -1280,6 +1306,9 @@ class TrackerMachine(
     }
 
     companion object {
+        /** A fix counts as off the ski area only past the boundary by at least this much (and its own accuracy). */
+        const val OFF_AREA_MIN_M = 25.0
+
         /** "2 min" for whole minutes, else "45 s". */
         fun spanText(seconds: Long): String = if (seconds % 60 == 0L) "${seconds / 60} min" else "$seconds s"
 

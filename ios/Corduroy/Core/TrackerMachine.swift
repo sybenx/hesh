@@ -31,6 +31,8 @@ enum GPSMode: String, Codable, Equatable {
 
 /// Engineering constants that are not behavior rules. Behavior thresholds live in `Tunables`.
 enum Mechanics {
+    /// A fix counts as off the ski area only past the boundary by at least this much (and its own accuracy), 0.9.3.
+    static let offAreaMinM = 25.0
     /// Fix intervals this long or longer turn the GPS off between fixes (battery saving mode).
     static let samplingThresholdMs: Int64 = 10_000
     /// In that mode, the GPS turns on this long before the next fix is due.
@@ -202,6 +204,8 @@ struct MachineState: Codable, Equatable {
     /// A riding ping is owed but there is no inside fix yet.
     var pingPending = false
     var lowPower = false
+    /// Contract 0.9.3: off the ski area itself (in the buffer: the village, the road in), so GPS runs slow. Not saved: the next fix decides.
+    var offArea = false
     var window: GPSWindow?
     var nextWindowAt: Int64?
     var probeIntervalS: Int?
@@ -335,7 +339,11 @@ struct TrackerMachine {
 
     var effectiveIntervalMs: Int64 {
         guard let t = tunables else { return 1000 }
-        return Int64(max(1, s.lowPower ? t.batteryLowFixIntervalMs : t.fixIntervalMs))
+        // Slower off the ski area itself (0.9.3) and on low battery; the slower one wins.
+        var ms = t.fixIntervalMs
+        if s.offArea { ms = max(ms, t.offAreaFixInterval) }
+        if s.lowPower { ms = max(ms, t.batteryLowFixIntervalMs) }
+        return Int64(max(1, ms))
     }
 
     /// True when the fix interval is long enough to switch the GPS off between fixes.
@@ -616,6 +624,7 @@ struct TrackerMachine {
                 }
             }
         }
+        updateOffArea(f, beyondBoundary: dOut, now: now)
         switch s.state {
         case .riding: ridingFix(f, inside: inside, now: now)
         case .paused: pausedFix(f, now: now)
@@ -664,15 +673,35 @@ struct TrackerMachine {
         emit(.lowPowerChanged(low))
         // Waiting goes by live ping only (0.8.0).
         if s.state != .waiting { emit(.event(stateEvent(t: now))) }
-        if s.state == .riding {
-            if sampling {
-                if s.window?.purpose != .sample { openWindow(.sample, now: now) }
-            } else {
-                if s.window?.purpose == .sample { s.window = nil }
-                s.nextWindowAt = nil
-            }
-        }
+        applyRate(now: now)
         sendPing(now)
+    }
+
+    /// Riding: GPS windows when the fix interval is long enough to sample, else continuous.
+    private mutating func applyRate(now: Int64) {
+        guard s.state == .riding else { return }
+        if sampling {
+            if s.window?.purpose != .sample { openWindow(.sample, now: now) }
+        } else {
+            if s.window?.purpose == .sample { s.window = nil }
+            s.nextWindowAt = nil
+        }
+    }
+
+    /// Contract 0.9.3: nobody rides in the village, the parking lot or on the
+    /// road in, all inside the buffer but outside the boundary itself. A good
+    /// fix clearly off the ski area (past the boundary by more than its own
+    /// accuracy) slows GPS to off_area_fix_interval_ms; any fix back inside
+    /// the boundary brings it back to full rate.
+    private mutating func updateOffArea(_ f: Fix, beyondBoundary: Double, now: Int64) {
+        guard let t = tunables else { return }
+        let acc = f.acc ?? .infinity
+        let was = s.offArea
+        let off = was ? beyondBoundary > 0 : (acc <= t.outsideMinAccuracyM && beyondBoundary > max(acc, Mechanics.offAreaMinM))
+        guard off != was else { return }
+        s.offArea = off
+        emit(.log(off ? "off the ski area, \(Int(beyondBoundary)) m past its edge: GPS every \(t.offAreaFixInterval / 1000) s" : "back on the ski area: GPS at full rate"))
+        applyRate(now: now)
     }
 
     mutating func tick(now: Int64) {

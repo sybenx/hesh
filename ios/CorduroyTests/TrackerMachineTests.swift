@@ -512,6 +512,23 @@ final class TrackerMachineTests: XCTestCase {
 
     // MARK: - Riding/Paused -> Stopped (boundary)
 
+    /// Contract 0.9.3: in the buffer but off the ski area itself (the village), GPS runs slow.
+    func testOffTheSkiAreaGpsRunsSlowAndComesBackOnIt() {
+        let h = Harness()
+        h.start()
+        XCTAssertEqual(h.m.effectiveIntervalMs, 1000)
+        for _ in 0..<3 { h.advance(1); h.feedHere(east: 1200) }
+        XCTAssertTrue(h.m.s.offArea)
+        XCTAssertEqual(h.m.effectiveIntervalMs, 30000)
+        XCTAssertEqual(h.m.state, .riding)
+        // A rough fix just past the edge doesn't count as leaving.
+        h.advance(1); h.feedHere(east: 0)
+        XCTAssertFalse(h.m.s.offArea)
+        h.advance(1); h.feedHere(east: 1030, acc: 45)
+        XCTAssertFalse(h.m.s.offArea)
+        XCTAssertEqual(h.m.effectiveIntervalMs, 1000)
+    }
+
     func testOutsideForOutsideStopGoesStopped() {
         let h = Harness()
         h.start()

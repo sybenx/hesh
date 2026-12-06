@@ -77,6 +77,8 @@ data class Tunables(
     val staleAfterS: Long = 180,
     val batteryLowPct: Int = 20,
     val batteryLowFixIntervalMs: Long = 30000,
+    /** Contract 0.9.3: GPS rate while Riding in the buffer but off the ski area itself (the village, the road in). */
+    val offAreaFixIntervalMs: Long = 30000,
     val batteryStopPct: Int = 10,
     val jumpMinAirtimeMs: Long = 250,
     val jumpFreefallG: Double = 0.35,

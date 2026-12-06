@@ -108,6 +108,8 @@ struct Tunables: Codable, Equatable {
     var jumpFreefallG: Double?
     var jumpContactG: Double?
     var jumpMaxAirtimeMs: Int?
+    // Optional in the contract (0.9.3): GPS rate off the ski area itself.
+    var offAreaFixIntervalMs: Int?
 
     enum CodingKeys: String, CodingKey {
         case fixIntervalMs = "fix_interval_ms"
@@ -119,6 +121,7 @@ struct Tunables: Codable, Equatable {
         case staleAfterS = "stale_after_s"
         case batteryLowPct = "battery_low_pct"
         case batteryLowFixIntervalMs = "battery_low_fix_interval_ms"
+        case offAreaFixIntervalMs = "off_area_fix_interval_ms"
         case batteryStopPct = "battery_stop_pct"
         case jumpMinAirtimeMs = "jump_min_airtime_ms"
         case batchMaxPoints = "batch_max_points"
@@ -164,6 +167,7 @@ enum TunableDefaults {
     static let jumpFreefallG = 0.35
     static let jumpContactG = 0.6
     static let jumpMaxAirtimeMs = 4000
+    static let offAreaFixIntervalMs = 30000
 }
 
 extension Tunables {
@@ -179,6 +183,7 @@ extension Tunables {
     var waitingCheck: Int { max(1, waitingCheckS ?? TunableDefaults.waitingCheckS) }
     var driveByClimb: Double { max(0, driveByClimbM ?? TunableDefaults.driveByClimbM) }
     var driveByDwell: Int { max(0, driveByDwellS ?? TunableDefaults.driveByDwellS) }
+    var offAreaFixInterval: Int { max(200, offAreaFixIntervalMs ?? TunableDefaults.offAreaFixIntervalMs) }
     var autoStartMargin: Double { max(0, autoStartMarginM ?? TunableDefaults.autoStartMarginM) }
     var autoStartFrom: Int { min(1439, max(0, autoStartFromMin ?? TunableDefaults.autoStartFromMin)) }
     /// iOS doesn't watch regions much smaller than 100 m reliably.
