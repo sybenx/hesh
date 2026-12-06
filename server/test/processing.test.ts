@@ -8,25 +8,45 @@ import { join, ndjson, setup, track, type T } from './helpers.js';
 // altitude, returns one run and stats. Also throws on request.
 const calls: Array<{ points: number; events: number; hasFeatures: boolean }> = [];
 let fail = false;
+/** 'idle': the stand-in calls the whole day standing around and keeps every fix. */
+let kind: 'run' | 'idle' = 'run';
 vi.mock('../src/processing/index.js', () => ({
   processRiderDay: (points: ProcPoint[], events: unknown[], features: unknown) => {
     calls.push({ points: points.length, events: events.length, hasFeatures: !!features });
     if (fail) throw new Error('boom');
     const sorted = [...points].sort((a, b) => a.t - b.t);
-    const merged = sorted.filter((_, i) => i % 2 === 0).map((p) => ({ ...p, alt: (p.alt ?? 0) + 10 }));
+    const merged = sorted.filter((_, i) => kind === 'idle' || i % 2 === 0).map((p) => ({ ...p, alt: (p.alt ?? 0) + 10 }));
     return {
       merged,
-      segments: [{ type: 'run', start: sorted[0].t, end: sorted[sorted.length - 1].t, osm_id: 'w1', name: 'Easy Street', difficulty: 'easy', vertical_m: 40, distance_m: 300, top_speed_mps: 12 }],
+      segments: [{ type: kind, start: sorted[0].t, end: sorted[sorted.length - 1].t, osm_id: 'w1', name: 'Easy Street', difficulty: 'easy', vertical_m: 40, distance_m: 300, top_speed_mps: 12 }],
       stats: { vertical_m: 40, distance_m: 300, top_speed_mps: 12, run_count: 1, named_runs: ['Easy Street'], biggest_air_ms: 700 },
     };
   },
 }));
 
 let t: T;
-beforeEach(async () => { t = await setup(); calls.length = 0; fail = false; });
+beforeEach(async () => { t = await setup(); calls.length = 0; fail = false; kind = 'run'; });
 afterEach(async () => { await t.close(); });
 
 describe('processing results', () => {
+  it('leaves time off the ski area out of the track unless it is on a run or lift (0.9.3)', async () => {
+    const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    // In the buffer, about 100 m south of the boundary: the village.
+    const village = track(3, Date.now() - 120_000, { lat: 44.9891, lon: -30.0 });
+    const snow = track(3);
+    const pts = [...village, ...snow];
+    await t.app.inject({ method: 'POST', url: '/api/points/batch', payload: ndjson(pts), headers: { ...a.auth, 'content-encoding': 'gzip', 'x-batch-id': randomUUID() } });
+    const url = `/api/trips/${t.trip.id}/days/${t.today}`;
+    kind = 'idle';
+    t.ctx.processor.flush();
+    expect((await t.app.inject(url)).json().tracks[0].t).toEqual(snow.map((p) => p.t));
+    // The same fixes inside a run stay: a lift base or run end just past the boundary.
+    kind = 'run';
+    await t.app.inject({ method: 'POST', url: '/api/points/batch', payload: ndjson(track(1, Date.now() - 1000)), headers: { ...a.auth, 'content-encoding': 'gzip', 'x-batch-id': randomUUID() } });
+    t.ctx.processor.flush();
+    expect((await t.app.inject(url)).json().tracks[0].t.slice(0, 2)).toEqual([village[0].t, village[2].t]);
+  });
+
   it('stores segments and stats, serves the merged track, and survives a failing module', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
     const pts = track(6);

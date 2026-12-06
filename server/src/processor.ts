@@ -5,6 +5,8 @@ import type { Hub } from './hub.js';
 import { resortFeatures } from './packages.js';
 import { processRiderDay, type ProcEvent, type ProcPoint, type ProcSegment, type ProcStats, type Src } from './processing/index.js';
 import type { Store } from './store.js';
+import type { GeoJsonPolygon } from './contract.js';
+import { inside } from './geo.js';
 
 const SRC_NAMES: Src[] = ['phone', 'garmin', 'owntracks'];
 
@@ -106,6 +108,7 @@ export class Processor {
       // Which stored fixes the merged track uses, and any better altitude.
       const mergedBy = new Map<string, ProcPoint>();
       for (const m of result.merged) mergedBy.set(`${SRC_NAMES.indexOf(m.src)}|${m.t}`, m);
+      const onSnow = offAreaFilter(resort.boundary, result.segments);
       const seq = this.seq.next();
       const update = this.db.prepare('UPDATE points SET merged = ?, alt_best = ?, seq = ? WHERE rider_id = ? AND src = ? AND t = ?');
       let processedUntil = 0;
@@ -114,7 +117,7 @@ export class Processor {
         for (const r of rows) {
           if (r.t > processedUntil) processedUntil = r.t;
           const m = mergedBy.get(`${r.src}|${r.t}`);
-          const merged = m ? 1 : 0;
+          const merged = m && onSnow(r.t, r.lat, r.lon) ? 1 : 0;
           if (r.merged === 1 && merged === 0) removed = true;
           const altBest = m && m.alt !== undefined && m.alt !== r.alt ? m.alt : null;
           if (merged !== r.merged || altBest !== r.alt_best) update.run(merged, altBest, seq, key.riderId, r.src, r.t);
@@ -174,4 +177,25 @@ export class Processor {
     for (const p of this.pending.values()) clearTimeout(p.timer);
     this.pending.clear();
   }
+}
+
+/**
+ * Contract 0.9.3: time off the ski area is not part of the merged track. A
+ * fix outside the boundary itself (in the buffer: the village, the road in)
+ * stays out unless it falls inside a run or lift. Answers are cached on a
+ * ~10 m grid, as fixes off the ski area mostly sit in one place.
+ */
+function offAreaFilter(boundaryJson: string, segments: ProcSegment[]): (t: number, lat: number, lon: number) => boolean {
+  let boundary: GeoJsonPolygon | null = null;
+  try { boundary = JSON.parse(boundaryJson) as GeoJsonPolygon; } catch { boundary = null; }
+  if (!boundary) return () => true;
+  const rides = segments.filter((g) => g.type !== 'idle');
+  const cache = new Map<string, boolean>();
+  return (t, lat, lon) => {
+    for (const g of rides) if (t >= g.start && t <= g.end) return true;
+    const key = `${Math.round(lat * 10_000)}|${Math.round(lon * 10_000)}`;
+    let ok = cache.get(key);
+    if (ok === undefined) { ok = inside(lon, lat, boundary!); cache.set(key, ok); }
+    return ok;
+  };
 }

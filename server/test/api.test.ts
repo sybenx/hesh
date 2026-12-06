@@ -221,7 +221,7 @@ describe('tracker config', () => {
     expect(c.tunables).toEqual({
       fix_interval_ms: 1000, pause_after_still_s: 120, outside_stop_s: 300, outside_min_accuracy_m: 50,
       day_over_after_min: 90, live_interval_s: 45, stale_after_s: 180, battery_low_pct: 20,
-      battery_low_fix_interval_ms: 30000, battery_stop_pct: 10, jump_min_airtime_ms: 250, jump_freefall_g: 0.35, jump_contact_g: 0.6, jump_max_airtime_ms: 4000,
+      battery_low_fix_interval_ms: 30000, off_area_fix_interval_ms: 30000, battery_stop_pct: 10, jump_min_airtime_ms: 250, jump_freefall_g: 0.35, jump_contact_g: 0.6, jump_max_airtime_ms: 4000,
       batch_max_points: 3600, max_chunk_bytes: 8388608, trip_gap_days: 3,
       paused_stale_after_s: 900, move_radius_m: 30, move_speed_mps: 1.5, good_fix_accuracy_m: 20,
       record_max_accuracy_m: 100, paused_check_min_s: 30, paused_check_max_s: 300, gps_window_s: 30,
