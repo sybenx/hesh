@@ -69,13 +69,6 @@ function namedRuns(segs: Segment[]): Array<{ seg: Segment; name: string }> {
 
 // ---------------------------------------------------------------- parts
 
-/** "2 h 26 min", "48 min". */
-function onSnow(ms: number): string {
-  if (ms < 60_000) return '–';
-  const m = Math.round(ms / 60_000);
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
-}
-
 export function Tiles({ st, id }: { st: DayStats; id: string }) {
   const tiles: [string, string][] = [
     [String(st.run_count), st.run_count === 1 ? 'Run' : 'Runs'],
@@ -83,7 +76,7 @@ export function Tiles({ st, id }: { st: DayStats; id: string }) {
     [fmt.speed(st.top_speed_mps), 'Top speed'],
     [fmt.height(highestOf(id)), 'Highest'],
     [fmt.distance(st.distance_m), 'Distance skied'],
-    [onSnow(st.on_snow_ms), 'On the snow'],
+    [fmt.snowTime(st.on_snow_ms), 'On the snow'],
   ];
   return <div class="en-tiles two">{tiles.map(([v, l]) => <div class="en-tile" key={l}><b>{v}</b><small>{l}</small></div>)}</div>;
 }

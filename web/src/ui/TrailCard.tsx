@@ -79,7 +79,7 @@ export function TrailCard() {
                 <div key={w.riderId} class="trail-who-row">
                   <Avatar r={r} size={26} />
                   <span class="grow">{r.id === meId ? 'You' : r.name}</span>
-                  <span class="num muted">{onIt ? 'Now' : w.times === 1 ? `Once · ${fmt.clockShort(w.last)}` : `${w.times} times · last ${fmt.clockShort(w.last)}`}</span>
+                  <span class="num muted">{onIt ? 'Now' : w.times === 1 ? `Once · ${fmt.clock(w.last)}` : `${w.times} times · last ${fmt.clock(w.last)}`}</span>
                 </div>
               );
             })}

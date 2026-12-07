@@ -39,7 +39,7 @@ function DayList({ riderId, until }: { riderId: string; until: number | null }) 
         {[...shown].reverse().map((g) => (
           <li key={g.start}>
             <button class="seg" onClick={() => showSegment(riderId, g)}>
-              <span class="seg-time">{fmt.clockShort(g.start)}</span>
+              <span class="seg-time">{fmt.clock(g.start)}</span>
               <DiffMark d={g.type === 'run' ? g.difficulty : null} />
               <span class="seg-name">{g.type === 'walk' ? 'Walked' : g.type === 'hop' ? 'Hopped across the flats' : g.name ?? 'Unnamed run'}</span>
               <span class="seg-num">{g.type === 'run' ? `${fmt.height(g.vertical_m)} drop` : fmt.distance(g.distance_m)}</span>
@@ -60,7 +60,7 @@ function SoFar({ id, T }: { id: string; T: number }) {
   return (
     <div class="stats">
       <div><b>{runs.length}</b><small>{runs.length === 1 ? 'Run' : 'Runs'}</small></div>
-      <div><b>{fmt.heightShort(down)}</b><small>Downhill</small></div>
+      <div><b>{fmt.height(down)}</b><small>Downhill</small></div>
       <div><b>{fmt.speed(top)}</b><small>Top speed</small></div>
     </div>
   );
@@ -145,7 +145,7 @@ export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
         {live ? (st && st.run_count > 0 && (
           <div class="stats">
             <div><b>{st.run_count}</b><small>{st.run_count === 1 ? 'Run' : 'Runs'}</small></div>
-            <div><b>{fmt.heightShort(st.vertical_m)}</b><small>Downhill</small></div>
+            <div><b>{fmt.height(st.vertical_m)}</b><small>Downhill</small></div>
             <div><b>{fmt.speed(st.top_speed_mps)}</b><small>Top speed</small></div>
             <div><b>{fmt.height(highestOf(id))}</b><small>Highest</small></div>
           </div>

@@ -20,22 +20,15 @@ export const fmt = {
     if (mps == null) return { n: '–', unit };
     return { n: String(Math.round(mps * (imperial ? 2.23694 : 3.6))), unit };
   },
-  /** "14.3k ft": big heights shortened. */
-  heightShort(m: number | null | undefined): string {
-    if (m == null) return '–';
-    const v = imperial ? m * 3.28084 : m;
-    const u = imperial ? 'ft' : 'm';
-    return v >= 10_000 ? `${(v / 1000).toFixed(1).replace(/\.0$/, '')}k ${u}` : `${Math.round(v).toLocaleString()} ${u}`;
-  },
-  /** "11:31": the clock without AM or PM, for lists. */
-  clockShort(t: number): string {
-    return fmt.clock(t).replace(/\s?[AaPp]\.?[Mm]\.?$/, '');
-  },
   /** "9 min", "1 h 5 min" */
   duration(ms: number): string {
     const m = Math.max(1, Math.round(ms / 60_000));
     if (m < 60) return `${m} min`;
     return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+  },
+  /** Time on the snow, the same everywhere: "3 h 1 min", "48 min"; "–" under a minute. */
+  snowTime(ms: number | null | undefined): string {
+    return !ms || ms < 60_000 ? '–' : fmt.duration(ms);
   },
   /** "40 min ago", "2 h ago": short, for dot labels (cold read: "26 min" alone read as 26 min of what?). */
   agoShort(t: number): string {

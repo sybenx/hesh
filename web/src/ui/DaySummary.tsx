@@ -17,20 +17,6 @@ import { Everyone, stripRange } from './Everyone';
 import { momentMarks } from './MomentCard';
 import './entry.css';
 
-/** "22.4k ft" for big imperial numbers, as the summary tiles have little room. */
-function shortHeight(m: number): string {
-  const s = fmt.height(m);
-  const ft = s.endsWith(' ft') ? Number(s.slice(0, -3).replace(/[^\d]/g, '')) : NaN;
-  return ft >= 10_000 ? `${(ft / 1000).toFixed(1)}k ft` : s;
-}
-
-/** "5 h 12", "48 min". */
-function onSnow(ms: number | undefined): string {
-  if (!ms || ms < 60_000) return '–';
-  const m = Math.round(ms / 60_000);
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
-}
-
 /** Every rider's track for the day, mine on top, fitted to a small card. */
 function DayTracks({ me }: { me: string | null }) {
   const s = useStore();
@@ -87,11 +73,11 @@ function DayTracks({ me }: { me: string | null }) {
 function Tiles({ st }: { st: DayStats }) {
   const tiles: [string, string][] = [
     [String(st.run_count), st.run_count === 1 ? 'Run' : 'Runs'],
-    [shortHeight(st.vertical_m), 'Downhill'],
+    [fmt.height(st.vertical_m), 'Downhill'],
     [fmt.speed(st.top_speed_mps), 'Top speed'],
     [st.biggest_air_ms ? `${(st.biggest_air_ms / 1000).toFixed(1)} s` : '–', 'Biggest air'],
-    [highestOf(st.rider_id) == null ? '–' : shortHeight(highestOf(st.rider_id)!), 'Highest'],
-    [onSnow(st.on_snow_ms), 'On snow'],
+    [fmt.height(highestOf(st.rider_id)), 'Highest'],
+    [fmt.snowTime(st.on_snow_ms), 'On the snow'],
   ];
   return (
     <div class="en-tiles">

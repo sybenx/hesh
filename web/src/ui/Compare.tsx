@@ -36,11 +36,9 @@ export async function openCompare(tripId: string, date: string, from: Panel) {
 
 const MINUS = '−';
 
-/** "5 h 12", "48 min". */
+/** Time on the snow as everywhere else ("3 h 1 min"), and "0 min" for none (a difference). */
 function snowTime(ms: number): string {
-  const m = Math.round(ms / 60_000);
-  if (m <= 0) return '0 min';
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+  return Math.round(ms / 60_000) <= 0 ? '0 min' : fmt.duration(ms);
 }
 
 /** "4:12", "1:02:10". */
