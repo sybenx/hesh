@@ -93,7 +93,8 @@ export class Processor {
         return p;
       });
       const events = (this.db.prepare(
-        'SELECT t, type, airtime_ms, state FROM events WHERE trip_id = ? AND day = ? AND rider_id = ? ORDER BY t',
+        // Bookmarks (0.9.13) mark a moment; they don't change the runs.
+        "SELECT t, type, airtime_ms, state FROM events WHERE trip_id = ? AND day = ? AND rider_id = ? AND type != 'bookmark' ORDER BY t",
       ).all(key.tripId, key.day, key.riderId) as Array<{ t: number; type: 'jump' | 'state'; airtime_ms: number | null; state: ProcEvent['state'] | null }>).map((e) => {
         const ev: ProcEvent = { t: e.t, type: e.type };
         if (e.airtime_ms !== null) ev.airtime_ms = e.airtime_ms;

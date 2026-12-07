@@ -1933,6 +1933,11 @@ export interface components {
         /**
          * @description `type` `jump`: `airtime_ms` required, `t` is takeoff. `type` `state`:
          *     `state` required, `reason` when stopped, `low_power` optional.
+         *     `type` `bookmark` (0.9.13): the rider marked this moment (the map's
+         *     Bookmark button, the Recording notification's Bookmark, a lock screen
+         *     control). Only `id`, `t` and `resort_id`; where it is comes from the
+         *     rider's track at `t`. It goes through the same queue as the other
+         *     events, so one tapped with no signal arrives later.
          *     Waiting goes by live ping; the only `state` event with `waiting` is a
          *     drive-by's, which carries the left resort's `resort_id` (see
          *     Tunables, Drive-by). A stop from Waiting sends no `state` event.
@@ -1941,7 +1946,7 @@ export interface components {
             id: components["schemas"]["Id"];
             t: components["schemas"]["TimeMs"];
             /** @enum {string} */
-            type: "jump" | "state";
+            type: "jump" | "state" | "bookmark";
             airtime_ms?: number;
             state?: components["schemas"]["TrackerState"];
             reason?: components["schemas"]["StopReason"];
@@ -1959,13 +1964,17 @@ export interface components {
          * @enum {string}
          */
         TrackerFault: "location_off" | "no_permission" | "approximate_location" | "background_restricted" | "restart_blocked" | "app_closed";
-        /** @description An event as the server returns it. Same rules as `EventIn`. */
+        /**
+         * @description An event as the server returns it. Same rules as `EventIn`. The day's
+         *     `bookmark` events come with the day's events, and a fresh one goes
+         *     out on the stream as an `event` (0.9.13).
+         */
         Event: {
             id: components["schemas"]["Id"];
             rider_id: components["schemas"]["Id"];
             t: components["schemas"]["TimeMs"];
             /** @enum {string} */
-            type: "jump" | "state";
+            type: "jump" | "state" | "bookmark";
             airtime_ms?: number;
             state?: components["schemas"]["TrackerState"];
             reason?: components["schemas"]["StopReason"];
@@ -2423,7 +2432,7 @@ export interface components {
          *       current trip with the latest data; absent when nobody rode today).
          *       Sent once on connect.
          *     - `ping`: `ping`. A rider's new live ping, or a change in `stale`.
-         *     - `event`: `event`. A jump or state change.
+         *     - `event`: `event`. A jump, state change or bookmark.
          *     - `media`: `media`. Sent when a preview completes, again when the
          *       original completes, and when visibility changes to visible.
          *     - `media_removed`: `media_id`. Deleted, or no longer visible to this

@@ -675,7 +675,7 @@ export function lastSeenView(row: LastSeenRow, tun: StaleTunables, now = Date.no
 }
 
 export interface EventRow {
-  id: string; rider_id: string; t: number; type: 'jump' | 'state';
+  id: string; rider_id: string; t: number; type: 'jump' | 'state' | 'bookmark';
   airtime_ms: number | null; state: TrackerState | null; reason: StopReason | null; low_power: number | null;
   fault?: string | null;
 }
