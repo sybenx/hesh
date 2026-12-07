@@ -12,7 +12,7 @@ import type { MessageIn } from './messages.js';
 import type { Auth, GroupRow } from './store.js';
 import { isDate } from './time.js';
 import { loadVapid } from './push.js';
-import { DEVICE_LOG_MAX_BYTES, saveDeviceLog } from './device-log.js';
+import { DEVICE_LOG_MAX_BYTES, saveDeviceLog, saveFrameReport } from './device-log.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Upload chunks are at most max_chunk_bytes (8 MiB); this leaves room for retuning. */
@@ -205,6 +205,15 @@ export async function registerMediaChatRoutes(app: FastifyInstance, ctx: Ctx, h:
       removeAvatar(avatarDir(ctx), a.rider.id);
       const r = store.setAvatar(a.rider.id, null);
       hub.broadcast(a.group.id, { type: 'rider', rider: store.riderView(r) });
+      return reply.code(204).send();
+    });
+
+    // ---------------------------------------------------------- frame times (0.9.14)
+
+    api.post('/api/device/frames', { bodyLimit: 256 * 1024 }, async (req, reply) => {
+      const a = h.auth(req);
+      const body = h.check<Record<string, unknown>>('FrameReport', req.body);
+      saveFrameReport(ctx.cfg.dataDir, a.rider.name, { ...body, at: Date.now(), rider: a.rider.name, device: a.device.id });
       return reply.code(204).send();
     });
 
