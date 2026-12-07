@@ -2,7 +2,7 @@
 // rest with a word on what they are doing. Scrolls when they don't fit.
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { Rider } from '../api';
-import { isMoving, onFootAt, onFootWord, showingLive } from '../derive';
+import { shownSpeed, onFootAt, onFootWord, showingLive } from '../derive';
 import { focusOn } from '../map/map';
 import { riderNow, type Look, type RiderNow } from '../replay';
 import { state, update } from '../store';
@@ -63,14 +63,16 @@ export function RiderStrip() {
   const mine = meId ? myWord() : null;
   const rows = [...s.riders.values()].map((r) => {
     const now = riderNow(r.id);
-    return { r, now, moving: isMoving(now) };
+    // The same steady speed the dot's label shows.
+    const spd = shownSpeed(r.id, now);
+    return { r, now, spd, moving: spd != null };
   });
   rows.sort((a, b) => {
     // My own phone first when it has something to say (waiting, saving battery, stopped).
     if (mine && a.r.id === meId) return -1;
     if (mine && b.r.id === meId) return 1;
     if (a.moving !== b.moving) return a.moving ? -1 : 1;
-    if (a.moving && b.moving) return (b.now.spd ?? 0) - (a.now.spd ?? 0);
+    if (a.moving && b.moving) return (b.spd ?? 0) - (a.spd ?? 0);
     return ORDER[a.now.look] - ORDER[b.now.look] || a.r.name.localeCompare(b.r.name);
   });
   const select = (r: Rider) => {
@@ -96,13 +98,13 @@ export function RiderStrip() {
   if (!rows.length) return s.phase === 'ready' ? <div class="strip strip-empty">Nobody has joined yet</div> : null;
   return (
     <nav class="strip" aria-label="Riders" ref={nav} onScroll={more}>
-      {rows.map(({ r, now, moving }) => {
+      {rows.map(({ r, now, spd, moving }) => {
         const me = r.id === meId;
         const word = me && mine ? mine : null;
         const on = s.selected === r.id || (followed.size > 1 && followed.has(r.id));
         const cls = `chip is-${now.look}${on ? ' is-selected' : ''}`;
         if (moving && !word) {
-          const sp = fmt.speedParts(now.spd);
+          const sp = fmt.speedParts(spd);
           return (
             <button key={r.id} class={`${cls} is-speed`} style={{ '--c': r.color } as never} onClick={() => select(r)}>
               <Avatar r={r} size={36} />
