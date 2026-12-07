@@ -580,6 +580,19 @@ html.page #ui { position: static; pointer-events: auto; }
 .card-actions.bare { padding: 0; }
 .card-actions .btn { flex: 1; }
 
+/* the day's highlights, in place of the timeline */
+.hl-body { padding: 14px 14px 12px; }
+.hl-title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+.hl-now { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 14.5px; min-width: 0; }
+.hl-avs { display: inline-flex; flex: none; }
+.hl-avs .av + .av { margin-left: -7px; box-shadow: 0 0 0 2px #fff; }
+.hl-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hl-actions { display: flex; gap: var(--space-8); margin-top: 12px; }
+.hl-days { border-top: 1px solid var(--line); padding: 4px 4px 6px; }
+.hl-day { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 10px; border-radius: 10px; font-size: 15px; text-align: left; }
+.hl-day small { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.hl-day:active { background: var(--press); }
+
 /* rider strip: big live speeds */
 .chip-name { font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .chip.is-speed { gap: 8px; padding-right: 11px; }

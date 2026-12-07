@@ -5,7 +5,8 @@
 // around.
 import { useEffect, useState } from 'preact/hooks';
 import type { Trip } from '../api';
-import { loadResorts, lookAround, openTrip, showDay } from '../live';
+import { openDay } from '../highlights';
+import { loadResorts, lookAround } from '../live';
 import { serverNow, update } from '../store';
 import { dayName, localDate, rangeLabel } from '../time';
 import { useEscape, useStore } from './common';
@@ -29,8 +30,7 @@ export function DayPicker() {
 
   const pick = (t: Trip, d: string) => {
     update({ panel: null });
-    if (t.id === s.trip?.id) { if (d !== s.date) void showDay(d); }
-    else openTrip(t, d);
+    openDay(t, d);
   };
   const lookable = s.resorts;
 

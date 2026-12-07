@@ -9,6 +9,7 @@
 //
 // Playing the replay, the map follows the tapped rider, else whoever is on a
 // run, until the viewer moves the map; pressing Play again picks it back up.
+// Playing the day's highlights, it follows whoever is on the one playing.
 //
 // The zoom goes with speed: close in when they are slow or standing, wider
 // when they are flying, with room ahead of them in the way they are going.
@@ -72,8 +73,11 @@ function autoTargets(): string[] {
   return riding;
 }
 
-/** Playing the replay: the tapped rider, else whoever is on a run or lift at the replay time. */
+/** Playing the replay: the tapped rider, else whoever is on a run or lift at the replay time.
+ *  The day's highlights: whoever is on the one playing. */
 function replayTargets(): string[] {
+  const h = state.highlights;
+  if (h && !h.done && h.list[h.i]) return h.list[h.i].riders.filter((id) => state.riders.has(id) && riderNow(id).pos);
   const T = viewT();
   const sel = state.selected;
   if (sel) return riderNow(sel).pos ? [sel] : [];
@@ -97,6 +101,8 @@ export function autoFollow() {
   }
   if (state.following && !state.followAuto) return;
   if (state.playing) {
+    // The highlights always follow (moving the map leaves them).
+    if (state.highlights && !state.highlights.done) replayOff = false;
     if (replayOff) return;
     const ids = replayTargets();
     // Between runs nobody is on one: hold on whoever was, the next run is a jump away.

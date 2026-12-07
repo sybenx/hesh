@@ -5,6 +5,7 @@ import { goLive, lookAtResort } from '../live';
 import { cachePackage, canSaveOffline, packageBytes, pkgKey, sizeLabel } from '../offline';
 import { isLive, state } from '../store';
 import { useStore } from './common';
+import { HighlightsCard } from './Highlights';
 import { IconDownload } from './icons';
 import { AutoStoppedCard, recordingBottom, SkiAreaCard, StartCard, WaitingCard } from './RecordCards';
 import { RiderStrip } from './RiderStrip';
@@ -68,6 +69,8 @@ function EmptyCard() {
 
 export function BottomCard() {
   const s = useStore();
+  // The day's highlights: their own card in place of the timeline.
+  if (s.highlights && s.highlights.date === s.date && s.phase === 'ready') return <HighlightsCard />;
   const live = isLive() && (!s.date || s.date === s.today);
   const rec = live ? recordingBottom() : null;
   if (rec) {

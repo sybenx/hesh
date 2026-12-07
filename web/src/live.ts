@@ -278,6 +278,12 @@ function applyDay(d: Day, full: boolean) {
 
 let dayReq = 0;
 let dayLoading: Promise<void> | null = null;
+let dayShown: ((date: string) => void) | null = null;
+
+/** Called each time a day picked or opened has loaded (the highlights start from here). */
+export function onDayShown(f: (date: string) => void) {
+  dayShown = f;
+}
 
 /** Show a day of the trip. Today opens live; a past day opens at its end. */
 export async function showDay(date: string) {
@@ -313,6 +319,7 @@ export async function showDay(date: string) {
         update({ viewTime: end || null });
         if (!end) update({ viewTime: serverNow() - 1 });
       }
+      dayShown?.(date);
     } catch (e) {
       if (!(e instanceof HttpError && e.status === 404)) console.warn('day', e);
     } finally {

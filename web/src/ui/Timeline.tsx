@@ -2,6 +2,7 @@
 // LIVE, and the slider with chat and photo marks. The slider only moves when
 // dragged or playing; the right-hand end of today is live.
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { finishHighlights, highlightStep } from '../highlights';
 import { goLive } from '../live';
 import { cachePackage, packageBytes, pkgKey, sizeLabel } from '../offline';
 import { dayRange, playFrom, playStep, ridingNowCount } from '../replay';
@@ -58,6 +59,14 @@ export function usePlayer() {
       prev = now;
       const [, hi] = dayRange();
       const T = state.viewTime ?? hi;
+      if (state.highlights && !state.highlights.done) {
+        // The day's highlights: only the picked runs, one after the other.
+        const step = highlightStep(T, dt * RUN_RATE);
+        if (step === null) { finishHighlights(); return; }
+        update({ viewTime: Math.round(step) });
+        raf = requestAnimationFrame(tick);
+        return;
+      }
       const next = playStep(T, dt * RUN_RATE, state.selected);
       if (next === null || next >= hi) {
         // Past the last run: today goes back to live, another day rests there.
@@ -234,6 +243,8 @@ export function RidingNow() {
   const live = isLive() && s.date === s.today;
   if (live || s.phase !== 'ready' || !canGoLive()) return null;
   const n = ridingNowCount();
+  // Over the highlights only when someone is out riding again.
+  if (s.highlights && n === 0) return null;
   return (
     <button class="banner glass riding-now" onClick={() => { update({ playing: false }); goLive(); }}>
       <i class={n ? 'on' : ''} />

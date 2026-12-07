@@ -3,6 +3,7 @@ import type { DayStats, Event, LastSeen, Media, Me, Message, ResortPackage, Reso
 import type { StreamStatus } from './stream';
 import type { TrackerUiState } from './nativeApp';
 import type { components } from './generated/api';
+import type { Highlights } from './highlights';
 
 export type Tunables = components['schemas']['Tunables'];
 
@@ -114,6 +115,8 @@ export interface State {
   hideClosed: boolean;
   /** replay is playing */
   playing: boolean;
+  /** the day's highlights, playing or just played (highlights.ts) */
+  highlights: Highlights | null;
   /** recording cards already acknowledged ("Got it", "OK"), by key */
   dismissed: Set<string>;
   /** bumps when tracks change other than by new points at the end (redraw all) */
@@ -176,6 +179,7 @@ export const state: State = {
   trail: null,
   hideClosed: (() => { try { return localStorage.getItem('corduroy.hideClosed') === '1'; } catch { return false; } })(),
   playing: false,
+  highlights: null,
   dismissed: new Set(),
   tracksRev: 0,
   tailRev: 0,

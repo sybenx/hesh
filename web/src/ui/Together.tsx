@@ -7,7 +7,8 @@ import { IconClose, IconFollow } from './icons';
 
 export function FollowBanner() {
   const s = useStore();
-  if (!s.following || !s.followIds.length || s.selected) return null;
+  // The highlights card already says who is playing.
+  if (!s.following || !s.followIds.length || s.selected || s.highlights) return null;
   const riders = s.followIds.map((id) => s.riders.get(id)).filter((r) => !!r);
   if (!riders.length) return null;
   const meId = s.me?.rider.id;

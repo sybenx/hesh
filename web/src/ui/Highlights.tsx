@@ -1,0 +1,64 @@
+// The card in place of the timeline while the day's highlights play: what is
+// playing, the way to the whole map, and the last few earlier days.
+import { earlierDays, openDay, seeWholeMap, watchAgain, type Highlight } from '../highlights';
+import { state } from '../store';
+import { dayName } from '../time';
+import { Avatar, useStore } from './common';
+import { fmt } from './format';
+
+/** "Ben", "Ben and DUNK", "Ben, DUNK and Sam" (you are "You"). */
+function names(ids: string[]): string {
+  const me = state.me?.rider.id;
+  const n = ids.map((id) => (id === me ? 'You' : state.riders.get(id)?.name ?? '')).filter(Boolean);
+  return n.length <= 1 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
+}
+
+/** "Ben · Bear Tree · 1,695 ft drop", or "Ben and DUNK · Christmas" when together. */
+function lineOf(h: Highlight): string {
+  const parts = [names(h.riders)];
+  if (h.name) parts.push(h.name);
+  if (h.riders.length === 1 || !h.name) parts.push(`${fmt.height(h.drop)} drop`);
+  return parts.join(' · ');
+}
+
+function titleOf(date: string, today: string | null): string {
+  if (date === today) return "Today's highlights";
+  const name = dayName(date, today, 'long');
+  return name === 'Yesterday' ? "Yesterday's highlights" : `Highlights from ${name}`;
+}
+
+export function HighlightsCard() {
+  const s = useStore();
+  const h = s.highlights!;
+  const cur = h.done ? null : h.list[h.i];
+  const days = earlierDays();
+  return (
+    <section class="card glass hl-card" aria-label="Highlights">
+      <div class="hl-body">
+        <h2 class="hl-title">{titleOf(h.date, s.today)}</h2>
+        {cur && (
+          <p class="hl-now" aria-live="polite">
+            <span class="hl-avs" aria-hidden="true">
+              {cur.riders.map((id) => { const r = s.riders.get(id); return r ? <Avatar key={id} r={r} size={22} /> : null; })}
+            </span>
+            <span class="hl-line">{lineOf(cur)}</span>
+          </p>
+        )}
+        <div class="hl-actions">
+          {h.done && <button class="btn primary" onClick={watchAgain}>Watch again</button>}
+          <button class="btn" onClick={seeWholeMap}>See the whole map</button>
+        </div>
+      </div>
+      {days.length > 0 && (
+        <div class="hl-days">
+          {days.map(({ trip, date }) => (
+            <button type="button" key={trip.id + date} class="hl-day" onClick={() => openDay(trip, date)}>
+              <span>{dayName(date, s.today, 'long')}</span>
+              <small>{trip.resort.name}</small>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

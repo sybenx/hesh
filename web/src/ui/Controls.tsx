@@ -59,7 +59,7 @@ export function Controls() {
           {unread > 0 && !chatOpen && <span class="badge">{unread > 9 ? '9+' : unread}</span>}
         </button>
       </div>
-      {s.tracks.size > 0 && <WholeDay />}
+      {s.tracks.size > 0 && !(s.highlights && !s.highlights.done) && <WholeDay />}
     </div>
   );
 }
