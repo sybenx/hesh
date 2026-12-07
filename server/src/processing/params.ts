@@ -157,6 +157,17 @@ export const P = {
   /** The walk stops where the rider is this far (m, or this times accuracy) back down the line from the furthest point reached. */
   WALK_BACK_TOL: 30,
   WALK_BACK_ACC_K: 3,
+  /**
+   * Inside a ride on a mapped lift, cells off the line whose best fix is this
+   * much worse than the ride's own (median accuracy times LIFT_POOR_ACC_K,
+   * and at least LIFT_POOR_ACC_MIN m) are Wi-Fi or cell positions, not the
+   * cabin: the walk crosses them like a silence, judged by the good fixes
+   * either side. On 2026-12-07 a phone
+   * riding Eagle Bahn down at 4 m accuracy put a minute of 40-60 m fixes at
+   * the base station 1 km ahead.
+   */
+  LIFT_POOR_ACC_K: 4,
+  LIFT_POOR_ACC_MIN: 30,
   /** A lift-like cell on an up ride may not descend faster than this (m/s, by altitude quality). */
   LIFT_VZ_WRONG: { baro: 0.3, gps: 0.8 } as Record<string, number>,
   /**
@@ -221,9 +232,21 @@ export const P = {
     minMoving: 45,
   },
   // Riding a lift down (downloading) along a matched line. `dopCv`: spread of
-  // reported fix speeds; a cable is flat second to second (~0.05), a skier
-  // swings through every turn (0.12+).
-  DOWN_MATCHED: { cv: 0.22, dopCv: 0.1, latP90: 22, minMoving: 60, minProgress: 150, minProgressShare: 0.35, minDrop: 20 },
+  // reported fix speeds over the whole ride; a cable is flat second to second
+  // (~0.05), a skier swings through every turn (0.12+). But the operator
+  // slows a line now and then (Eagle Bahn on 2026-12-07 ran 6 m/s with
+  // minutes at 3.5), which spreads the whole ride as much as a skier's turns.
+  // So a gondola or cable car also passes when its reported speed is flat
+  // within each DOP_WIN_S window: `dopWin` is the median spread of those
+  // windows (Eagle Bahn rides 0.02-0.05 on good fixes; skiers on 2026-12-07
+  // 0.11-0.25, even at 5-6 m/s; nobody holds one speed down 600 m of slope).
+  // A ride steady that way may also change speed between windows: `cvWin`
+  // replaces `cv`. Chairs swing and are left to `dopCv` (see chairDown).
+  DOWN_MATCHED: { cv: 0.22, dopCv: 0.1, dopWin: 0.06, cvWin: 0.45, latP90: 22, minMoving: 60, minProgress: 150, minProgressShare: 0.35, minDrop: 20 },
+  /** Windows (s) for `dopWin`, the reported speeds each needs, and the windows a ride needs before it is measured that way. */
+  DOP_WIN_S: 10,
+  DOP_WIN_MIN_FIXES: 5,
+  DOP_WIN_MIN_COUNT: 6,
   /** A chair ridden down with no reported speeds must be this steady over 10 s windows: steadier than phone GPS noise lets a chair look (0.06-0.09), so in practice only very clean positions. */
   DOWN_CHAIR_CV10: 0.03,
   // Downloading with no line: only something very steady and straight, with reported speeds to prove it.

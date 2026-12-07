@@ -37,6 +37,8 @@ export interface RideMetrics {
   cv: number;
   /** Spread of reported fix speeds, relative to the median; NaN without them. */
   dopCv: number;
+  /** Median spread of reported fix speeds within DOP_WIN_S windows (flat even when the line changes speed); NaN without enough. */
+  dopWin: number;
   /** Spread of along-line speed over 10 s windows, relative to the median; NaN when too short. */
   cv10: number;
   latP90: number;
@@ -202,9 +204,19 @@ function refine(ctx: Ctx, c: Cand): { kb: number; ku: number; m: RideMetrics; vR
   const s = new Float64Array(len).fill(NaN);
   const d = new Float64Array(len).fill(NaN);
   const pj = newProj();
+  const latTol = (k: number) => P.LIFT_LAT_TOL + Math.min(g.acc[k], P.LIFT_LAT_ACC_CAP);
+  // On a mapped lift, cells off the line with fixes far worse than the
+  // ride's own (Wi-Fi or cell positions), and gaps filled in toward such
+  // fixes, say nothing about where the cabin is: left unknown, crossed like a
+  // silence. Poor fixes on the line (under a station roof) still count. A
+  // line fitted to the fixes themselves is no such evidence: left as is.
+  const candAcc: number[] = [];
+  if (c.line) for (let k = c.a; k <= c.b; k++) if (g.kind[k] !== HOLE) candAcc.push(g.acc[k]);
+  const poorAcc = candAcc.length ? Math.max(P.LIFT_POOR_ACC_MIN, P.LIFT_POOR_ACC_K * median(candAcc)) : Infinity;
   for (let k = lo; k <= hi; k++) {
     if (g.kind[k] === HOLE) continue;
     refProject(c.ref, g.x[k], g.y[k], pj);
+    if (g.acc[k] > poorAcc && (pj.d > latTol(k) || g.kind[k] === INTERP)) continue;
     s[k - lo] = pj.s * c.sigma;
     d[k - lo] = pj.d;
   }
@@ -218,7 +230,6 @@ function refine(ctx: Ctx, c: Cand): { kb: number; ku: number; m: RideMetrics; vR
     if (b <= a) return NaN;
     return (S(b) - S(a)) / ((g.tc[b] - g.tc[a]) / 1000);
   };
-  const latTol = (k: number) => P.LIFT_LAT_TOL + Math.min(g.acc[k], P.LIFT_LAT_ACC_CAP);
 
   // Ride speed from the candidate's middle.
   const vs: number[] = [];
@@ -281,10 +292,10 @@ function refine(ctx: Ctx, c: Cand): { kb: number; ku: number; m: RideMetrics; vR
         if (ahead < -Math.max(P.WALK_BACK_TOL, P.WALK_BACK_ACC_K * g.acc[k])) break;
         if (ahead > 0) ext = S(k);
       }
-      if (g.kind[k] === HOLE) {
-        // A silence: fine if the rider is on the line at both ends and moved no more than riding allows.
+      if (Number.isNaN(S(k))) {
+        // A silence (or only poor fixes): fine if the rider is on the line at both ends and moved no more than riding allows.
         let e = k;
-        while (e + dirStep >= lo && e + dirStep <= hi && g.kind[e + dirStep] === HOLE) e += dirStep;
+        while (e + dirStep >= lo && e + dirStep <= hi && Number.isNaN(S(e + dirStep))) e += dirStep;
         const kn = e + dirStep;
         if (kn < lo || kn > hi) break;
         const kp = k - dirStep;
@@ -321,7 +332,7 @@ function refine(ctx: Ctx, c: Cand): { kb: number; ku: number; m: RideMetrics; vR
     let k = from;
     for (let i = 0; i < limit; i++) {
       const kn = k + dirStep;
-      if (kn < lo || kn > hi || g.kind[kn] === HOLE || D(kn) > latTol(kn) || !(along(kn, 1) >= P.LIFT_SOFT_END_V)) break;
+      if (kn < lo || kn > hi || Number.isNaN(S(kn)) || D(kn) > latTol(kn) || !(along(kn, 1) >= P.LIFT_SOFT_END_V)) break;
       k = kn;
     }
     return k;
@@ -358,19 +369,41 @@ function refine(ctx: Ctx, c: Cand): { kb: number; ku: number; m: RideMetrics; vR
   const cv10 = v10s.length >= 6 ? (quantile(v10s, 0.9) - quantile(v10s, 0.1)) / (2 * median(v10s)) : NaN;
   // Second-to-second steadiness from reported (Doppler) speeds: a cable moves
   // at one speed, a skier speeds up and slows down through every turn.
+  // The same within short windows: the operator may slow the line now and
+  // then, but within a few seconds a cable still runs at one speed.
   const dop: number[] = [];
+  const winSpreads: number[] = [];
+  const win: number[] = [];
+  let winId = NaN;
+  const closeWin = () => {
+    if (win.length >= P.DOP_WIN_MIN_FIXES) {
+      const wm = median(win);
+      if (wm > 0) winSpreads.push((quantile(win, 0.9) - quantile(win, 0.1)) / (2 * wm));
+    }
+    win.length = 0;
+  };
   let fixCount = 0;
   if (ctx.fixes) {
     for (let k = kb; k <= ku; k++) {
-      if (g.f0[k] < 0 || !(along(k, 1) >= P.LIFT_LIKE_LO * vRef)) continue;
+      if (g.f0[k] < 0 || Number.isNaN(S(k)) || !(along(k, 1) >= P.LIFT_LIKE_LO * vRef)) continue;
       for (let i = g.f0[k]; i < g.f1[k]; i++) {
         fixCount++;
         const s = ctx.fixes[i].spd;
-        if (Number.isFinite(s)) dop.push(s);
+        if (!Number.isFinite(s)) continue;
+        dop.push(s);
+        const id = Math.floor((ctx.fixes[i].t - g.tc[kb]) / (P.DOP_WIN_S * 1000));
+        if (id !== winId) {
+          closeWin();
+          winId = id;
+        }
+        win.push(s);
       }
     }
+    closeWin();
   }
-  const dopCv = dop.length >= 10 && dop.length >= 0.5 * fixCount ? (quantile(dop, 0.9) - quantile(dop, 0.1)) / (2 * median(dop)) : NaN;
+  const dopOk = dop.length >= 10 && dop.length >= 0.5 * fixCount;
+  const dopCv = dopOk ? (quantile(dop, 0.9) - quantile(dop, 0.1)) / (2 * median(dop)) : NaN;
+  const dopWin = dopOk && winSpreads.length >= P.DOP_WIN_MIN_COUNT ? median(winSpreads) : NaN;
   const q = zQuality(g, kb, ku);
   const z0 = zNear(g, kb, 6);
   const z1 = zNear(g, ku, 6);
@@ -380,6 +413,7 @@ function refine(ctx: Ctx, c: Cand): { kb: number; ku: number; m: RideMetrics; vR
     vMed,
     cv,
     dopCv,
+    dopWin,
     cv10,
     latP90: latP90(lat),
     climb: z1 - z0,
@@ -475,9 +509,16 @@ function judge(ctx: Ctx, c: Cand, m: RideMetrics, reasons: string[]): 1 | -1 | 0
     fail(!(P.DOWNLOADABLE as readonly string[]).includes(c.line.kind), `cannot ride a ${c.line.kind} down`);
     const [vlo, vhi] = speedRange(c.line.kind);
     fail(m.vMed < vlo || m.vMed > vhi, `speed ${m.vMed.toFixed(2)}`);
-    fail(m.cv > R.cv, `unsteady cv ${m.cv.toFixed(2)}`);
-    if (c.line.kind === 'chair_lift') chairDown(c.line);
-    else fail(m.dopCv > R.dopCv, `reported speed unsteady ${m.dopCv.toFixed(2)}`);
+    if (c.line.kind === 'chair_lift') {
+      fail(m.cv > R.cv, `unsteady cv ${m.cv.toFixed(2)}`);
+      chairDown(c.line);
+    } else if (m.dopWin <= R.dopWin) {
+      // Flat second to second in reported speed: a cabin, even if the line changed speed along the way.
+      fail(m.cv > R.cvWin, `unsteady cv ${m.cv.toFixed(2)}`);
+    } else {
+      fail(m.cv > R.cv, `unsteady cv ${m.cv.toFixed(2)}`);
+      fail(m.dopCv > R.dopCv, `reported speed unsteady ${m.dopCv.toFixed(2)}${Number.isFinite(m.dopWin) ? `, ${m.dopWin.toFixed(2)} within ${P.DOP_WIN_S} s` : ''}`);
+    }
     fail(m.latP90 > latAllow(R.latP90), `off line p90 ${m.latP90.toFixed(0)} m`);
     fail(m.movingS < R.minMoving && !m.open, `moving only ${m.movingS} s`);
     const minProg = Math.max(R.minProgress, R.minProgressShare * c.line.line.length);
@@ -933,6 +974,7 @@ function silentRides(ctx: Ctx, rides: Ride[]): Ride[] {
       vMed: (best ? best.line.line.length : chord) / dtS,
       cv: 0,
       dopCv: NaN,
+      dopWin: NaN,
       cv10: NaN,
       latP90: 0,
       climb,

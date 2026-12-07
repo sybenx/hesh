@@ -234,6 +234,24 @@ export function scenarios(k = 0): Scenario[] {
   }
 
   {
+    // Skiing straight down under the gondola at its own 6 m/s on a phone
+    // that reports speeds: ordinary turns, then a very even skier. A cabin
+    // whose line slows now and then is let through on speed that is flat
+    // within seconds; skiers' speed swings through every turn. Runs.
+    const under = [...L.gondola.pts].reverse();
+    const r = new Rider(DAY0, [-60, -150], 44 + K);
+    gondolaFromVillage(r, 120);
+    r.stand(15);
+    r.ski(under, { steady: 6 });
+    r.queue(60, bottom(L.gondola));
+    r.ride(L.gondola);
+    r.stand(15);
+    r.ski(under, { steady: 6, turnA: 3, turnL: 80, speedMod: 0.1 });
+    r.stand(60);
+    out.push(finish('under-gondola', 'Down under the gondola at its speed with reported speeds, ordinary turns then very even ones: runs, not rides down.', r));
+  }
+
+  {
     // Skiing straight down under the chair at the chair's own 5 m/s, on a
     // phone that reports no speeds (review fix 5): runs, not rides down.
     const under = [...L.eagle.pts].reverse();

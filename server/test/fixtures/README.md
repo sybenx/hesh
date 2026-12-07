@@ -7,6 +7,10 @@ Test fixtures for run and lift status matching.
   map package the pipeline builds. Data © OpenStreetMap contributors,
   available under the Open Database License (ODbL):
   https://www.openstreetmap.org/copyright
+- `eagle-bahn-rides-down.json`: two phone tracks riding the Eagle Bahn
+  Gondola down (7 December 2026), trimmed to the rides, rider names left
+  out, with the lift and run shapes near them from the map package. Same OSM
+  licence as above. Used by `processing/rides-down.test.ts`.
 - `vail-run-parts.json`: Vail's status entries for runs it lists in parts
   ("Cub's Way - Lower", "Cub's Way - Upper") from one snapshot (5 December
   2026), with those runs' shapes from the map package. Same OSM licence as

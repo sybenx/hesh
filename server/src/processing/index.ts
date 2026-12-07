@@ -18,8 +18,9 @@
 //                  the rider keeps moving along the line at ride speed
 //                  (crossing stalls, mid-stations, gaps); judged on climb,
 //                  speed, steadiness, straightness; rides down must be flat
-//                  in reported speed and match the lift's line speed; pieces
-//                  joined across stalls.
+//                  in reported speed (a gondola's within each 10 s, as its
+//                  line may slow now and then) and match the lift's line
+//                  speed; pieces joined across stalls.
 //  5. runs.ts      Between rides: still versus moving, lift-line shuffling,
 //                  vehicles (power no skier makes); moving stretches joined
 //                  across stops under 4 min are a run when they descend
@@ -70,8 +71,10 @@ export interface ProcOptions {
  * reprocesses every stored day processed by an older version on startup.
  * 1: walks and hops (contract 0.9.4).
  * 2: moments (contract 0.9.8): found for every day when it is processed.
+ * 3: gondola rides down while the line slows now and then, or with a minute
+ *    of Wi-Fi or cell fixes, are lift rides (were runs on the piste below).
  */
-export const PROCESSING_VERSION = 2;
+export const PROCESSING_VERSION = 3;
 
 export function processRiderDay(points: ProcPoint[], events: ProcEvent[], features: ResortFeatures | null, opts: ProcOptions = {}): ProcResult {
   return run(points, events, features, null, opts).result;
