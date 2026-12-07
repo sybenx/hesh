@@ -5,6 +5,7 @@ import type { ComponentChildren, JSX } from 'preact';
 import { groupId, HttpError, uuid } from '../api';
 import { toast } from '../store';
 import { appDevice, appShare } from './entryBridge';
+import { onColor } from './format';
 import art from './welcome-art.svg';
 
 // ---------------------------------------------------------------- icons
@@ -40,7 +41,7 @@ export function AppIcon() {
   return <img class="en-app-icon" src="/icons/icon-large.svg" alt="Hesh" width={64} height={64} />;
 }
 
-/** The group's colors; taken ones are crossed out and can't be picked. */
+/** The group's colors; a taken one carries the first letter of whoever has it (crossed out when we don't know who) and can't be picked. */
 export function Swatches({ colors, value, taken, onPick, disabled }: {
   colors: string[]; value: string | null; taken: (c: string) => string | null; onPick: (c: string) => void; disabled?: boolean;
 }) {
@@ -51,10 +52,12 @@ export function Swatches({ colors, value, taken, onPick, disabled }: {
         const on = value === c;
         const isTaken = by !== null && !on;
         return (
-          <button type="button" key={c} role="radio" aria-checked={on} class={`en-swatch${on ? ' on' : ''}${isTaken ? ' taken' : ''}`}
-            style={{ '--c': c } as never} disabled={disabled || isTaken}
+          <button type="button" key={c} role="radio" aria-checked={on} class={`en-swatch${on ? ' on' : ''}${isTaken ? (by ? ' taken named' : ' taken') : ''}`}
+            style={{ '--c': c, color: onColor(c) } as never} disabled={disabled || isTaken}
             aria-label={isTaken ? (by ? `Taken by ${by}` : 'Taken') : on ? 'Your color' : 'Pick this color'}
-            onClick={() => !on && onPick(c)} />
+            onClick={() => !on && onPick(c)}>
+            {isTaken && by ? <span aria-hidden="true">{by.trim().slice(0, 1).toUpperCase()}</span> : null}
+          </button>
         );
       })}
     </div>

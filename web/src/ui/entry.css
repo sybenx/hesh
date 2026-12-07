@@ -106,7 +106,9 @@ h3.en-label { font-size: var(--fs-caption); margin: 0; }
 }
 .en-swatch.on { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--c); }
 .en-swatch.taken { opacity: 0.22; cursor: not-allowed; }
-.en-swatch.taken::after { content: ''; position: absolute; left: 18%; right: 18%; top: 50%; height: 2px; background: var(--text); transform: rotate(-45deg); }
+.en-swatch.taken:not(.named)::after { content: ''; position: absolute; left: 18%; right: 18%; top: 50%; height: 2px; background: var(--text); transform: rotate(-45deg); }
+.en-swatch.taken.named { opacity: 0.5; display: grid; place-items: center; }
+.en-swatch.named span { font-size: var(--fs-body); font-weight: 700; line-height: 1; }
 .en-swatch:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
 
 .en-name-row { display: flex; align-items: flex-end; gap: 14px; }
