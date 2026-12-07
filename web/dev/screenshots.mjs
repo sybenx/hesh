@@ -130,7 +130,7 @@ try {
     await startMock('full', { MOCK_MOMENT_MS: '4000', MOCK_DAY_UPDATED_MS: '600000' });
     await session('phone', PHONE, '/', async (page, shot) => {
       // The mock sends each kind in turn every 4 s: catch each card as it shows.
-      const labels = { 'Big air': 'air', 'First blue run': 'first', 'Fastest today': 'top-speed', 'Made it down': 'made-it-down', 'Met up': 'met-up', 'down today': 'milestone' };
+      const labels = { 'Big air': 'air', 'First blue run': 'first', 'New top speed': 'top-speed', 'Made it down': 'made-it-down', 'Met up': 'met-up', 'downhill today': 'milestone' };
       const seen = [];
       const until = Date.now() + 45_000;
       while (Object.keys(labels).length > seen.length && Date.now() < until) {

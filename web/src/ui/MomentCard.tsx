@@ -1,5 +1,5 @@
 // A moment card (contract 0.9.8): something worth watching just happened,
-// "DUNK · Big air" over "1.2 s of air on Christmas", with Watch. One at a
+// "DUNK · Big air" over "1.2 seconds in the air on Christmas", with Watch. One at a
 // time, over the bottom card, only while watching today live; it goes on its
 // own after a few seconds (live.ts).
 import type { Moment } from '../api';
@@ -17,8 +17,7 @@ function names(ids: string[]): string {
 }
 
 const FIRST: Record<string, string> = {
-  intermediate: 'First blue run', advanced: 'First black run', expert: 'First double black',
-  freeride: 'First off-piste run', extreme: 'First extreme run',
+  intermediate: 'First blue run', advanced: 'First black run', expert: 'First double black', freeride: 'First off-piste run',
 };
 
 /** What happened, and the line under it. Null for a kind this page doesn't know. */
@@ -27,17 +26,19 @@ export function momentText(m: Moment): { what: string; line: string | null } | n
   const on = m.place ? ` on ${m.place}` : '';
   switch (m.kind) {
     case 'air':
-      return { what: 'Big air', line: `${(v / 1000).toFixed(1)} s of air${on}` };
+      return { what: 'Big air', line: `${(v / 1000).toFixed(1)} seconds in the air${on}` };
     case 'top_speed':
-      return { what: 'Fastest today', line: `${fmt.speed(v)}${on}` };
+      // The rider's own best so far today.
+      return { what: 'New top speed', line: `${fmt.speed(v)}${on}` };
     case 'first':
-      return { what: FIRST[m.what ?? ''] ?? 'A first', line: m.place };
+      // A first we can't name plainly (an extreme run) gets no card.
+      return FIRST[m.what ?? ''] ? { what: FIRST[m.what ?? ''], line: m.place } : null;
     case 'made_it_down':
-      return { what: 'Made it down', line: m.place ? `${m.place}, top to bottom` : `${fmt.height(v)} top to bottom` };
+      return { what: 'Made it down', line: m.place ?? `${fmt.height(v)}, top to bottom` };
     case 'met_up':
       return { what: 'Met up', line: m.place ? `Near ${m.place}` : null };
     case 'milestone':
-      if (m.what === 'vertical') return { what: `${fmt.height(v)} down today`, line: m.place ? `On ${m.place}` : null };
+      if (m.what === 'vertical') return { what: `${fmt.height(v)} downhill today`, line: null };
       if (m.what === 'runs') return { what: `${v} runs today`, line: null };
       if (m.what === 'days') return { what: `${v} days on the snow`, line: null };
       return null;
