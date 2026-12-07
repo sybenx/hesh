@@ -1,6 +1,6 @@
 import type { Rider } from '../api';
 import type { RiderNow } from '../replay';
-import { minutes } from '../time';
+import { dtf, minutes } from '../time';
 import { serverNow, state } from '../store';
 
 const imperial = (() => {
@@ -64,10 +64,19 @@ export const fmt = {
     if (h < 24) return `${h} h ${m % 60 ? (m % 60) + ' min ' : ''}ago`;
     return 'over a day ago';
   },
+  /** "8:07:32 AM": over the thumb while dragging through one run. */
+  clockSec(t: number): string {
+    const tz = state.trip?.resort.timezone;
+    try {
+      return dtf(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone: tz }).format(t);
+    } catch {
+      return new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    }
+  },
   clock(t: number): string {
     const tz = state.trip?.resort.timezone;
     try {
-      return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz }).format(t);
+      return dtf(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz }).format(t);
     } catch {
       return new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     }

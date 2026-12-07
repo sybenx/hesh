@@ -1,6 +1,9 @@
 // The day's timeline: play and pause, the clock, Follow riders (the camera
 // picks who to show), LIVE or Back to live, and the slider with chat and photo marks. The slider only moves when
-// dragged or playing; the right-hand end of today is live.
+// dragged or playing; the right-hand end of today is live. Looking back, the
+// slider covers one stretch (the followed rider's run, else twenty minutes),
+// so a finger's width is seconds; the arrows and the row of everyone's runs
+// make the big moves.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Segment } from '../api';
 import { follow, setAutoCamera } from '../map/follow';
@@ -15,7 +18,7 @@ import { showFollowRiders } from './Controls';
 import { momentMarks } from './MomentCard';
 import { Everyone, stripRiders } from './Everyone';
 import { fmt } from './format';
-import { IconDownload, IconPause, IconPlay } from './icons';
+import { IconChevron, IconDownload, IconPause, IconPlay } from './icons';
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 
@@ -24,12 +27,69 @@ function canGoLive() {
   return (!!state.today && state.days.includes(state.today)) || state.trips.some((t) => t.status === 'current');
 }
 
-/** Move the map's time; at the right-hand end of today, back to live. */
-export function setViewTime(t: number) {
+/** Move the map's time; at the right-hand end of today, back to live.
+ *  `keepFollow`: the camera stays on the one rider it was asked to follow. */
+export function setViewTime(t: number, keepFollow = false) {
   const [lo, hi] = dayRange();
   const today = state.date === state.today;
   if (today && t >= hi - (hi - lo) * 0.004) update({ viewTime: null, playing: false, following: false });
-  else update({ viewTime: Math.round(clamp(t, lo, hi)), following: false });
+  else update({ viewTime: Math.round(clamp(t, lo, hi)), following: keepFollow && !state.followAuto && state.followIds.length === 1 });
+}
+
+/** Who the slider follows while looking back: the rider whose card is open,
+ *  or the one rider the camera was asked to follow (not Follow riders picking). */
+export function focusRider(): string | null {
+  if (state.selected) return state.selected;
+  return !state.followAuto && state.followIds.length === 1 ? state.followIds[0] : null;
+}
+
+/** With nobody to follow, the slider covers this much of the day at a time. */
+const WINDOW_MS = 20 * 60_000;
+/** Pushing on past an end of the slider this far (px) moves to the next or previous stretch. */
+const PUSH_PX = 36;
+
+interface Win { a: number; b: number; who: string | null; seg: Segment | null }
+
+/** The stretch the slider covers while looking back: the followed rider's
+ *  run, lift ride or stop at the time shown (else their next one), or twenty
+ *  minutes of everyone. */
+export function barWindow(T: number, lo: number, hi: number): Win {
+  const who = focusRider();
+  if (who) {
+    const segs = (state.segments.get(who) ?? []).filter((g) => g.end > g.start).sort((x, y) => x.start - y.start);
+    const g = segs.find((x) => x.start <= T && T < x.end) ?? segs.find((x) => x.start > T) ?? segs[segs.length - 1];
+    if (g) {
+      const a = Math.max(lo, g.start), b = Math.min(hi, g.end);
+      if (b > a) return { a, b, who, seg: g };
+    }
+  }
+  let a = Math.floor(T / WINDOW_MS) * WINDOW_MS;
+  if (a >= hi) a = hi - WINDOW_MS;
+  a = Math.max(lo, a);
+  return { a, b: Math.min(hi, a + WINDOW_MS), who: null, seg: null };
+}
+
+function runsOf(id: string): Segment[] {
+  return (state.segments.get(id) ?? []).filter((g) => g.type === 'run').sort((x, y) => x.start - y.start);
+}
+
+/** Where the arrows go: the followed rider's next or previous run, else twenty minutes on or back. */
+function stepTarget(dir: 1 | -1, win: Win, lo: number, hi: number): number | null {
+  if (win.who) {
+    const runs = runsOf(win.who);
+    const g = dir > 0 ? runs.find((x) => x.start >= win.b) : [...runs].reverse().find((x) => x.end <= win.a);
+    return g ? g.start : null;
+  }
+  if (dir > 0) return win.b < hi || state.date === state.today ? win.b : null;
+  return win.a > lo ? Math.max(lo, win.a - WINDOW_MS) : null;
+}
+
+/** What the slider covers, under it: the run or lift (who is on the map's
+ *  follow chip; when, on the clock above and the band on the rows). */
+function winWhat(win: Win) {
+  const g = win.seg;
+  if (!win.who || !g) return null;
+  return g.type === 'run' ? g.name ?? 'Run' : g.type === 'lift' ? g.name ?? 'Lift' : g.type === 'idle' ? 'Stopped' : 'Walking';
 }
 
 /** Play the replay forward until the end of the day (or live). */
@@ -103,35 +163,71 @@ export function usePlayer() {
   }, [s.playing]);
 }
 
-function Slider({ lo, hi, live }: { lo: number; hi: number; live: boolean }) {
+function Slider({ lo, hi, live, win = null }: { lo: number; hi: number; live: boolean; win?: Win | null }) {
   const s = state;
   const ref = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState(false);
-  const T = live ? hi : clamp(viewT(), lo, hi);
-  const frac = hi > lo ? (T - lo) / (hi - lo) : 1;
+  // What a drag moves through, fixed when it starts: one begun live covers the whole day.
+  const [drag, setDrag] = useState<null | 'day' | 'win'>(null);
+  const grab = useRef({ on: false, win: false, x: 0, push: 0 });
+  const span = drag !== 'day' ? win : null;
+  const a = span ? span.a : lo, b = span ? span.b : hi;
+  const T = live ? hi : clamp(viewT(), a, b);
+  const frac = b > a ? (T - a) / (b - a) : 1;
 
   const fromX = (x: number) => {
     const r = ref.current!.getBoundingClientRect();
     setViewTime(lo + clamp((x - r.left) / r.width, 0, 1) * (hi - lo));
   };
+  /** Within the stretch the finger moves by how far it slid, not where it is,
+   *  so pushing on past an end can turn the page to the next stretch. */
+  const slide = (x: number) => {
+    const g = grab.current;
+    const r = ref.current!.getBoundingClientRect();
+    const w = barWindow(viewT(), lo, hi);
+    const dx = x - g.x;
+    g.x = x;
+    const t = viewT() + (dx * (w.b - w.a)) / r.width;
+    if (t < w.b && t >= w.a) { g.push = 0; setViewTime(t, true); return; }
+    g.push += dx;
+    if (g.push > PUSH_PX) { g.push = 0; setViewTime(w.b, true); }
+    else if (g.push < -PUSH_PX) { g.push = 0; setViewTime(w.a - 1000, true); }
+    else setViewTime(clamp(t, w.a, w.b - 1000), true);
+  };
+  const onDown = (e: PointerEvent) => {
+    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic or lost pointer */ }
+    update({ playing: false });
+    grab.current = { on: true, win: !!win, x: e.clientX, push: 0 };
+    setDrag(win ? 'win' : 'day');
+    if (!win) { fromX(e.clientX); return; }
+    const r = ref.current!.getBoundingClientRect();
+    setViewTime(win.a + clamp((e.clientX - r.left) / r.width, 0, 0.999) * (win.b - win.a), true);
+  };
+  const onMove = (e: PointerEvent) => {
+    const g = grab.current;
+    if (!g.on) return;
+    if (g.win) slide(e.clientX);
+    else fromX(e.clientX);
+  };
+  const onUp = () => { grab.current.on = false; setDrag(null); };
   const onKey = (e: KeyboardEvent) => {
-    const step = (e.shiftKey ? 10 : 1) * 60_000;
-    if (e.key === 'ArrowLeft') setViewTime(T - step);
-    else if (e.key === 'ArrowRight') setViewTime(T + step);
-    else if (e.key === 'Home') setViewTime(lo);
-    else if (e.key === 'End') setViewTime(hi);
+    const step = span ? (e.shiftKey ? 30_000 : 5_000) : (e.shiftKey ? 10 : 1) * 60_000;
+    const keep = !!span;
+    if (e.key === 'ArrowLeft') setViewTime(T - step, keep);
+    else if (e.key === 'ArrowRight') setViewTime(T + step, keep);
+    else if (e.key === 'Home') setViewTime(a, keep);
+    else if (e.key === 'End') setViewTime(span ? b - 1000 : hi, keep);
     else return;
     e.preventDefault();
   };
 
   const marks: { left: number; kind: 'msg' | 'media'; color: string; key: string }[] = [];
   for (const m of s.messages.values()) {
-    if (m.t < lo || m.t > hi) continue;
-    marks.push({ left: (m.t - lo) / (hi - lo), kind: 'msg', color: s.riders.get(m.rider_id)?.color ?? '#687080', key: 'm' + m.id });
+    if (m.t < a || m.t > b) continue;
+    marks.push({ left: (m.t - a) / (b - a), kind: 'msg', color: s.riders.get(m.rider_id)?.color ?? '#687080', key: 'm' + m.id });
   }
   for (const m of s.media.values()) {
-    if (m.taken_at < lo || m.taken_at > hi) continue;
-    marks.push({ left: (m.taken_at - lo) / (hi - lo), kind: 'media', color: s.riders.get(m.rider_id)?.color ?? '#687080', key: 'p' + m.id });
+    if (m.taken_at < a || m.taken_at > b) continue;
+    marks.push({ left: (m.taken_at - a) / (b - a), kind: 'media', color: s.riders.get(m.rider_id)?.color ?? '#687080', key: 'p' + m.id });
   }
 
   return (
@@ -141,15 +237,15 @@ function Slider({ lo, hi, live }: { lo: number; hi: number; live: boolean }) {
       role="slider"
       tabIndex={0}
       aria-label="Drag to replay the day"
-      aria-valuemin={lo}
-      aria-valuemax={hi}
+      aria-valuemin={a}
+      aria-valuemax={b}
       aria-valuenow={T}
-      aria-valuetext={live ? 'Now' : fmt.clock(T)}
+      aria-valuetext={live ? 'Now' : span ? fmt.clockSec(T) : fmt.clock(T)}
       onKeyDown={onKey}
-      onPointerDown={(e) => { try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic or lost pointer */ } setDrag(true); update({ playing: false }); fromX(e.clientX); }}
-      onPointerMove={(e) => { if (drag) fromX(e.clientX); }}
-      onPointerUp={() => setDrag(false)}
-      onPointerCancel={() => setDrag(false)}
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
     >
       <div class="slider-marks" aria-hidden="true">
         {marks.map((m) => (
@@ -163,7 +259,7 @@ function Slider({ lo, hi, live }: { lo: number; hi: number; live: boolean }) {
       </div>
       <div class="slider-track"><div class="slider-fill" style={{ width: `${frac * 100}%` }} /></div>
       <div class="slider-thumb" style={{ left: `${frac * 100}%` }}>
-        {!live && <span class="slider-bubble">{fmt.clock(T)}</span>}
+        {!live && <span class="slider-bubble">{span ? fmt.clockSec(T) : fmt.clock(T)}</span>}
       </div>
     </div>
   );
@@ -197,6 +293,10 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
   // The day is over: its highlights a tap away (in place of LIVE, which says little by then).
   const hl = highlightsReady();
   const followBtn = showFollowRiders(s.autoCamera) && !!s.pkg && !(s.highlights && !s.highlights.done);
+  const win = !live && strip ? barWindow(T, lo, hi) : null;
+  const back = win ? stepTarget(-1, win, lo, hi) : null;
+  const on = win ? stepTarget(1, win, lo, hi) : null;
+  const go = (t: number | null) => { if (t === null) return; update({ playing: false }); setViewTime(t, true); };
   return (
     <div class={`tl${strip ? ' has-rows' : ''}`}>
       <div class="tl-head">
@@ -224,9 +324,16 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
           {followBtn && <FollowRiders on={s.autoCamera} />}
         </div>
       )}
-      <Slider lo={lo} hi={hi} live={live} />
+      {/* The slider keeps its place among these, so a drag begun live carries on when the card turns. */}
+      <div class="tl-bar">
+        {win && <button class="round tl-step" aria-label={win.who ? 'Previous run' : '20 minutes earlier'} disabled={back === null} onClick={() => go(back)}><IconChevron dir="left" /></button>}
+        <Slider lo={lo} hi={hi} live={live} win={win} />
+        {win && <button class="round tl-step" aria-label={win.who ? 'Next run' : '20 minutes later'} disabled={on === null} onClick={() => go(on)}><IconChevron dir="right" /></button>}
+      </div>
+      {win?.who && <div class="tl-win-what">{winWhat(win)}</div>}
       {strip
-        ? <Everyone lo={lo} hi={hi} T={live ? null : T} marks={momentMarks()} />
+        ? <Everyone lo={lo} hi={hi} T={live ? null : T} marks={momentMarks()} win={win ? [win.a, win.b] : null}
+          onScrub={(t) => { update({ playing: false }); setViewTime(t, true); }} />
         : <div class="tl-ends"><span>{fmt.clock(lo)}</span><span>{today ? 'Now' : fmt.clock(hi)}</span></div>}
     </div>
   );

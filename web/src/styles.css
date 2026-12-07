@@ -839,6 +839,16 @@ html.page #ui { position: static; pointer-events: auto; }
 .ev-rows { position: relative; display: flex; flex-direction: column; gap: 0; }
 .ev-overlay { position: absolute; left: var(--ev-label); right: 0; top: -2px; bottom: -2px; pointer-events: none; }
 .ev-now { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); opacity: 0.55; }
+/* What the timeline's slider covers, marked on everyone's rows. */
+.ev-win { position: absolute; top: 0; bottom: 0; min-width: 10px; margin-left: -3px; padding: 0 3px; border-radius: 4px; background: rgba(20, 26, 36, 0.07); box-shadow: inset 1.5px 0 0 rgba(20, 26, 36, 0.3), inset -1.5px 0 0 rgba(20, 26, 36, 0.3); }
+.ev-rows.can-slide { touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+/* Looking back the slider covers one stretch, arrows either side (Timeline.tsx). */
+.tl-bar { display: flex; align-items: center; gap: 6px; }
+.tl-bar .slider { flex: 1; min-width: 0; }
+.tl.has-rows .tl-bar .slider { margin-left: 0; }
+.tl-step { margin-top: 4px; }
+.tl-step:disabled { opacity: 0.35; }
+.tl-win-what { margin: -2px 46px 2px; text-align: center; font-size: var(--fs-secondary); font-weight: 650; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ev-row { display: flex; align-items: center; height: 28px; }
 .ev-who { flex: none; width: var(--ev-label); display: flex; align-items: center; gap: 6px; min-width: 0; padding-right: 6px; box-sizing: border-box; }
 .ev-who span:last-child { font-size: var(--fs-caption); font-weight: 650; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

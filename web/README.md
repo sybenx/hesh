@@ -119,8 +119,12 @@ Pages:
   (shown when the resort has a `status_url`) calls
   `window.CorduroyApp.openStatus(resortId)` inside the Android app, else
   opens the resort's page in a new tab.
-- **Quiet map** (2026-12-07): people's runs are a narrow see-through
-  highlighter (each person's last two runs, the rest of the day faint). Name
+- **Quiet map** (2026-12-07): people's tracks sit under the printed runs, so a
+  run's own color always shows. Each person's current run (their latest run and
+  anything since) is a thick band in their color with the run down its middle;
+  the rest of the day is a thin faded line, your own a little stronger. Tapping
+  someone bands their whole day; replay bands the run being played; Show all of
+  the day's tracks bands everything (`paintStrength` in `src/map/tracks.ts`). Name
   tags never overlap each other or another face: in order of importance (the
   open card's rider, then whoever is moving) a tag sits under its dot, else
   over it, else waits (`placeTags` in `src/map/riders.ts`). A merged bubble
@@ -137,7 +141,13 @@ Pages:
   slider (chat and photo marks on it) and LIVE (not while offline: Last update
   says it). Show all of the day's tracks is a switch in the map menu. The slider only
   moves when dragged. LIVE lights up when the view is in the past and jumps
-  back to now. The top bar's day name opens the trip's days; a past day opens
+  back to now. Looking back, the slider covers one stretch so a finger's width
+  is seconds (`barWindow` in `src/ui/Timeline.tsx`): the followed rider's run,
+  lift ride or stop, else twenty minutes. The arrows step to their next or
+  previous run (or twenty minutes), pushing on past an end turns to the next
+  stretch, sliding along everyone's rows moves through the whole day, and a
+  light band on the rows marks what the slider covers. Dragging keeps the
+  camera on the followed rider. The top bar's day name opens the trip's days; a past day opens
   at its end.
 - **Replay** moves every dot along its track to the slider's time, shows the
   track so far solid and the rest faint, shows only photos taken by then, and

@@ -29,7 +29,7 @@ function Switch({ label, hint, on, set }: { label: string; hint?: string; on: bo
   );
 }
 
-/** Every line at full strength, not just each person's last couple of runs. */
+/** Every line as a band, not just each person's current run. */
 function EveryRun() {
   const [on, setOn] = useState(wholeDay());
   useEffect(() => onWholeDay(() => setOn(wholeDay())), []);

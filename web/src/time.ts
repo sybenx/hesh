@@ -1,8 +1,19 @@
 // Dates and times in the resort's zone.
 
+const formatters = new Map<string, Intl.DateTimeFormat>();
+/** A shared date formatter. Building one costs far more than using it, and
+ *  clocks are drawn many times a frame while the replay plays. Throws, like
+ *  the constructor, for a zone the browser doesn't know. */
+export function dtf(locale: string | undefined, opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale ?? ''}|${JSON.stringify(opts)}`;
+  let f = formatters.get(key);
+  if (!f) { f = new Intl.DateTimeFormat(locale, opts); formatters.set(key, f); }
+  return f;
+}
+
 export function localDate(ms: number, tz: string): string {
   try {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
+    return dtf('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
   } catch {
     return new Date(ms).toISOString().slice(0, 10);
   }
@@ -18,7 +29,7 @@ export function addDays(date: string, n: number): string {
 export function zonedMs(date: string, hh: number, mm: number, tz: string): number {
   const guess = Date.parse(`${date}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00Z`);
   try {
-    const parts = new Intl.DateTimeFormat('en-US', {
+    const parts = dtf('en-US', {
       timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
     }).formatToParts(guess);
     const g = Object.fromEntries(parts.map((x) => [x.type, x.value]));
@@ -40,13 +51,12 @@ export function tripDays(start: string, end: string, today: string): string[] {
 export function dayName(date: string, today: string | null, style: 'short' | 'long' = 'short'): string {
   if (date === today) return 'Today';
   if (today && date === addDays(today, -1)) return 'Yesterday';
-  const d = new Date(date + 'T12:00:00Z');
-  return d.toLocaleDateString(undefined, style === 'long'
+  return dtf(undefined, style === 'long'
     ? { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }
-    : { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+    : { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(Date.parse(date + 'T12:00:00Z'));
 }
 
-const md = (d: string, o: Intl.DateTimeFormatOptions) => new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { ...o, timeZone: 'UTC' });
+const md = (d: string, o: Intl.DateTimeFormatOptions) => dtf(undefined, { ...o, timeZone: 'UTC' }).format(Date.parse(d + 'T12:00:00Z'));
 
 /** "Dec 7 to 12", "Dec 28 to Jan 3", "Dec 7"; the year only when it isn't this one. */
 export function rangeLabel(start: string, end: string, today?: string | null): string {

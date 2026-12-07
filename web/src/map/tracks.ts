@@ -63,9 +63,9 @@ export function drawTracks() {
     if (i0 >= tr.t.length - 1) continue;
     const segs = state.segments.get(id) ?? [];
     const segAt = segmentWalker(segs);
-    // Where they've been: their last run and the one before it (from its start).
+    // Their current run: the latest one and anything since (from its start).
     const runs = segs.filter((g) => g.type === 'run');
-    const recentFrom = runs.length ? runs[Math.max(0, runs.length - 2)].start : -Infinity;
+    const recentFrom = runs.length ? runs[runs.length - 1].start : -Infinity;
     // The same run done more than once draws once: only its latest lap counts.
     const lastLap = new Map<string, number>();
     for (const g of runs) lastLap.set(runKey(g), g.start);
@@ -119,6 +119,7 @@ export function drawTracks() {
   (map.getSource('tracks-tail') as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] });
   lastFull = Date.now();
   lastT = NaN;
+  lastEdgeT = NaN;
   updateTrackTime();
 }
 
@@ -166,7 +167,12 @@ export function drawLiveEdge() {
   src.setData({ type: 'FeatureCollection', features: edge });
 }
 
+/** The time the filters were last set to (whole minutes while looking back). */
 let lastT = NaN;
+/** The time the edge was last drawn up to. */
+let lastEdgeT = NaN;
+/** How far before a piece's minute its first fix can be. */
+const EDGE_SLACK_MS = 15_000;
 let lastSel: string | null | undefined;
 let lastLive: boolean | undefined;
 let filterAt = 0;
@@ -181,13 +187,14 @@ function applyFilters(T: number) {
   filterAt = performance.now();
 }
 
-/** Which lines are strong. Everything else is a faint shadow of the day.
- *  - Live: each person's last run and the one before it.
- *  - Someone tapped: their whole day; everyone else faint.
+/** People's lines sit under the printed runs (see style.ts), so a run's own
+ *  color always shows. What matters right now is a thick band in the person's
+ *  color with the run down its middle; the rest of the day is a thin faded
+ *  line, your own a little stronger.
+ *  - Live: each person's current run (their latest run and anything since).
+ *  - Someone tapped: their whole day; everyone else faded.
  *  - Rewatching: the run (or lift) being played.
  *  - Whole day on: everything.
- *  - You out on a run or a lift yourself (live, nobody tapped): all faint,
- *    so the mountain's trail colors lead.
  *  A run done more than once is strong only on its latest lap, so it draws once. */
 function paintStrength(T: number) {
   const live = T >= 1e15;
@@ -197,11 +204,31 @@ function paintStrength(T: number) {
   const strong = (whole
     ? ['all', once, rider]
     : live
-      ? (sel ? ['all', rider, once] : meOut ? false : ['all', ['==', ['get', 'recent'], 1], once])
+      ? (sel ? ['all', rider, once] : ['all', ['==', ['get', 'recent'], 1], once])
       : ['all', rider, ['<=', ['get', 'seg0'], T], ['>', ['get', 'seg1'], T]]) as ExpressionSpecification;
-  map.setPaintProperty('tracks-casing', 'line-opacity', ['case', strong, HL, SHADOW_HL] as ExpressionSpecification);
+  band('tracks-casing', strong, true);
   map.setPaintProperty('tracks', 'line-opacity', ['case', strong, 0.5, 0.15] as ExpressionSpecification);
   for (const id of ['tracks-walk', 'tracks-hop']) map.setPaintProperty(id, 'line-opacity', ['case', strong, 0.85, 0.25] as ExpressionSpecification);
+}
+
+const ZOOMS = [11, 13, 15, 17];
+/** The thick band at those zooms, and the thin faded line. */
+const BAND = [3, 5, 10, 16];
+const THIN = [1, 1.3, 2, 3];
+const FADED = 0.3;
+const FADED_MINE = 0.55;
+
+/** Band or thin line per piece. `kinds`: lifts, walks and hops have their own layers. */
+function band(layer: string, strong: ExpressionSpecification | boolean, kinds: boolean) {
+  const me = state.me?.rider.id ?? '';
+  const skip = kinds ? ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], true, false] : false;
+  const width: unknown[] = ['interpolate', ['linear'], ['zoom']];
+  ZOOMS.forEach((z, i) => width.push(z, ['case', skip, 0, strong, BAND[i], THIN[i]]));
+  map.setPaintProperty(layer, 'line-width', width as ExpressionSpecification);
+  // Earlier laps of a run hide under the latest one rather than darkening it.
+  map.setPaintProperty(layer, 'line-opacity', ['case', strong, 1,
+    ['==', ['coalesce', ['get', 'dup'], 0], 1], 0,
+    ['==', ['get', 'rider'], me], FADED_MINE, FADED] as ExpressionSpecification);
 }
 
 let whole = false;
@@ -223,53 +250,44 @@ export function onWholeDay(f: () => void): () => void {
   return () => wholeListeners.delete(f);
 }
 
-/** You are out on a run or a lift right now (the lines step back). */
-let meOut = false;
-let meOutAt = -Infinity;
-/** A short stop mid-run doesn't bring the lines back; a real one does. */
-const ME_OUT_HOLD_MS = 15_000;
-
-function checkMeOut(live: boolean): boolean {
-  const me = state.me?.rider.id;
-  const n = me && live ? riderNow(me) : null;
-  if (n?.look === 'riding' && n.ls?.activity) meOutAt = performance.now();
-  const out = !!n && n.look !== 'away' && performance.now() - meOutAt < ME_OUT_HOLD_MS;
-  if (out === meOut) return false;
-  meOut = out;
-  return true;
-}
-
 /** Show tracks up to the map's time; the rest faint. */
 export function updateTrackTime() {
   if (!map?.getLayer('tracks')) return;
   const live = isLive() && state.date === state.today;
-  if (checkMeOut(live) && state.selected === lastSel) paintStrength(live ? 1e15 : viewT());
   if (live !== lastLive) {
     lastLive = live;
     // The live tail only makes sense at the right-hand end of today.
     for (const id of ['tracks-tail', 'tracks-tail-casing']) map.setLayoutProperty(id, 'visibility', live ? 'visible' : 'none');
   }
   const T = live ? 1e15 : viewT();
-  if (T !== lastT) {
-    lastT = T;
+  // Filters and strength move a whole minute at a time: each change makes the
+  // map rebuild every track, which made the replay stutter (four times a
+  // second before). The edge, redrawn every frame, covers the minute between.
+  const TF = live ? T : Math.floor(T / PIECE_MS) * PIECE_MS;
+  if (TF !== lastT) {
+    lastT = TF;
     const since = performance.now() - filterAt;
     if (since >= 250 || live) {
       if (filterTimer !== null) { clearTimeout(filterTimer); filterTimer = null; }
-      applyFilters(T);
+      applyFilters(TF);
     } else if (filterTimer === null) {
       // Trailing update, so the final slider position always lands.
       filterTimer = window.setTimeout(() => { filterTimer = null; applyFilters(lastT); }, 250 - since);
     }
+  }
+  if (T !== lastEdgeT) {
+    lastEdgeT = T;
     const edge: GeoJSON.Feature[] = [];
     if (!live) {
+      // Back past the filter's minute and the piece that ends in it (pieces run a minute and a fix).
+      const from = TF - PIECE_MS - EDGE_SLACK_MS;
       for (const [id, tr] of state.tracks) {
         const rider = state.riders.get(id);
         if (!rider) continue;
         const i = idxAt(tr.t, T);
         if (i < 0 || i >= tr.t.length - 1 || tr.t[i] < drawFrom(id)) continue;
-        // From the start of the piece that holds T up to T.
         let j = i;
-        while (j > 0 && T - tr.t[j - 1] <= PIECE_MS && tr.t[j] - tr.t[j - 1] <= GAP_MS) j--;
+        while (j > 0 && tr.t[j - 1] >= from && tr.t[j] - tr.t[j - 1] <= GAP_MS) j--;
         const coords: [number, number][] = [];
         for (let k = j; k <= i; k++) coords.push([tr.lon[k], tr.lat[k]]);
         const at = trackAt(tr, T);
@@ -286,17 +304,11 @@ export function updateTrackTime() {
       ? ['case', ['==', ['get', 'rider'], state.selected], on, off]
       : on) as ExpressionSpecification;
     for (const id of ['tracks-edge', 'tracks-tail']) map.setPaintProperty(id, 'line-opacity', op(0.95, 0.25));
-    for (const id of ['tracks-edge-casing', 'tracks-tail-casing']) map.setPaintProperty(id, 'line-opacity', op(HL, 0.1));
-    paintStrength(T);
+    const sel = (state.selected ? ['==', ['get', 'rider'], state.selected] : true) as ExpressionSpecification | boolean;
+    for (const id of ['tracks-edge-casing', 'tracks-tail-casing']) band(id, sel, false);
+    paintStrength(TF);
     map.setPaintProperty('tracks-future', 'line-opacity', op(0.25, 0.08));
     // Selected rider's pieces on top.
-    map.setLayoutProperty('tracks', 'line-sort-key', state.selected ? ['case', ['==', ['get', 'rider'], state.selected], 1, 0] : 0);
+    for (const id of ['tracks', 'tracks-casing']) map.setLayoutProperty(id, 'line-sort-key', state.selected ? ['case', ['==', ['get', 'rider'], state.selected], 1, 0] : 0);
   }
 }
-
-/** How strong the see-through highlighter under a run is. */
-const HL = 0.36;
-
-/** The day behind the strong lines. */
-const SHADOW_HL = 0.07;
-

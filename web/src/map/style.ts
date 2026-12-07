@@ -138,6 +138,67 @@ export function baseStyle(glyphs: string): StyleSpecification {
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: { 'line-color': '#1b1f26', 'line-opacity': 0.16, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 7, 15, 14, 17, 22] },
       },
+      // Rider tracks, under the printed runs: a person's band in their color
+      // with the run's own green, blue or black line down the middle (widths
+      // and strength set in src/map/tracks.ts). Cut into one-minute pieces so
+      // replay only swaps filters: pieces after the replay time are faint, the
+      // piece under it is drawn exactly from 'tracks-edge'.
+      {
+        id: 'tracks-future', type: 'line', source: 'tracks',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        filter: ['>', ['get', 't1'], 1e15],
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.18, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 15, 2, 17, 3] },
+      },
+      {
+        id: 'tracks-casing', type: 'line', source: 'tracks',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        filter: ['<=', ['get', 't1'], 1e15],
+        // Each person's runs: a thick band for the current run, a thin faded line
+        // for the rest of the day; not lifts, walks or hops.
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.3, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 1], 15, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 2], 17, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 3]] },
+      },
+      // Walking: a dotted line, like footsteps.
+      {
+        id: 'tracks-walk', type: 'line', source: 'tracks',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        filter: ['all', ['==', ['get', 'kind'], 'walk'], ['<=', ['get', 't1'], 1e15]],
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.85, 'line-dasharray': [0, 2], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.6, 15, 4, 17, 6] },
+      },
+      // Hopping the board across the flats: short wide ticks, like bounces.
+      {
+        id: 'tracks-hop', type: 'line', source: 'tracks',
+        layout: { 'line-join': 'round', 'line-cap': 'butt' },
+        filter: ['all', ['==', ['get', 'kind'], 'hop'], ['<=', ['get', 't1'], 1e15]],
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.85, 'line-dasharray': [0.4, 0.8], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2.5, 15, 7, 17, 11] },
+      },
+      {
+        id: 'tracks', type: 'line', source: 'tracks',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        filter: ['<=', ['get', 't1'], 1e15],
+        // Only lifts get a solid line: a thin straight one. Runs are the highlighter alone.
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['case', ['==', ['get', 'kind'], 'lift'], 1.2, 0], 15, ['case', ['==', ['get', 'kind'], 'lift'], 2.2, 0], 17, ['case', ['==', ['get', 'kind'], 'lift'], 3.2, 0]] },
+      },
+      {
+        id: 'tracks-edge-casing', type: 'line', source: 'tracks-edge',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 1, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3, 13, 5, 15, 10, 17, 16] },
+      },
+      // Live points since the last full redraw, folded in every few minutes.
+      {
+        id: 'tracks-tail-casing', type: 'line', source: 'tracks-tail',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 1, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3, 13, 5, 15, 10, 17, 16] },
+      },
+      {
+        id: 'tracks-tail', type: 'line', source: 'tracks-tail',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.9, 'line-width': 0 },
+      },
+      {
+        id: 'tracks-edge', type: 'line', source: 'tracks-edge',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.9, 'line-width': 0 },
+      },
       // Runs: white casing, then the colored line.
       {
         id: 'runs-casing', type: 'line', source: 'runs',
@@ -233,64 +294,6 @@ export function baseStyle(glyphs: string): StyleSpecification {
           'icon-keep-upright': false,
           'icon-padding': 2,
         },
-      },
-      // Rider tracks, cut into one-minute pieces so replay only swaps filters:
-      // pieces after the replay time are faint, the piece under it is drawn
-      // exactly from 'tracks-edge'.
-      {
-        id: 'tracks-future', type: 'line', source: 'tracks',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        filter: ['>', ['get', 't1'], 1e15],
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.18, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.5, 15, 3, 17, 5] },
-      },
-      {
-        id: 'tracks-casing', type: 'line', source: 'tracks',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        filter: ['<=', ['get', 't1'], 1e15],
-        // Each person's runs: a see-through highlighter in their color; not lifts, walks or hops.
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.36, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 2], 13, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 3], 15, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 7], 17, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 11]] },
-      },
-      // Walking: a dotted line, like footsteps.
-      {
-        id: 'tracks-walk', type: 'line', source: 'tracks',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        filter: ['all', ['==', ['get', 'kind'], 'walk'], ['<=', ['get', 't1'], 1e15]],
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.85, 'line-dasharray': [0, 2], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.6, 15, 4, 17, 6] },
-      },
-      // Hopping the board across the flats: short wide ticks, like bounces.
-      {
-        id: 'tracks-hop', type: 'line', source: 'tracks',
-        layout: { 'line-join': 'round', 'line-cap': 'butt' },
-        filter: ['all', ['==', ['get', 'kind'], 'hop'], ['<=', ['get', 't1'], 1e15]],
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.85, 'line-dasharray': [0.4, 0.8], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2.5, 15, 7, 17, 11] },
-      },
-      {
-        id: 'tracks', type: 'line', source: 'tracks',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        filter: ['<=', ['get', 't1'], 1e15],
-        // Only lifts get a solid line: a thin straight one. Runs are the highlighter alone.
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['case', ['==', ['get', 'kind'], 'lift'], 1.2, 0], 15, ['case', ['==', ['get', 'kind'], 'lift'], 2.2, 0], 17, ['case', ['==', ['get', 'kind'], 'lift'], 3.2, 0]] },
-      },
-      {
-        id: 'tracks-edge-casing', type: 'line', source: 'tracks-edge',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.36, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 13, 3, 15, 7, 17, 11] },
-      },
-      // Live points since the last full redraw, folded in every few minutes.
-      {
-        id: 'tracks-tail-casing', type: 'line', source: 'tracks-tail',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.36, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 13, 3, 15, 7, 17, 11] },
-      },
-      {
-        id: 'tracks-tail', type: 'line', source: 'tracks-tail',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.9, 'line-width': 0 },
-      },
-      {
-        id: 'tracks-edge', type: 'line', source: 'tracks-edge',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.9, 'line-width': 0 },
       },
       // Labels on top.
       {

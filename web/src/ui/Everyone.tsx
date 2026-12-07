@@ -1,10 +1,14 @@
 // Everyone's day side by side: one thin row per rider along the day, their
 // runs as blocks in their own color, so blocks that line up are runs ridden
 // together. A faint line while they were up on the mountain, a gap when they
-// stopped for a while (lunch). Tapping a block plays that run. Shown under the timeline while looking back, and on
+// stopped for a while (lunch). Tapping a block plays that run; under the
+// timeline, sliding along the rows moves through the day and a light band
+// marks what the slider covers. Shown under the timeline while looking back, and on
 // the day summary (only your row there).
+import { useRef } from 'preact/hooks';
 import type { Segment } from '../api';
 import { state } from '../store';
+import { dtf } from '../time';
 import { Avatar } from './common';
 import { fmt } from './format';
 import { playRun } from './Timeline';
@@ -22,6 +26,8 @@ export interface StripMark {
 const BREAK_MS = 12 * 60_000;
 /** A tap this close to a block (in px) plays it: blocks can be thin. */
 const TAP_SLOP_PX = 14;
+/** A finger that slides this far (px) along the rows moves the time instead of tapping. */
+const SLIDE_PX = 8;
 
 interface Row {
   id: string;
@@ -77,11 +83,11 @@ function hourTicks(lo: number, hi: number): { t: number; label: string }[] {
   let parts: Intl.DateTimeFormatPart[];
   let hourFmt: Intl.DateTimeFormat;
   try {
-    parts = new Intl.DateTimeFormat('en-US', { minute: 'numeric', second: 'numeric', timeZone: tz }).formatToParts(lo);
-    hourFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', timeZone: tz });
+    parts = dtf('en-US', { minute: 'numeric', second: 'numeric', timeZone: tz }).formatToParts(lo);
+    hourFmt = dtf(undefined, { hour: 'numeric', timeZone: tz });
   } catch {
-    parts = new Intl.DateTimeFormat('en-US', { minute: 'numeric', second: 'numeric' }).formatToParts(lo);
-    hourFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric' });
+    parts = dtf('en-US', { minute: 'numeric', second: 'numeric' }).formatToParts(lo);
+    hourFmt = dtf(undefined, { hour: 'numeric' });
   }
   const min = Number(parts.find((p) => p.type === 'minute')?.value ?? 0);
   const sec = Number(parts.find((p) => p.type === 'second')?.value ?? 0);
@@ -101,11 +107,14 @@ const runLabel = (name: string, g: Segment) => `${name}, ${g.name ?? 'a run'} at
 /**
  * The rows. `lo`/`hi` are the day's span (the timeline's), `T` the time shown
  * (null when live). `only` keeps one rider's row. `marks` sit above the
- * blocks; nothing passes any yet.
+ * blocks; nothing passes any yet. `win` is what the timeline's slider covers;
+ * `onScrub` moves the time when a finger slides along the rows.
  */
-export function Everyone({ lo, hi, T, only, marks = [], onPlay }: {
+export function Everyone({ lo, hi, T, only, marks = [], onPlay, win = null, onScrub }: {
   lo: number; hi: number; T: number | null; only?: string | null; marks?: StripMark[]; onPlay?: () => void;
+  win?: [number, number] | null; onScrub?: (t: number) => void;
 }) {
+  const slid = useRef<{ x: number; on: boolean; moved: boolean } | null>(null);
   const ids = stripRiders(only);
   if (!ids.length || !(hi > lo)) return null;
   const rows = ids.map(rowOf);
@@ -115,10 +124,34 @@ export function Everyone({ lo, hi, T, only, marks = [], onPlay }: {
   const wid = (a: number, b: number) => `${(Math.max(0, x(b) - x(a)) * 100).toFixed(3)}%`;
   const showT = T !== null && T >= lo && T <= hi;
 
-  const play = (id: string, g: Segment) => { onPlay?.(); playRun(id, g); };
+  const play = (id: string, g: Segment) => {
+    // The end of a slide along the rows is not a tap.
+    if (slid.current?.moved) { slid.current = null; return; }
+    onPlay?.();
+    playRun(id, g);
+  };
+  const timeAt = (el: HTMLElement, x: number) => {
+    const r = el.querySelector('.ev-track')!.getBoundingClientRect();
+    return lo + Math.min(1, Math.max(0, (x - r.left) / r.width)) * (hi - lo);
+  };
+  const slide = onScrub && {
+    onPointerDown: (e: PointerEvent) => { slid.current = { x: e.clientX, on: true, moved: false }; },
+    onPointerMove: (e: PointerEvent) => {
+      const g = slid.current;
+      if (!g?.on || (!g.moved && Math.abs(e.clientX - g.x) < SLIDE_PX)) return;
+      if (!g.moved) {
+        g.moved = true;
+        try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* lost pointer */ }
+      }
+      onScrub(timeAt(e.currentTarget as HTMLElement, e.clientX));
+    },
+    onPointerUp: () => { if (slid.current) slid.current.on = false; },
+    onPointerCancel: () => { if (slid.current) slid.current.on = false; },
+  };
 
   /** A tap anywhere on a row plays the block under it, or the nearest one close by. */
   const tapRow = (row: Row, e: MouseEvent) => {
+    if (slid.current?.moved) { slid.current = null; return; }
     const el = e.currentTarget as HTMLElement;
     const r = el.getBoundingClientRect();
     const t = lo + ((e.clientX - r.left) / r.width) * (hi - lo);
@@ -133,8 +166,13 @@ export function Everyone({ lo, hi, T, only, marks = [], onPlay }: {
 
   return (
     <div class="ev" role="group" aria-label={only ? 'Your runs' : "Everyone's runs"}>
-      <div class="ev-rows">
-        {showT && <div class="ev-overlay" aria-hidden="true"><span class="ev-now" style={{ left: pct(T!) }} /></div>}
+      <div class={`ev-rows${onScrub ? ' can-slide' : ''}`} {...slide}>
+        {(showT || win) && (
+          <div class="ev-overlay" aria-hidden="true">
+            {win && <span class="ev-win" style={{ left: pct(win[0]), width: wid(win[0], win[1]) }} />}
+            {showT && <span class="ev-now" style={{ left: pct(T!) }} />}
+          </div>
+        )}
         {rows.map((row) => {
           const r = state.riders.get(row.id)!;
           const name = row.id === me ? 'You' : r.name;
