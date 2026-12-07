@@ -11,7 +11,7 @@ import type { ResortRow, Store } from './store.js';
 import { isValidTimezone } from './time.js';
 import { computeAccess } from './access.js';
 
-const FILE_KEYS = ['boundary', 'runs', 'lifts', 'trees', 'access', 'terrain', 'imagery'] as const;
+const FILE_KEYS = ['boundary', 'runs', 'lifts', 'trees', 'access', 'terrain', 'imagery', 'town'] as const;
 type FileKey = (typeof FILE_KEYS)[number];
 const DEFAULT_NAMES: Record<FileKey, string> = {
   boundary: 'boundary.geojson',
@@ -21,6 +21,7 @@ const DEFAULT_NAMES: Record<FileKey, string> = {
   access: 'access.json',
   terrain: 'terrain.pmtiles',
   imagery: 'imagery.pmtiles',
+  town: 'town.pmtiles',
 };
 
 interface Manifest {

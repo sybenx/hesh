@@ -207,6 +207,16 @@ def build(args) -> None:
         write_json(stage / "trees.geojson", trees, compact=True)
     timings["osm_s"] = round(time.time() - t, 1)
 
+    # 2b. Town map (contract 0.9.5): the near zone around the resort, where
+    # people walk, eat and stay. Photos and terrain keep their own margin.
+    if region and cfg.get("town", {}).get("enabled", True):
+        t = time.time()
+        from . import town
+        town_margin = float(cfg["buffer_m"]) + float(cfg.get("town", {}).get("margin_m", 12000))
+        info["steps"]["town"] = town.build(pbf, work, geo.buffer_m(boundary, town_margin), stage / "town.pmtiles")
+        info["steps"]["town"]["margin_m"] = town_margin
+        timings["town_s"] = round(time.time() - t, 1)
+
     # Terrain and imagery cover the boundary plus a margin.
     extent = [round(v, 6) for v in geo.bbox(geo.buffer_m(boundary, float(cfg.get("margin_m", 1000))))]
     info["extent"] = extent
@@ -231,7 +241,7 @@ def build(args) -> None:
     # 5. Manifest ---------------------------------------------------------
     files = {}
     for key, name in (("boundary", "boundary.geojson"), ("runs", "runs.geojson"), ("lifts", "lifts.geojson"),
-                      ("trees", "trees.geojson"),
+                      ("trees", "trees.geojson"), ("town", "town.pmtiles"),
                       ("terrain", "terrain.pmtiles"), ("imagery", "imagery.pmtiles")):
         p = stage / name
         if p.exists():
