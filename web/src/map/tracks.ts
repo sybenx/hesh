@@ -295,8 +295,8 @@ export function updateTrackTime() {
 }
 
 /** How strong the see-through highlighter under a run is. */
-const HL = 0.42;
+const HL = 0.36;
 
 /** The day behind the strong lines. */
-const SHADOW_HL = 0.12;
+const SHADOW_HL = 0.07;
 

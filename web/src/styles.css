@@ -223,6 +223,10 @@ h2, p { margin: 0; }
 .rdot.is-stale .rdot-label { top: 33px; background: rgba(238, 240, 243, 0.92); color: var(--muted); }
 .rdot.is-stale .rdot-label i { color: var(--muted); font-weight: 500; }
 .rdot.is-dim { opacity: 0.45; }
+/* Name tags make room for each other (map/riders.ts placeTags): over the dot, or not at all. */
+.rdot.tag-up .rdot-label { top: auto; bottom: 38px; }
+.rgroup.tag-up .rgroup-tag { top: auto !important; bottom: 40px; }
+.tag-off .rdot-label { display: none; }
 .rdot.is-selected .rdot-av { transform: scale(1.15); box-shadow: 0 0 0 2.5px var(--c), 0 4px 14px rgba(0, 0, 0, 0.35); }
 
 /* ------------------------------------------------------------ map chrome */

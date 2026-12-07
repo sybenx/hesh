@@ -37,12 +37,12 @@ export const fmt = {
     if (m < 60) return `${m} min`;
     return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
   },
-  /** "40 min", "2 h": how long ago, without the "ago" (dot labels). */
+  /** "40 min ago", "2 h ago": short, for dot labels (cold read: "26 min" alone read as 26 min of what?). */
   agoShort(t: number): string {
     const m = Math.max(1, Math.round((serverNow() - t) / 60_000));
-    if (m < 60) return `${m} min`;
+    if (m < 60) return `${m} min ago`;
     const h = Math.floor(m / 60);
-    return h < 24 ? `${h} h` : '1 day';
+    return h < 24 ? `${h} h ago` : 'a day ago';
   },
   speed(mps: number | null | undefined): string {
     if (mps == null) return '–';

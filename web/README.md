@@ -111,7 +111,7 @@ Pages:
 - **Runs and lifts**: when someone has shared the resort's run and lift
   status (`GET /api/resorts/{id}/status`, reloaded on the `resort_status`
   stream event), closed runs and lifts draw faded and thinner (closed lifts
-  dashed), groomed runs get a fine white dash, and lifts on hold or opening
+  dashed; a closed run's name says "· Closed"), groomed runs get a fine white dash, and lifts on hold or opening
   later get "on hold" / "opens later" at their label, in Snow and Satellite.
   A chip under the header ("Run status from 8:12 AM") opens the list: lifts
   with their state, runs by area with open or closed and groomed, names the
@@ -119,6 +119,13 @@ Pages:
   (shown when the resort has a `status_url`) calls
   `window.CorduroyApp.openStatus(resortId)` inside the Android app, else
   opens the resort's page in a new tab.
+- **Quiet map** (2026-12-07): people's runs are a narrow see-through
+  highlighter (each person's last two runs, the rest of the day faint). Name
+  tags never overlap each other or another face: in order of importance (the
+  open card's rider, then whoever is moving) a tag sits under its dot, else
+  over it, else waits (`placeTags` in `src/map/riders.ts`). A merged bubble
+  with one person moving names them and the others ("Theo 20 mph · Jun"); a
+  stopped rider reads "Jun on Sunday Stroll", one not seen lately "Ava 26 min ago".
 - **The map at rest** (2026-12-07): one row of top bar (resort and day, what's
   open, Update lifts, then You or More), round map buttons down the right
   edge under it (map, find me, chat; nothing with words), and the bottom card.

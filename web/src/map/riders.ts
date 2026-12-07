@@ -22,6 +22,9 @@ interface Entry {
   /** our inner element; the outer one belongs to MapLibre */
   el: HTMLDivElement;
   key: string;
+  /** The tag's width on screen, measured once per key. */
+  tagW?: number;
+  tagKey?: string;
 }
 const dots = new Map<string, Entry>();
 const groups = new Map<string, Entry>();
@@ -52,7 +55,8 @@ function placeName(id: string, now: RiderNow): string {
   if (c && c.k === k) return c.v;
   const p = placeOf(id, now);
   const foot = showingLive() ? null : onFootWord(onFootAt(id, now.t ?? 0));
-  const v = foot ?? (p ? (p.kind === 'lift' ? `On ${p.name}` : p.name) : '');
+  // After the name: "Jun on Sunday Stroll" (a bare run name read like a nickname).
+  const v = foot ?? (p ? `on ${p.name}` : '');
   placeCache.set(id, { k, v });
   return v;
 }
@@ -110,12 +114,53 @@ export function drawRiders() {
 
   const seenDots = new Set<string>();
   const seenGroups = new Set<string>();
+  const placed: Placed[] = [];
   for (const c of clusters) {
-    if (c.length === 1) { drawDot(c[0], live); seenDots.add(c[0].id); }
-    else { const k = drawGroup(c, live); seenGroups.add(k); }
+    if (c.length === 1) {
+      drawDot(c[0], live); seenDots.add(c[0].id);
+      placed.push({ e: dots.get(c[0].id)!, x: c[0].x, y: c[0].y, w: 34, keep: c[0].id === state.selected, group: false });
+    } else {
+      const k = drawGroup(c, live); seenGroups.add(k);
+      let x = 0, y = 0;
+      for (const m of c) { x += m.x; y += m.y; }
+      const faces = Math.min(c.length, MAX_FACES) + (c.length > MAX_FACES ? 1 : 0);
+      placed.push({ e: groups.get(k)!, x: x / c.length, y: y / c.length, w: 34 + FACE_STEP * (faces - 1), keep: false, group: true });
+    }
   }
+  placeTags(placed);
   for (const [id, e] of dots) if (!seenDots.has(id)) { e.marker.remove(); dots.delete(id); }
   for (const [k, e] of groups) if (!seenGroups.has(k)) { e.marker.remove(); groups.delete(k); }
+}
+
+interface Placed { e: Entry; x: number; y: number; w: number; keep: boolean; group: boolean }
+type Box = [number, number, number, number];
+const hits = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+/** A tag's height on screen, and the gap between it and its dot. */
+const TAG_H = 20;
+const TAG_GAP = 4;
+
+/**
+ * Name tags never sit on top of each other or on another face. In order of
+ * importance (the open card's rider, then whoever is moving), each tag goes
+ * under its dot, else over it, else it waits (the face still shows); the open
+ * card's rider always keeps theirs.
+ */
+function placeTags(list: Placed[]) {
+  const taken: Box[] = list.map((p) => [p.x - p.w / 2, p.y - 17, p.x + p.w / 2, p.y + 17]);
+  list.forEach((p, i) => {
+    const tag = p.e.el.querySelector('.rdot-label') as HTMLElement | null;
+    if (!tag) return;
+    if (p.e.tagKey !== p.e.key) { p.e.tagW = tag.offsetWidth; p.e.tagKey = p.e.key; }
+    const w = p.e.tagW ?? 80;
+    const others = taken.filter((_, j) => j !== i);
+    const below: Box = [p.x - w / 2, p.y + 17 + TAG_GAP, p.x + w / 2, p.y + 17 + TAG_GAP + TAG_H];
+    const above: Box = [p.x - w / 2, p.y - 17 - TAG_GAP - TAG_H, p.x + w / 2, p.y - 17 - TAG_GAP];
+    let at: 'below' | 'above' | 'off' = 'below';
+    if (!p.keep && others.some((b) => hits(below, b))) at = others.some((b) => hits(above, b)) ? 'off' : 'above';
+    p.e.el.classList.toggle('tag-up', at === 'above');
+    p.e.el.classList.toggle('tag-off', at === 'off');
+    if (at !== 'off') taken.push(at === 'below' ? below : above);
+  });
 }
 
 function drawDot(it: Item, live: boolean) {
@@ -188,7 +233,11 @@ function drawGroup(c: Item[], live: boolean): string {
   el.style.width = `${34 + FACE_STEP * (faces - 1)}px`;
   el.setAttribute('aria-label', `Follow ${listNames(members.map((m) => nameOf(m.r)))}`);
   const face = (m: Item, n: number) => `<span class="rgroup-face" style="left:${n * FACE_STEP}px;z-index:${faces - n};background:${m.r.color}">${faceHtml(m.r)}</span>`;
-  const tag = speeds.length
+  // One of them moving: their name and speed, then the others ("Theo 20 mph · Jun"). More: a color dot and speed each.
+  const still = members.filter((m) => m !== speeds[0]).map((m) => nameOf(m.r));
+  const tag = speeds.length === 1
+    ? `<b>${esc(nameOf(speeds[0].r))}</b><i>${esc(fmt.speed(speeds[0].now.spd))}</i><b>· ${esc(still.length > 2 ? `${still[0]} +${still.length - 1}` : listNames(still))}</b>`
+    : speeds.length
     ? `<span class="rgroup-speeds">${speeds.map((m) => `<span><i style="background:${m.r.color}"></i><b>${fmt.speedParts(m.now.spd).n}</b></span>`).join('')}</span><i class="u">${fmt.speedParts(0).unit}</i>`
     : `<span class="rgroup-names">${esc(listNames(members.map((m) => nameOf(m.r))))}</span>`;
   el.innerHTML = `<div class="rgroup-pulse"></div><div class="rgroup-bg"></div>${shown.map(face).join('')}${more > 0 ? `<span class="rgroup-face more" style="left:${shown.length * FACE_STEP}px;z-index:0">+${more}</span>` : ''}<div class="rdot-label rgroup-tag">${tag}</div>`;

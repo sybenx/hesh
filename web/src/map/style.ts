@@ -248,7 +248,7 @@ export function baseStyle(glyphs: string): StyleSpecification {
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         filter: ['<=', ['get', 't1'], 1e15],
         // Each person's runs: a see-through highlighter in their color; not lifts, walks or hops.
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.42, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 2], 13, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 3.5], 15, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 10], 17, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 16]] },
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.36, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 2], 13, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 3], 15, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 7], 17, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 11]] },
       },
       // Walking: a dotted line, like footsteps.
       {
@@ -274,13 +274,13 @@ export function baseStyle(glyphs: string): StyleSpecification {
       {
         id: 'tracks-edge-casing', type: 'line', source: 'tracks-edge',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.42, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 13, 3.5, 15, 10, 17, 16] },
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.36, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 13, 3, 15, 7, 17, 11] },
       },
       // Live points since the last full redraw, folded in every few minutes.
       {
         id: 'tracks-tail-casing', type: 'line', source: 'tracks-tail',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.42, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 13, 3.5, 15, 10, 17, 16] },
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.36, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 13, 3, 15, 7, 17, 11] },
       },
       {
         id: 'tracks-tail', type: 'line', source: 'tracks-tail',
