@@ -98,6 +98,11 @@ class FakePorts : TrackerPorts {
     }
     val awayBegins = mutableListOf<Long>()
     val awayEnds = mutableListOf<Boolean>()
+    var lodgingNow: Lodging? = null
+    override fun lodging() = lodgingNow
+    override fun saveLodging(l: Lodging) {
+        lodgingNow = l
+    }
     var awayLeft: ResortInfo? = null
     override fun awayBegin(endsAt: Long, left: ResortInfo?) {
         awayBegins += endsAt
@@ -1183,6 +1188,44 @@ class TrackerMachineTest {
 
     /** Inside Other Ridge. */
     private fun atRidge() = fix(lat = 45.55, lon = -115.2)
+
+    @Test fun waitingChecksReportFarAndLearnTheLodging() {
+        m.start(config, between())
+        val l = ports.lodgingNow!!
+        assertEquals(today.toString(), l.date)
+        assertFalse(l.rode)
+        wake()
+        assertTrue(m.session.checking)
+        m.onFix(between())
+        assertEquals(TrackerState.WAITING, m.session.state)
+        val far = ports.lives.last().far!!
+        assertEquals("resort-peak", far.resortId)
+        assertTrue(far.resortM > 10_000)
+        assertEquals(0.0, far.lodgingM!!, 1.0)
+        assertNull(ports.lives.last().away)
+        assertTrue(Json.live(ports.lives.last()).has("far"))
+    }
+
+    @Test fun waitingBackAtTheLodgingAfterRidingIsDoneForTheDay() {
+        ports.lodgingNow = Lodging(45.3, -115.2, today.toString(), rode = true)
+        m.start(config, between())
+        wake()
+        m.onFix(between())
+        assertEquals(TrackerState.STOPPED, m.session.state)
+        assertEquals(StopReason.DAY_OVER, m.session.stopReason)
+        val last = ports.lives.last()
+        assertTrue(last.backHome)
+        assertNull(last.far)
+        assertTrue(Json.live(last).getBoolean("back_home"))
+        assertTrue("no notification", ports.notices.isEmpty())
+        assertEquals(1, ports.finishedCount)
+    }
+
+    @Test fun ridingMarksTheLodging() {
+        ports.lodgingNow = Lodging(45.3, -115.2, today.toString())
+        started()
+        assertTrue(ports.lodgingNow!!.rode)
+    }
 
     /** Runs waiting checks until the machine leaves Waiting; each check sees [where]. */
     private fun waitUntilNotWaiting(where: () -> Fix, max: Int = 500) {

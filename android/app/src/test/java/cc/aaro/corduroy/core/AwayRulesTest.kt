@@ -20,17 +20,19 @@ class AwayRulesTest {
         assertEquals(2000.0, tun.awayMaxAccuracyM, 0.0)
         assertEquals(400.0, tun.awayStillM, 0.0)
         assertEquals(15L, tun.awayStillMin)
-        assertEquals(30.0, tun.awayMaxKm, 0.0)
+        assertEquals(12.0, tun.awayNearZoneKm, 0.0)
+        assertEquals(420L, tun.awayFarCheckS)
+        assertEquals(250.0, tun.lodgingRadiusM, 0.0)
         assertEquals(60L, tun.awayEndAfterCloseMin)
         assertEquals(60000L, tun.awayRoadIntervalMs)
         assertEquals(20.0, tun.awayRoadSpeedMps, 0.0)
         assertEquals(3.0, tun.awayNearKm, 0.0)
-        val p = Json.parseTunables(JSONObject("""{"away_ping_interval_ms":300000,"away_max_accuracy_m":1500,"away_still_m":250,"away_still_min":20,"away_max_km":10,"away_road_interval_ms":90000}"""))
+        val p = Json.parseTunables(JSONObject("""{"away_ping_interval_ms":300000,"away_max_accuracy_m":1500,"away_still_m":250,"away_still_min":20,"away_near_zone_km":8,"away_road_interval_ms":90000}"""))
         assertEquals(300000L, p.awayPingIntervalMs)
         assertEquals(1500.0, p.awayMaxAccuracyM, 0.0)
         assertEquals(250.0, p.awayStillM, 0.0)
         assertEquals(20L, p.awayStillMin)
-        assertEquals(10.0, p.awayMaxKm, 0.0)
+        assertEquals(8.0, p.awayNearZoneKm, 0.0)
         assertEquals(90000L, p.awayRoadIntervalMs)
     }
 
@@ -74,6 +76,7 @@ class AwayRulesTest {
                 is AwayStep.Ping -> { s = step.state; pings++ }
                 is AwayStep.Skip -> s = step.state
                 is AwayStep.End -> end = step
+                is AwayStep.Far -> s = step.state
             }
         }
         assertEquals(AwayEnd.STILL, end!!.why)
@@ -98,13 +101,49 @@ class AwayRulesTest {
     /** Degrees of longitude for [km] at latitude 45. */
     private fun dLon(km: Double) = km / (111.32 * Math.cos(Math.toRadians(45.0)))
 
-    @Test fun tooFarPastTheResortEndsIt() {
+    @Test fun nearZoneDotFarZoneDistancesOnly() {
         val s = AwayRules.begin(t0, dayOver, tun)!!
-        val near = AwayRules.onLocation(s, at(t0 + 1, lon = -114.99 + dLon(29.0)), t0 + 1, ok, tun, left)
+        val home = Lodging(45.0, -114.99 + dLon(40.0), "2023-11-14")
+        val near = AwayRules.onLocation(s, at(t0 + 1, lon = -114.99 + dLon(11.0)), t0 + 1, ok, tun, left, home)
         assertTrue(near is AwayStep.Ping)
-        val far = AwayRules.onLocation(s, at(t0 + 1, lon = -114.99 + dLon(31.0)), t0 + 1, ok, tun, left)
-        assertEquals(AwayEnd.TOO_FAR, (far as AwayStep.End).why)
-        assertTrue("no boundary, no distance rule", AwayRules.onLocation(s, at(t0 + 1, lon = -114.99 + dLon(31.0)), t0 + 1, ok, tun, null) is AwayStep.Ping)
+        val far = AwayRules.onLocation(s, at(t0 + 1, lon = -114.99 + dLon(13.0)), t0 + 1, ok, tun, left, home) as AwayStep.Far
+        assertEquals("r", far.report.resortId)
+        assertEquals(13_000.0, far.report.resortM, 200.0)
+        assertEquals(27_000.0, far.report.lodgingM!!, 300.0)
+        assertEquals(tun.awayFarCheckS * 1000, far.state.intervalMs)
+        assertTrue(far.state.far)
+        assertNull("no dot from the far zone", far.state.last)
+        val wire = Json.live(LivePing(t0, 50, TrackerState.STOPPED, StopReason.BOUNDARY, false, null, away = at(t0), far = far.report))
+        assertTrue(wire.has("far"))
+        assertFalse("never both", wire.has("away"))
+        // Back inside the near zone: the dot again, at the fast pace.
+        val back = AwayRules.onLocation(far.state, at(t0 + 2, lon = -114.99 + dLon(5.0)), t0 + 2, ok, tun, left, home) as AwayStep.Ping
+        assertFalse(back.state.far)
+        assertEquals(tun.awayPingIntervalMs, back.state.intervalMs)
+        assertTrue("no boundary, no zones", AwayRules.onLocation(s, at(t0 + 1, lon = -114.99 + dLon(31.0)), t0 + 1, ok, tun, null) is AwayStep.Ping)
+    }
+
+    @Test fun backAtTheLodgingEndsIt() {
+        val s = AwayRules.begin(t0, dayOver, tun)!!
+        val home = Lodging(45.0, -114.99 + dLon(20.0), "2023-11-14")
+        val there = AwayRules.onLocation(s, at(t0 + 1, lon = -114.99 + dLon(20.1)), t0 + 1, ok, tun, left, home) as AwayStep.End
+        assertEquals(AwayEnd.BACK_HOME, there.why)
+        assertTrue(AwayRules.onLocation(s, at(t0 + 1, lon = -114.99 + dLon(20.5)), t0 + 1, ok, tun, left, home) !is AwayStep.End)
+        val wire = Json.live(LivePing(t0, 50, TrackerState.STOPPED, StopReason.BOUNDARY, false, null, away = at(t0), backHome = true))
+        assertTrue(wire.getBoolean("back_home"))
+        assertFalse(wire.has("away"))
+    }
+
+    @Test fun lodgingIsTheDaysFirstGoodLocationOutsideEveryResort() {
+        val outside = at(t0, lon = -114.99 + dLon(20.0), acc = 50.0)
+        val l = LodgingRules.learn(null, outside, "2023-11-14", listOf(left), tun)!!
+        assertEquals(outside.lon, l.lon, 0.0)
+        assertEquals("kept for the day", l, LodgingRules.learn(l, at(t0, lon = -114.99 + dLon(5.0)), "2023-11-14", listOf(left), tun))
+        assertEquals("not at a resort", l, LodgingRules.learn(l, at(t0, acc = 20.0), "2023-11-15", listOf(left), tun))
+        assertEquals("not a rough one", l, LodgingRules.learn(l, at(t0, lon = -114.99 + dLon(9.0), acc = 900.0), "2023-11-15", listOf(left), tun))
+        val next = LodgingRules.learn(l, at(t0, lon = -114.99 + dLon(9.0), acc = 30.0), "2023-11-15", listOf(left), tun)!!
+        assertEquals("2023-11-15", next.date)
+        assertEquals(l.copy(lat = l.lat), Json.parseLodging(Json.lodging(l)))
     }
 
     private fun drive(km0: Double, mps: Double?, n: Int, stepS: Long = 10): List<Long> {
