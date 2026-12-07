@@ -27,7 +27,7 @@ export function segmentAt(riderId: string, t: number, slackMs = 90_000): Segment
   if (!segs) return null;
   for (let i = segs.length - 1; i >= 0; i--) {
     const s = segs[i];
-    if (s.type === 'idle') continue;
+    if (s.type !== 'run' && s.type !== 'lift') continue;
     if (s.start - slackMs <= t && t <= s.end + slackMs) return s;
     if (s.end + slackMs < t) break;
   }
@@ -49,6 +49,19 @@ export function featureAt(lon: number, lat: number, px = 10): { kind: 'run' | 'l
   return null;
 }
 
+/** Walking or hopping across the flats at time t (from the day's segments), else null. */
+export function onFootAt(riderId: string, t: number): 'walk' | 'hop' | null {
+  for (const s of state.segments.get(riderId) ?? []) {
+    if ((s.type === 'walk' || s.type === 'hop') && s.start <= t && t <= s.end) return s.type;
+  }
+  return null;
+}
+
+/** "Walking" or "Hopping across the flats", for a rider on foot or hopping at the time shown. */
+export function onFootWord(k: 'walk' | 'hop' | null): string | null {
+  return k === 'walk' ? 'Walking' : k === 'hop' ? 'Hopping across the flats' : null;
+}
+
 /** "Riva Ridge" or "Chair 11": where a rider is, live or at the replay time. */
 export function placeOf(riderId: string, now: RiderNow = riderNow(riderId)): { kind: 'run' | 'lift'; name: string } | null {
   if (!now.pos || now.look === 'stale' || now.look === 'none') return null;
@@ -56,6 +69,8 @@ export function placeOf(riderId: string, now: RiderNow = riderNow(riderId)): { k
   const act = now.ls?.activity;
   if (act?.name && showingLive()) return { kind: act.type, name: act.name };
   const t = now.t ?? 0;
+  // Walking or hopping: not on the run under them.
+  if (onFootAt(riderId, t)) return null;
   const seg = segmentAt(riderId, t);
   if (seg?.name) return { kind: seg.type === 'lift' ? 'lift' : 'run', name: seg.name };
   // Segments come a little after the riding; the map knows the run under the dot.

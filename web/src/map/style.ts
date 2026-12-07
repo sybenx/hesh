@@ -247,8 +247,22 @@ export function baseStyle(glyphs: string): StyleSpecification {
         id: 'tracks-casing', type: 'line', source: 'tracks',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         filter: ['<=', ['get', 't1'], 1e15],
-        // Each person's line: a see-through highlighter in their color; none under lifts.
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.42, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['case', ['==', ['get', 'kind'], 'lift'], 0, 2], 13, ['case', ['==', ['get', 'kind'], 'lift'], 0, 3.5], 15, ['case', ['==', ['get', 'kind'], 'lift'], 0, 10], 17, ['case', ['==', ['get', 'kind'], 'lift'], 0, 16]] },
+        // Each person's runs: a see-through highlighter in their color; not lifts, walks or hops.
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.42, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 2], 13, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 3.5], 15, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 10], 17, ['match', ['get', 'kind'], ['lift', 'walk', 'hop'], 0, 16]] },
+      },
+      // Walking: a dotted line, like footsteps.
+      {
+        id: 'tracks-walk', type: 'line', source: 'tracks',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        filter: ['all', ['==', ['get', 'kind'], 'walk'], ['<=', ['get', 't1'], 1e15]],
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.85, 'line-dasharray': [0, 2], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.6, 15, 4, 17, 6] },
+      },
+      // Hopping the board across the flats: short wide ticks, like bounces.
+      {
+        id: 'tracks-hop', type: 'line', source: 'tracks',
+        layout: { 'line-join': 'round', 'line-cap': 'butt' },
+        filter: ['all', ['==', ['get', 'kind'], 'hop'], ['<=', ['get', 't1'], 1e15]],
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.85, 'line-dasharray': [0.4, 0.8], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2.5, 15, 7, 17, 11] },
       },
       {
         id: 'tracks', type: 'line', source: 'tracks',

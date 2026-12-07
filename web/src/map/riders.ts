@@ -4,7 +4,7 @@
 // tapping it makes the map follow them.
 import maplibregl from 'maplibre-gl';
 import type { Rider } from '../api';
-import { isMoving, placeOf, showingLive } from '../derive';
+import { isMoving, onFootAt, onFootWord, placeOf, showingLive } from '../derive';
 import { riderNow, type RiderNow } from '../replay';
 import { avatarOf, state, update } from '../store';
 import { fmt, initials, onColor } from '../ui/format';
@@ -51,7 +51,8 @@ function placeName(id: string, now: RiderNow): string {
   const c = placeCache.get(id);
   if (c && c.k === k) return c.v;
   const p = placeOf(id, now);
-  const v = p ? (p.kind === 'lift' ? `On ${p.name}` : p.name) : '';
+  const foot = showingLive() ? null : onFootWord(onFootAt(id, now.t ?? 0));
+  const v = foot ?? (p ? (p.kind === 'lift' ? `On ${p.name}` : p.name) : '');
   placeCache.set(id, { k, v });
   return v;
 }

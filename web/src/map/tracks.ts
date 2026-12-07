@@ -22,7 +22,7 @@ const FOLD_MS = 3 * 60_000;
 
 /** What a stretch of track was: a run, a lift, standing around (not drawn),
  *  or not sorted yet (the last few minutes, drawn like a run). */
-type Kind = 'run' | 'lift' | 'idle' | 'none';
+type Kind = 'run' | 'lift' | 'walk' | 'hop' | 'idle' | 'none';
 
 /** Walks a rider's segments in time order alongside their fixes. */
 function runKey(g: Segment): string {
@@ -158,6 +158,7 @@ function applyFilters(T: number) {
   map.setFilter('tracks', ['<=', ['get', 't1'], T] as FilterSpecification);
   map.setFilter('tracks-casing', ['<=', ['get', 't1'], T] as FilterSpecification);
   map.setFilter('tracks-future', ['>', ['get', 't1'], T] as FilterSpecification);
+  for (const k of ['walk', 'hop']) map.setFilter(`tracks-${k}`, ['all', ['==', ['get', 'kind'], k], ['<=', ['get', 't1'], T]] as FilterSpecification);
   paintStrength(T);
   filterAt = performance.now();
 }
@@ -180,6 +181,7 @@ function paintStrength(T: number) {
       : ['all', rider, ['<=', ['get', 'seg0'], T], ['>', ['get', 'seg1'], T]]) as ExpressionSpecification;
   map.setPaintProperty('tracks-casing', 'line-opacity', ['case', strong, HL, SHADOW_HL] as ExpressionSpecification);
   map.setPaintProperty('tracks', 'line-opacity', ['case', strong, 0.5, 0.15] as ExpressionSpecification);
+  for (const id of ['tracks-walk', 'tracks-hop']) map.setPaintProperty(id, 'line-opacity', ['case', strong, 0.85, 0.25] as ExpressionSpecification);
 }
 
 let whole = false;

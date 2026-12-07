@@ -2,7 +2,7 @@
 // battery, the day's numbers, and the day's runs. Follow and Message.
 import { useState } from 'preact/hooks';
 import type { Segment } from '../api';
-import { highestOf, placeOf, showingLive } from '../derive';
+import { highestOf, onFootAt, onFootWord, placeOf, showingLive } from '../derive';
 import { follow } from '../map/follow';
 import { riderNow } from '../replay';
 import { state, update } from '../store';
@@ -18,10 +18,10 @@ function showSegment(riderId: string, seg: Segment) {
   update({ viewTime: seg.start, selected: riderId, following: false, followIds: [], playing: true });
 }
 
-/** The day's runs, newest first. Lifts and standing around aren't what anyone looks back at. */
+/** The day's runs, walks and hops, newest first. Lifts and standing around aren't what anyone looks back at. */
 function DayList({ riderId }: { riderId: string }) {
   const [open, setOpen] = useState(false);
-  const segs = (state.segments.get(riderId) ?? []).filter((x) => x.type === 'run');
+  const segs = (state.segments.get(riderId) ?? []).filter((x) => x.type === 'run' || x.type === 'walk' || x.type === 'hop');
   if (!segs.length) return null;
   const shown = open ? segs : segs.slice(-4);
   return (
@@ -35,9 +35,9 @@ function DayList({ riderId }: { riderId: string }) {
           <li key={g.start}>
             <button class="seg" onClick={() => showSegment(riderId, g)}>
               <span class="seg-time">{fmt.clockShort(g.start)}</span>
-              <DiffMark d={g.difficulty} />
-              <span class="seg-name">{g.name ?? 'Unnamed run'}</span>
-              <span class="seg-num">{fmt.height(g.vertical_m)} drop</span>
+              <DiffMark d={g.type === 'run' ? g.difficulty : null} />
+              <span class="seg-name">{g.type === 'walk' ? 'Walked' : g.type === 'hop' ? 'Hopped across the flats' : g.name ?? 'Unnamed run'}</span>
+              <span class="seg-num">{g.type === 'run' ? `${fmt.height(g.vertical_m)} drop` : fmt.distance(g.distance_m)}</span>
             </button>
           </li>
         ))}
@@ -56,7 +56,8 @@ export function RiderSheet() {
   const ls = now.ls;
   const st = s.stats.get(id);
   const place = now.look === 'riding' ? placeOf(id, now) : null;
-  const status = place ? (place.kind === 'lift' ? `On ${place.name}` : `Riding ${place.name}`) : statusLine(now, live);
+  const foot = now.look === 'riding' && !live ? onFootWord(onFootAt(id, now.t ?? 0)) : null;
+  const status = foot ?? (place ? (place.kind === 'lift' ? `On ${place.name}` : `Riding ${place.name}`) : statusLine(now, live));
   const following = s.following && s.followIds.length === 1 && s.followIds[0] === id;
   return (
     <section class={`card glass sheet is-${now.look}`} aria-label={r.name}>
