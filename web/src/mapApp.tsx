@@ -13,6 +13,7 @@ import { drawBookmarks } from './bookmarks';
 import { serverNow, state, subscribe, update } from './store';
 import { startLive } from './live';
 import { App } from './ui/App';
+import { watchFrames } from './frames';
 
 /** Today live (or no day picked): the runs and lifts show today's status. Looking back, even earlier today, they show plain. */
 function isToday(): boolean {
@@ -77,6 +78,7 @@ export function startMap() {
   map.on('load', () => { lastRev = -1; drawTracks(); });
   watchCamera();
   watchFollowZoom();
+  watchFrames(map);
   setHideClosed(map, state.hideClosed);
   setStatusShown(map, isToday());
 
