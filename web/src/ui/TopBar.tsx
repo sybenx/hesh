@@ -28,8 +28,8 @@ export function TopBar() {
   else if (s.phase === 'no-trip') sub = 'Nothing yet';
   else if (!s.trip && s.lookResort) sub = 'Looking around';
   else if (s.phase === 'loading') sub = 'Loading map';
-  // What's open today at the top: one button with the counts that opens Runs and lifts (which links to
-  // the resort's page); before anyone has shared them, Update lifts (the app reads the page and shares it).
+  // What's open today, and Update lifts (opens the resort's page; the app reads it and shares it) at the top.
+  // Update lifts always stays here: it is how the family updates the lifts. Don't move or hide it.
   const pkg = s.pkg;
   const st = s.resortStatus && s.resortStatus.resort_id === pkg?.resort.id ? s.resortStatus : null;
   const url = pkg ? statusUrl() : null;
@@ -64,9 +64,9 @@ export function TopBar() {
               <IconChevron size={13} dir="right" />
             </button>
           )}
-          {refresh && !counts && (
-            <button class="topbar-update solo" onClick={refresh.go}>
-              <IconLift size={15} />
+          {refresh && (
+            <button class={counts ? 'topbar-update' : 'topbar-update solo'} onClick={refresh.go}>
+              {!counts && <IconLift size={15} />}
               <span>{refresh.text}</span>
             </button>
           )}
