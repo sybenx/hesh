@@ -3,13 +3,33 @@ import { inApp } from '../nativeApp';
 import { update } from '../store';
 import { dayName, rangeLabel } from '../time';
 import { useStore } from './common';
+import { fmt } from './format';
 import { TopBarActions } from './EntryScreens';
 import { IconChevron, IconLift } from './icons';
 import { statusUrl } from './RunsLifts';
 
 /**
+ * The phone has no network at all (the browser says it's offline): one line
+ * under the top bar. Live, the dots are where everyone was at the last ping
+ * that came in. A phone with signal that can't get through says Reconnecting
+ * in the top bar instead.
+ */
+export function NoSignal() {
+  const s = useStore();
+  if (s.online || s.phase !== 'ready') return null;
+  let last = 0;
+  if (s.date === s.today && s.viewTime === null) for (const ls of s.lastSeen.values()) last = Math.max(last, ls.t);
+  return (
+    <div class="banner glass no-signal" role="status">
+      <i />
+      <span>{last ? `No signal. Showing everyone as of ${fmt.clock(last)}` : 'No signal'}</span>
+    </div>
+  );
+}
+
+/**
  * The top bar, one row: resort and day (opens the day picker, and says
- * Offline, Reconnecting or Paused when that happens), what's open today
+ * Reconnecting or Paused when that happens), what's open today
  * (opens Runs and lifts), Update lifts, then You or More.
  */
 export function TopBar() {
@@ -18,8 +38,8 @@ export function TopBar() {
   const name = s.trip?.resort.name ?? looking?.name ?? (s.phase === 'loading' ? '' : 'Hesh');
   const tr = s.tracker;
   let warn = '';
-  if (!s.online) warn = 'Offline';
-  else if (s.stream === 'retrying') warn = 'Reconnecting';
+  // No signal has its own banner (NoSignal).
+  if (s.online && s.stream === 'retrying') warn = 'Reconnecting';
   else if (tr && tr.stop_reason === 'location_off' && tr.state !== 'idle') warn = 'Paused';
   // Live needs no word here: the timeline says it.
   const canPick = s.trips.length > 0 || s.resorts.length > 1;

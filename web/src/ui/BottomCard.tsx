@@ -2,7 +2,7 @@
 // strip; inside the app, "At <ski area>?", Start skiing, Waiting or Stopped instead while the
 // map shows today live; before any trip, a word and a resort to look around.
 import { goLive, lookAtResort } from '../live';
-import { cachePackage, canSaveOffline, packageBytes, pkgKey, sizeLabel } from '../offline';
+import { cachePackage, canSaveOffline, pkgKey } from '../offline';
 import { isLive, state } from '../store';
 import { useStore } from './common';
 import { HighlightsCard } from './Highlights';
@@ -19,8 +19,8 @@ function SaveMapButton() {
   const saved = s.savedPackages.has(pkgKey(pkg));
   const saving = s.saving === pkgKey(pkg);
   return (
-    <button class={`btn wide save-offline${saved ? ' done' : ''}`} disabled={saved || saving} onClick={() => void cachePackage(pkg, { announce: true })}>
-      {!saving && <IconDownload size={18} />} {saved ? 'Map saved for no signal' : saving ? 'Saving the map for no signal' : `Save map for no signal (${sizeLabel(packageBytes(pkg))})`}
+    <button class={`btn wide save-offline${saved ? ' done' : ''}`} disabled={saved || saving} onClick={() => void cachePackage(pkg)}>
+      {!saving && <IconDownload size={18} />} {saved ? 'Map saved for no signal' : saving ? 'Saving the map for no signal' : 'Save the map for no signal'}
     </button>
   );
 }
