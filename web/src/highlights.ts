@@ -4,7 +4,7 @@
 // them), up to six, in time order. The replay player plays them at run speed,
 // the camera follows whoever is on the one playing, and the viewer takes over
 // at once: tapping a rider or a run, or moving the map, leaves them.
-import type { Segment, Trip } from './api';
+import type { Moment, Segment, Trip } from './api';
 import { goLive, openTrip, showDay } from './live';
 import { fitPoints, map, viewerMoveCount } from './map/map';
 import { setWholeDay } from './map/tracks';
@@ -32,6 +32,10 @@ export interface Highlights {
   done: boolean;
   /** the viewer's map moves when they started: a move after it means they took over */
   moves: number;
+  /** replay speed (track ms per real ms); the usual run speed when unset */
+  rate?: number;
+  /** the TV's instant replay of this moment */
+  moment?: Moment;
 }
 
 const MAX = 6;
@@ -105,11 +109,11 @@ function watchMap() {
   el.addEventListener('touchstart', (e) => { if (e.touches.length > 1 && state.highlights) leave(); }, { passive: true });
 }
 
-function start(date: string, list: Highlight[]) {
+function start(date: string, list: Highlight[], extra: { rate?: number; moment?: Moment } = {}) {
   watchMap();
   setWholeDay(false);
   update({
-    highlights: { date, list, i: 0, done: false, moves: viewerMoveCount() },
+    highlights: { date, list, i: 0, done: false, moves: viewerMoveCount(), ...extra },
     viewTime: list[0].start, playing: true,
     selected: null, following: false, followAuto: false, followIds: [],
   });
@@ -197,6 +201,11 @@ export function highlightsReady(): boolean {
     if (serverNow() - last < QUIET_MS) return false;
   }
   return true;
+}
+
+/** Play one stretch of the day as an instant replay (the TV's moments). */
+export function playStretch(list: Highlight[], extra: { rate?: number; moment?: Moment }) {
+  if (state.date && list.length) start(state.date, list, extra);
 }
 
 /** Play the shown day's highlights. */

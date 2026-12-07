@@ -75,7 +75,7 @@ export function usePlayer() {
       const T = state.viewTime ?? hi;
       if (state.highlights && !state.highlights.done) {
         // The day's highlights: only the picked runs, one after the other.
-        const step = highlightStep(T, dt * RUN_RATE);
+        const step = highlightStep(T, dt * (state.highlights.rate ?? RUN_RATE));
         if (step === null) { finishHighlights(); return; }
         update({ viewTime: Math.round(step) });
         raf = requestAnimationFrame(tick);

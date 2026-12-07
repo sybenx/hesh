@@ -125,7 +125,8 @@ export function autoFollow() {
   }
   const live = showingLive();
   // Paused in the replay: the camera rests where it is. Live, only with Follow riders on.
-  const may = !state.dayLoading && !!state.pkg && (live ? state.autoCamera : state.playing);
+  const auto = state.autoCamera || state.tv;
+  const may = !state.dayLoading && !!state.pkg && (live ? auto : state.playing);
   const hands = Math.max(tookOverAt, viewerTouchedAt());
   const free = (state.playing && hands < playStartedAt) || now - hands > (live ? LET_GO_LIVE_MS : LET_GO_REPLAY_MS);
   if (!may || !free) {
@@ -140,7 +141,7 @@ export function autoFollow() {
     take(ok ? [sel] : state.followAuto ? state.followIds : []);
     return;
   }
-  if (!state.autoCamera) {
+  if (!auto) {
     // The replay without Follow riders: whoever is on a run, as before.
     const ids = replayTargets();
     if (ids.length || !state.followAuto) take(ids);

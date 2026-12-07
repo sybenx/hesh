@@ -110,6 +110,8 @@ export interface State {
   following: boolean;
   /** "Follow riders" on: the camera picks who to show by itself (remembered on this device). */
   autoCamera: boolean;
+  /** TV view: full screen, no controls, the day plays by itself (tv.ts). */
+  tv: boolean;
   panel: Panel;
   viewer: string | null;
   toast: string | null;
@@ -182,6 +184,7 @@ export const state: State = {
   staleAfterMs: 180_000,
   viewTime: null,
   selected: null,
+  tv: false,
   autoCamera: (() => { try { return localStorage.getItem('corduroy.autoCamera') === '1'; } catch { return false; } })(),
   following: false,
   panel: null,

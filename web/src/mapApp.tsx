@@ -18,7 +18,9 @@ export function startMap() {
 
   let lastRev = -1;
   let lastTail = -1;
+  let lastTv = state.tv;
   subscribe(() => {
+    if (state.tv !== lastTv) { lastTv = state.tv; measure(); }
     if (state.tracksRev !== lastRev) {
       lastRev = state.tracksRev;
       lastTail = state.tailRev;
@@ -76,6 +78,12 @@ export function startMap() {
   // Tell the map how much room the floating UI takes, for fitting.
   const root = document.documentElement;
   function measure() {
+    if (state.tv) {
+      // The TV's own graphics: a little at the top, the lower third and the bar at the bottom.
+      root.style.setProperty('--ui-top', `${Math.round(window.innerHeight * 0.06)}px`);
+      root.style.setProperty('--ui-bottom', `${Math.round(window.innerHeight * 0.3)}px`);
+      return;
+    }
     const top = document.querySelector('.topbar')?.getBoundingClientRect();
     const card = document.querySelector('.bottom')?.getBoundingClientRect();
     if (top) root.style.setProperty('--ui-top', `${top.bottom}px`);

@@ -20,6 +20,7 @@ import { RidingNow, SaveOffer, usePlayer } from './Timeline';
 import { FollowBanner } from './Together';
 import { TrailCard } from './TrailCard';
 import { TopBar } from './TopBar';
+import { TvView } from './TvView';
 // Entry screens (web entry builder):
 import { GroupSheet } from './GroupSheet';
 import { EntryScreens } from './EntryScreens';
@@ -71,6 +72,8 @@ export function App() {
   }, []);
   const s = useStore();
   usePlayer();
+  // The TV view hides everything else (styles.css: .tv-mode).
+  useEffect(() => { document.documentElement.classList.toggle('tv-mode', s.tv); }, [s.tv]);
   // The run's band goes when its card does.
   useEffect(() => { if (s.panel !== 'trail' && s.panel !== 'status' && s.trail) { highlightTrail(null); update({ trail: null }); } }, [s.panel]);
   return (
@@ -96,6 +99,7 @@ export function App() {
       <GroupSheet />
 
       <Toast />
+      {s.tv && <TvView />}
     </>
   );
 }

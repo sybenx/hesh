@@ -306,7 +306,8 @@ export function uiPadding() {
   const css = getComputedStyle(document.documentElement);
   const top = parseFloat(css.getPropertyValue('--ui-top')) || 72;
   const bottom = parseFloat(css.getPropertyValue('--ui-bottom')) || 120;
-  const wide = window.innerWidth >= 900;
+  // The TV view has no panels.
+  const wide = window.innerWidth >= 900 && !state.tv;
   // On wide screens the panels sit on the left.
   const left = wide ? 440 : 10;
   return { top: top + 12, bottom: (wide ? 0 : bottom) + 12, left, right: wide ? 80 : 10 };

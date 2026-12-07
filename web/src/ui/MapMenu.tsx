@@ -8,6 +8,7 @@ import { state, update } from '../store';
 import { useEscape, useStore } from './common';
 import { IconCheck, IconDownload } from './icons';
 import { DiffMark } from './TrailCard';
+import { enterTv } from '../tv';
 
 export function hideClosedRuns(on: boolean) {
   try { localStorage.setItem('corduroy.hideClosed', on ? '1' : '0'); } catch { /* fine */ }
@@ -83,6 +84,12 @@ export function MapMenu() {
         {pkg && !saved && !saving && canSaveOffline() && (
           <button class="btn wide" onClick={() => void cachePackage(pkg, { announce: true })}>
             <IconDownload size={18} /> Save for no signal ({sizeLabel(packageBytes(pkg))})
+          </button>
+        )}
+        {s.riders.size > 0 && (
+          <button class="menu-row tv-row" onClick={() => { close(); enterTv(); }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2" /><path d="M8 21h8" /></svg>
+            Play on a TV
           </button>
         )}
         <button class="menu-row whole" onClick={() => { close(); update({ following: false, followIds: [] }); fitResort(); }}>Show the whole mountain</button>
