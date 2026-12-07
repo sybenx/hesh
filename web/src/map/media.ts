@@ -3,6 +3,7 @@
 import maplibregl from 'maplibre-gl';
 import { state, update, viewT } from '../store';
 import { map } from './map';
+import { PlainMarker } from './pin';
 
 interface Pin { marker: maplibregl.Marker; el: HTMLButtonElement; key: string }
 const pins = new Map<string, Pin>();
@@ -21,7 +22,7 @@ export function drawMedia() {
       el.className = 'mpin';
       el.type = 'button';
       el.addEventListener('click', (e) => { e.stopPropagation(); update({ viewer: m.id }); });
-      const marker = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -2] }).setLngLat([m.lon, m.lat]).addTo(map);
+      const marker = new PlainMarker({ element: el, anchor: 'bottom', offset: [0, -2] }).setLngLat([m.lon, m.lat]).addTo(map);
       marker.getElement().style.zIndex = '0';
       pin = { marker, el, key: '' };
       pins.set(m.id, pin);

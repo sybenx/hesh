@@ -10,6 +10,7 @@ import { avatarOf, state, update } from '../store';
 import { fmt, initials, onColor } from '../ui/format';
 import { follow } from './follow';
 import { map } from './map';
+import { PlainMarker } from './pin';
 
 /** Dots closer than this on screen (px) merge into one bubble. */
 const MERGE_PX = 30;
@@ -172,7 +173,7 @@ function drawDot(it: Item, live: boolean) {
   let e = dots.get(id);
   if (!e) {
     const { outer, el } = buildDot(r);
-    const marker = new maplibregl.Marker({ element: outer, anchor: 'center' }).setLngLat([now.pos!.lon, now.pos!.lat]).addTo(map);
+    const marker = new PlainMarker({ element: outer, anchor: 'center' }).setLngLat([now.pos!.lon, now.pos!.lat]).addTo(map);
     e = { marker, el, key: '' };
     dots.set(id, e);
   }
@@ -245,7 +246,7 @@ function drawGroup(c: Item[], live: boolean): string {
       ev.stopPropagation();
       follow(k.split(','));
     });
-    const marker = new maplibregl.Marker({ element: outer, anchor: 'center' }).setLngLat([lon, lat]).addTo(map);
+    const marker = new PlainMarker({ element: outer, anchor: 'center' }).setLngLat([lon, lat]).addTo(map);
     e = { marker, el, key: '' };
     groups.set(k, e);
   }
