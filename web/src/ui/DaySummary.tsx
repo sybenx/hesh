@@ -11,6 +11,7 @@ import { highestOf } from '../derive';
 import { IcClose, IcDownload, IcShare, shareText, watchLink } from './entryParts';
 import { compareFor, rankingFor } from './compareData';
 import { bestBits } from './bestBits';
+import { openNumbers } from './Numbers';
 import { PhoneVsWatch } from './Compare';
 import { Everyone, stripRange } from './Everyone';
 import { momentMarks } from './MomentCard';
@@ -167,13 +168,18 @@ export function DaySummary() {
                   const r = s.riders.get(g.rider_id)!;
                   const inRank = ranked.includes(g.rider_id);
                   const bit = bits.get(g.rider_id);
+                  const who = (
+                    <>
+                      <span class="en-group-name">{r.id === meId ? 'You' : r.name}</span>
+                      {bit && <small class="en-group-bit">{bit}</small>}
+                    </>
+                  );
                   return (
                     <li key={g.rider_id} class={inRank ? 'ranked' : ''}>
                       <Avatar r={r} size={32} />
-                      <span class="en-group-who">
-                        <span class="en-group-name">{r.id === meId ? 'You' : r.name}</span>
-                        {bit && <small class="en-group-bit">{bit}</small>}
-                      </span>
+                      {s.me ? (
+                        <button type="button" class="en-group-who" onClick={() => openNumbers(g.rider_id, 'summary')}>{who}</button>
+                      ) : <span class="en-group-who">{who}</span>}
                       {inRank && <span class="en-group-v">{fmt.height(g.vertical_m)} drop</span>}
                       {inRank && <span class="en-bar"><span style={{ width: `${Math.max(4, Math.round((g.vertical_m / top) * 100))}%`, background: r.color }} /></span>}
                     </li>

@@ -20,12 +20,12 @@ export type Phase = 'loading' | 'ready' | 'no-trip' | 'error';
  * What is open over the map. Map side: 'chat' (typing in the floating chat),
  * 'menu' (map menu), 'status' (runs and lifts), 'trail' (a tapped run or
  * lift), 'stop' (Done for the day?). Entry side (ui/EntryScreens.tsx):
- * 'join', 'you', 'group', 'days', 'invite', 'watch-menu', 'garmin', 'summary', 'compare'.
+ * 'join', 'you', 'group', 'days', 'invite', 'watch-menu', 'garmin', 'summary', 'compare', 'numbers'.
  */
 export type Panel = null | 'chat' | 'menu' | 'status' | 'trail' | 'stop'
   | 'join' | 'you' | 'group' | 'days'
   // entry screens (ui/EntryScreens.tsx)
-  | 'invite' | 'watch-menu' | 'garmin' | 'summary' | 'compare' | 'scan';
+  | 'invite' | 'watch-menu' | 'garmin' | 'summary' | 'compare' | 'scan' | 'numbers';
 
 /** A run or lift tapped on the map (TrailCard). */
 export interface TrailPick {

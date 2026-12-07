@@ -386,6 +386,28 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX moments_day ON moments(trip_id, day, t);
   `,
+  // 17: contract 0.9.10. "Share my heart rate with the group" (on by
+  // default), and what each imported watch file said about each day it
+  // covers: heart rate readings (sum and count for the average, the top one
+  // and when), calories and effort (training effect). Keyed by file, so
+  // importing the same file again changes nothing.
+  `
+  ALTER TABLE riders ADD COLUMN share_hr INTEGER NOT NULL DEFAULT 1;
+  CREATE TABLE watch_days (
+    rider_id TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    trip_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    hr_sum REAL NOT NULL DEFAULT 0,
+    hr_n INTEGER NOT NULL DEFAULT 0,
+    hr_max INTEGER,
+    hr_max_t INTEGER,
+    calories INTEGER,
+    effort REAL,
+    PRIMARY KEY (rider_id, sha256, trip_id, day)
+  );
+  CREATE INDEX watch_days_day ON watch_days(trip_id, day);
+  `,
 ];
 
 /** Opens the database and brings it up to date (`upTo`: stop at that version, for tests). */

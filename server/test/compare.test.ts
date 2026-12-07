@@ -39,13 +39,16 @@ const sendPhone = (auth: object) => t.app.inject({
 const sendWatch = (auth: object) => t.app.inject({
   method: 'POST', url: '/api/import/fit', payload: watchFile(), headers: { ...auth, 'content-type': 'application/vnd.ant.fit' },
 });
-const readDay = async (q = '') => (await t.app.inject(`/api/trips/${t.trip.id}/days/${t.today}${q}`)).json();
+// Phone vs watch goes to its own rider only (0.9.10): read as Ann.
+let as: object = {};
+const readDay = async (q = '') => (await t.app.inject({ url: `/api/trips/${t.trip.id}/days/${t.today}${q}`, headers: as })).json();
 const key = (riderId: string) => ({ tripId: t.trip.id, day: t.today, riderId, groupId: t.group.id });
 const without = <O extends { rider_id: string }>(o: O) => { const { rider_id: _, ...rest } = o; return rest; };
 
 describe('phone vs watch', () => {
   it('keeps each source on its own when a day has both, and the merged day stays the default', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    as = a.auth;
     expect((await sendPhone(a.auth)).json().accepted).toBe(N);
     t.ctx.processor.runNow(key(a.rider.id));
     const phoneOnly = await readDay();
@@ -88,6 +91,7 @@ describe('phone vs watch', () => {
 
   it('follows `stats` on top-ups, and goes with the rider', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    as = a.auth;
     await sendPhone(a.auth);
     await sendWatch(a.auth);
     const full = await readDay();

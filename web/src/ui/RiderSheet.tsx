@@ -12,6 +12,7 @@ import { fmt, statusLine } from './format';
 import { IconBattery, IconChat, IconClose, IconFollow, IconPause, IconPlay } from './icons';
 import { togglePlay } from './Timeline';
 import { DiffMark } from './TrailCard';
+import { numbersLabel, openNumbers } from './Numbers';
 
 /** Watch one run: replay from its start, following them. */
 function showSegment(riderId: string, seg: Segment) {
@@ -95,6 +96,9 @@ export function RiderSheet() {
           </div>
         )}
         <DayList riderId={id} />
+        {s.me && (st?.run_count ?? 0) > 0 && (
+          <button type="button" class="link sheet-more" onClick={() => openNumbers(id)}>{numbersLabel(id)}</button>
+        )}
       </div>
       <div class="sheet-actions">
         {live && now.pos && (

@@ -99,6 +99,7 @@ export const api = {
   removeRider: (id: string) => sendJson<void>('DELETE', `/api/riders/${encodeURIComponent(id)}`),
   removeTrip: (id: string) => sendJson<void>('DELETE', `/api/trips/${encodeURIComponent(id)}`),
   setResortHidden: (id: string, hidden: boolean) => sendJson<ResortSummary>('PATCH', `/api/resorts/${encodeURIComponent(id)}`, { hidden }),
+  riderDays: (id: string) => getJson<S['RiderDays']>(`/api/riders/${encodeURIComponent(id)}/days`),
   importFit: (file: Blob) => sendBytes<S['FitImportResult']>('POST', '/api/import/fit', file, 'application/vnd.ant.fit'),
   trackerConfig: () => getJson<S['TrackerConfig']>('/api/tracker/config'),
   pkg: (resortId: string) => getJson<ResortPackage>(`/api/resorts/${encodeURIComponent(resortId)}/package`),

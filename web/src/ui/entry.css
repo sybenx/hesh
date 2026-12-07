@@ -327,3 +327,35 @@ button.en-row:active, a.en-row:active { opacity: 0.7; }
 .en-vs-t { text-align: right; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .en-vs-t.none { font-size: 12.5px; font-weight: 500; color: var(--muted); }
 .en-row-end.word { align-items: center; gap: 2px; font-size: 13.5px; font-weight: 600; color: var(--link); }
+
+/* ------------------------------------------------------------ all the numbers (Numbers.tsx) */
+.nb-head { display: flex; align-items: center; gap: 14px; }
+.nb-head .en-h1 { margin: 0; }
+.nb-head .en-label { margin: 2px 0 0; text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 500; }
+.nb-card { display: flex; flex-direction: column; gap: 8px; }
+.nb-card ol li { display: block; padding: 0; }
+.nb-elev { position: relative; height: 110px; }
+.nb-elev svg { display: block; width: 100%; height: 100%; }
+.nb-elev-hi, .nb-elev-lo { position: absolute; left: 0; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--surface-solid); padding: 0 4px 0 0; }
+.nb-elev-hi { top: 0; }
+.nb-elev-lo { bottom: 0; }
+.nb-elev-t { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+.nb-runs, .nb-days { list-style: none; margin: 0; padding: 0; }
+.nb-runs li + li, .nb-days li + li { border-top: 1px solid var(--line); }
+.nb-runs button, .nb-days li > button, .nb-days li > div { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 0; text-align: left; color: var(--text); background: none; border: 0; font: inherit; }
+.nb-runs button:active, .nb-days li > button:active { background: var(--press); }
+.nb-run-name, .nb-day-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.nb-run-name b, .nb-day-name b { font-size: 15px; font-weight: 600; }
+.nb-run-name small, .nb-day-name small, .nb-run-num small { font-size: 12.5px; color: var(--muted); }
+.nb-run-num { display: flex; flex-direction: column; align-items: flex-end; flex: none; }
+.nb-run-num b, .nb-day-v { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nb-days li.here .nb-day-name b::after { content: ' (shown)'; font-weight: 500; color: var(--muted); }
+.nb-vs + .nb-vs { border-top: 1px solid var(--line); padding-top: 8px; }
+.nb-vs-label { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.nb-vs-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 3px 0; }
+.nb-vs-who { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-vs-v { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.en-tiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.en-tile.flat { box-shadow: none; background: var(--press, rgba(20, 26, 36, 0.05)); }
+.nb-note { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+button.en-group-who { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }

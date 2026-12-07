@@ -9,7 +9,7 @@ import { deviceToken, loadSecret, tokenFromHeader, tokenHash } from './auth.js';
 import { randomUUID } from 'node:crypto';
 import type { Config } from './config.js';
 import { API_VERSION, errorDetails, validator, type ErrorCode, type LivePing } from './contract.js';
-import { buildDay, todaysLastSeen } from './day.js';
+import { buildDay, riderDays, todaysLastSeen } from './day.js';
 import { openDb, Seq, type DB } from './db.js';
 import { Hub, type Client } from './hub.js';
 import { Ingest, SRC } from './ingest.js';
@@ -381,7 +381,7 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
 
     api.patch('/api/me', async (req) => {
       const a = auth(req);
-      const body = check<{ name?: string; color?: string; media_public?: boolean; compare?: boolean }>('RiderUpdate', req.body);
+      const body = check<{ name?: string; color?: string; media_public?: boolean; compare?: boolean; share_heart_rate?: boolean }>('RiderUpdate', req.body);
       const name = body.name?.trim();
       if (body.name !== undefined && !name) throw new ApiError(422, 'invalid', 'Name is empty.', { name: 'must not be blank' });
       if (body.color !== undefined && !store.palette(a.group).includes(body.color)) {
@@ -389,7 +389,7 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
       }
       const c = store.conflict(a.group.id, name, body.color, a.rider.id);
       if (c) throw new ApiError(409, c, c === 'name_taken' ? 'Someone already has that name.' : 'Someone already has that color.');
-      const r = store.updateRider(a.rider.id, { name, color: body.color, media_public: body.media_public, compare: body.compare });
+      const r = store.updateRider(a.rider.id, { name, color: body.color, media_public: body.media_public, compare: body.compare, share_heart_rate: body.share_heart_rate });
       const view = store.riderView(r);
       hub.broadcast(a.group.id, { type: 'rider', rider: view });
       if (body.media_public !== undefined) ctx.media.riderVisibilityChanged(a.rider.id);
@@ -466,7 +466,17 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
       const a = optionalAuth(req);
       const viewer = { groupId: a && a.group.id === trip.group_id ? a.group.id : null };
       const cursor = seq.current();
-      return buildDay(db, store, trip, date, cursor, since, rider, Date.now(), ctx.media.forDay(trip.id, date, viewer, since, rider));
+      const reader = { riderId: a && a.group.id === trip.group_id ? a.rider.id : null, groupId: viewer.groupId };
+      return buildDay(db, store, trip, date, cursor, since, rider, Date.now(), ctx.media.forDay(trip.id, date, viewer, since, rider), reader);
+    });
+
+    // A rider's days and totals, for All the numbers (0.9.10): their group only.
+    api.get('/api/riders/:id/days', async (req) => {
+      const a = auth(req);
+      const id = (req.params as { id: string }).id;
+      const r = UUID.test(id) ? store.getRider(id.toLowerCase()) : undefined;
+      if (!r || r.group_id !== a.group.id) throw new ApiError(404, 'not_found', 'No such rider.');
+      return riderDays(db, store, r, { riderId: a.rider.id, groupId: a.group.id }, (t) => tripVisible(t, a));
     });
 
     api.get('/api/resorts/:id/package', async (req) => {

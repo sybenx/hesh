@@ -839,3 +839,4 @@ html.page #ui { position: static; pointer-events: auto; }
 .ev-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .en-strip-card { padding: 12px 14px 8px; border-radius: var(--radius-control); background: var(--surface-solid); }
 .en-strip-card .ev { margin: 0; }
+.sheet-more { display: block; margin: 10px 0 4px; padding: 6px 0; background: none; border: 0; font: inherit; font-weight: 600; font-size: 14px; color: #2368e1; }

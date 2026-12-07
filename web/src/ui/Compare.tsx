@@ -91,13 +91,13 @@ function Table({ c }: { c: RiderCompare }) {
   );
 }
 
-/** The "Phone vs watch" card on Your day. */
-export function PhoneVsWatch({ c }: { c: RiderCompare }) {
+/** The "Phone vs watch" card on Your day and Your numbers (`from` is where its page goes back to). */
+export function PhoneVsWatch({ c, from = 'summary' }: { c: RiderCompare; from?: Panel }) {
   return (
     <div class="en-group-card en-vs-card">
       <h3 class="en-label">Phone vs watch</h3>
       <Table c={c} />
-      <button type="button" class="en-day-action" onClick={() => { backTo = 'summary'; update({ panel: 'compare' }); }}>
+      <button type="button" class="en-day-action" onClick={() => { backTo = from; update({ panel: 'compare' }); }}>
         <span>See runs and lifts side by side</span>
         <IcNext />
       </button>
@@ -141,7 +141,7 @@ function SplitRow({ s }: { s: Split }) {
 export function ComparePanel() {
   const s = useStore();
   const open = s.panel === 'compare';
-  const close = () => update({ panel: backTo === 'garmin' || backTo === 'summary' ? backTo : null });
+  const close = () => update({ panel: backTo === 'garmin' || backTo === 'summary' || backTo === 'numbers' ? backTo : null });
   useEscape(close, open);
   if (!open) return null;
 

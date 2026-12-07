@@ -3,7 +3,7 @@ import type { DB } from './db.js';
 import type { Day, DayCompare, DayStats, Event, LastSeen, Segment, Track } from './contract.js';
 import { eventView, lastSeenView, type EventRow, type Ingest, type LastSeenRow } from './ingest.js';
 import type { Filing } from './filing.js';
-import type { Store, TripRow } from './store.js';
+import type { RiderRow, Store, TripRow } from './store.js';
 import { dayMoments } from './moments.js';
 import { localDate } from './time.js';
 
@@ -11,7 +11,33 @@ interface PtRow { rider_id: string; src: number; t: number; lat: number; lon: nu
 
 export interface DayMedia { media: Day['media']; removed: string[]; zipUrl: string | null }
 
-export function buildDay(db: DB, store: Store, trip: TripRow, date: string, cursor: number, since: number | null, riderFilter: string | null, now = Date.now(), media: DayMedia = { media: [], removed: [], zipUrl: null }): Day {
+/** Who is reading (0.9.10): a rider of this group, or nobody (a link watcher, another group). */
+export interface Reader { riderId: string | null; groupId: string | null }
+const NOBODY: Reader = { riderId: null, groupId: null };
+
+/** A rider-day's watch numbers, summed over every imported file (0.9.10). */
+interface WatchRow { trip_id: string; day: string; rider_id: string; s: number; n: number; hr_max: number | null; hr_max_t: number | null; cal: number | null; effort: number | null }
+const WATCH_COLS = 'trip_id, day, rider_id, SUM(hr_sum) AS s, SUM(hr_n) AS n, MAX(hr_max) AS hr_max, hr_max_t, SUM(calories) AS cal, MAX(effort) AS effort';
+
+/**
+ * Heart rate, calories and effort onto a day's totals: only for readers of
+ * the rider's group, and only to the rider themself when they turned
+ * sharing off.
+ */
+function withWatch(st: DayStats, w: WatchRow | undefined, rider: RiderRow | undefined, reader: Reader): DayStats {
+  if (!w || !rider || reader.groupId !== rider.group_id) return st;
+  if (rider.share_hr === 0 && reader.riderId !== rider.id) return st;
+  if (w.n > 0) {
+    st.heart_rate_avg_bpm = Math.round(w.s / w.n);
+    if (w.hr_max != null) st.heart_rate_max_bpm = w.hr_max;
+    if (w.hr_max_t != null) st.heart_rate_max_t = w.hr_max_t;
+  }
+  if (w.cal != null) st.calories_kcal = w.cal;
+  if (w.effort != null) st.effort = Math.round(w.effort * 10) / 10;
+  return st;
+}
+
+export function buildDay(db: DB, store: Store, trip: TripRow, date: string, cursor: number, since: number | null, riderFilter: string | null, now = Date.now(), media: DayMedia = { media: [], removed: [], zipUrl: null }, reader: Reader = NOBODY): Day {
   const resort = store.getResort(trip.resort_id)!;
   const group = store.getGroup(trip.group_id)!;
   const riders = store.ridersOf(group.id);
@@ -78,7 +104,9 @@ export function buildDay(db: DB, store: Store, trip: TripRow, date: string, curs
   const statRows = db.prepare(`SELECT * FROM day_stats WHERE trip_id = @trip AND day = @day${rf}`).all(params) as Array<{
     rider_id: string; vertical_m: number; distance_m: number; top_speed_mps: number; run_count: number; named_runs: string; biggest_air_ms: number | null; processed_until: number;
   }>;
-  const stats: DayStats[] = statRows.filter((s) => keep(s.rider_id)).map((s) => ({
+  const watch = new Map((db.prepare(`SELECT ${WATCH_COLS} FROM watch_days WHERE trip_id = @trip AND day = @day${rf} GROUP BY rider_id`).all(params) as WatchRow[]).map((w) => [w.rider_id, w]));
+  const riderById = new Map(riders.map((r) => [r.id, r]));
+  const stats: DayStats[] = statRows.filter((s) => keep(s.rider_id)).map((s) => withWatch({
     rider_id: s.rider_id,
     vertical_m: s.vertical_m,
     distance_m: s.distance_m,
@@ -87,7 +115,7 @@ export function buildDay(db: DB, store: Store, trip: TripRow, date: string, curs
     named_runs: JSON.parse(s.named_runs) as string[],
     biggest_air_ms: s.biggest_air_ms,
     on_snow_ms: onSnowMs(segsOf.get(s.rider_id) ?? []),
-  }));
+  }, watch.get(s.rider_id), riderById.get(s.rider_id), reader));
 
   // The group side by side (0.9.9): only riders who said yes to comparing,
   // most drop first. Always whole, also on a top-up.
@@ -97,7 +125,8 @@ export function buildDay(db: DB, store: Store, trip: TripRow, date: string, curs
     .sort((a, b) => b.vertical_m - a.vertical_m || a.rider_id.localeCompare(b.rider_id))
     .map((s) => s.rider_id);
 
-  // Phone vs watch, for riders with both sources (0.8.4); same riders as `stats`.
+  // Phone vs watch, for riders with both sources (0.8.4); same riders as
+  // `stats`. Only the reader's own (0.9.10).
   const srcRows = db.prepare(`SELECT rider_id, src, stats, segments FROM source_days WHERE trip_id = @trip AND day = @day${rf}`).all(params) as Array<{
     rider_id: string; src: number; stats: string; segments: string;
   }>;
@@ -108,6 +137,7 @@ export function buildDay(db: DB, store: Store, trip: TripRow, date: string, curs
   };
   const compare: DayCompare[] = [];
   for (const s of stats) {
+    if (s.rider_id !== reader.riderId) continue;
     const phone = srcRows.find((r) => r.rider_id === s.rider_id && r.src === 0);
     const watch = srcRows.find((r) => r.rider_id === s.rider_id && r.src === 1);
     if (phone && watch) compare.push({ rider_id: s.rider_id, phone: sourceDay(s.rider_id, phone), watch: sourceDay(s.rider_id, watch) });
@@ -209,4 +239,33 @@ export function todaysLastSeen(db: DB, store: Store, ingest: Ingest, filing: Fil
     out.push(ingest.view(row, tun, now, members));
   }
   return out;
+}
+
+/**
+ * GET /api/riders/{id}/days (0.9.10): every day this rider has runs on,
+ * newest first, with their totals, for other days and personal bests.
+ */
+export function riderDays(db: DB, store: Store, rider: RiderRow, reader: Reader, visible: (t: TripRow) => boolean) {
+  const rows = db.prepare('SELECT * FROM day_stats WHERE rider_id = ? AND run_count > 0').all(rider.id) as Array<{
+    trip_id: string; day: string; vertical_m: number; distance_m: number; top_speed_mps: number; run_count: number; named_runs: string; biggest_air_ms: number | null;
+  }>;
+  const segs = new Map<string, Array<Pick<Segment, 'type' | 'start' | 'end'>>>();
+  for (const s of db.prepare('SELECT trip_id, day, type, start, "end" FROM segments WHERE rider_id = ? ORDER BY trip_id, day, idx').all(rider.id) as Array<{ trip_id: string; day: string; type: Segment['type']; start: number; end: number }>) {
+    const k = `${s.trip_id}/${s.day}`;
+    (segs.get(k) ?? segs.set(k, []).get(k)!).push(s);
+  }
+  const watch = new Map((db.prepare(`SELECT ${WATCH_COLS} FROM watch_days WHERE rider_id = ? GROUP BY trip_id, day`).all(rider.id) as WatchRow[]).map((w) => [`${w.trip_id}/${w.day}`, w]));
+  const days = [];
+  for (const r of rows) {
+    const trip = store.getTrip(r.trip_id);
+    if (!trip || !visible(trip)) continue;
+    const k = `${r.trip_id}/${r.day}`;
+    const stats = withWatch({
+      rider_id: rider.id, vertical_m: r.vertical_m, distance_m: r.distance_m, top_speed_mps: r.top_speed_mps, run_count: r.run_count,
+      named_runs: JSON.parse(r.named_runs) as string[], biggest_air_ms: r.biggest_air_ms, on_snow_ms: onSnowMs(segs.get(k) ?? []),
+    }, watch.get(k), rider, reader);
+    days.push({ trip_id: r.trip_id, date: r.day, resort_name: store.getResort(trip.resort_id)?.name ?? '', stats });
+  }
+  days.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  return { rider_id: rider.id, days };
 }
