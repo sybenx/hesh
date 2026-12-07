@@ -88,6 +88,14 @@ export function buildDay(db: DB, store: Store, trip: TripRow, date: string, curs
     on_snow_ms: onSnowMs(segsOf.get(s.rider_id) ?? []),
   }));
 
+  // The group side by side (0.9.9): only riders who said yes to comparing,
+  // most drop first. Always whole, also on a top-up.
+  const yes = new Set(riders.filter((r) => r.compare === 1).map((r) => r.id));
+  const ranking = (riderFilter ? db.prepare('SELECT rider_id, vertical_m, run_count FROM day_stats WHERE trip_id = @trip AND day = @day').all(params) as typeof statRows : statRows)
+    .filter((s) => yes.has(s.rider_id) && s.run_count > 0)
+    .sort((a, b) => b.vertical_m - a.vertical_m || a.rider_id.localeCompare(b.rider_id))
+    .map((s) => s.rider_id);
+
   // Phone vs watch, for riders with both sources (0.8.4); same riders as `stats`.
   const srcRows = db.prepare(`SELECT rider_id, src, stats, segments FROM source_days WHERE trip_id = @trip AND day = @day${rf}`).all(params) as Array<{
     rider_id: string; src: number; stats: string; segments: string;
@@ -125,6 +133,7 @@ export function buildDay(db: DB, store: Store, trip: TripRow, date: string, curs
     media: media.media,
     messages,
     stats,
+    ranking,
     compare,
     processed_until: processedUntil === Infinity ? 0 : processedUntil,
     media_zip_url: media.zipUrl,

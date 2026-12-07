@@ -143,7 +143,7 @@ export function You() {
   const colors = palette.includes(me.color) ? palette : [me.color, ...palette];
   const code = groupCode();
 
-  const change = async (what: string, u: { name?: string; color?: string; media_public?: boolean }) => {
+  const change = async (what: string, u: { name?: string; color?: string; media_public?: boolean; compare?: boolean }) => {
     setBusy(what); setError(null);
     try { saveRider(await api.updateMe(u)); if (what === 'name') setEditing(false); }
     catch (e) { setError(riderError(e)); if (what === 'name') setName(me.name); }
@@ -278,6 +278,10 @@ export function You() {
             {info && (
               <Switch title="Use cell data for photos and videos" detail="Previews always go right away. Full size waits for wifi when this is off."
                 checked={!!info.cell_upload} onChange={(on) => inTheApp(() => appSetCellUpload(on), { cell_upload: on })} />
+            )}
+            {me.compare !== undefined && (
+              <Switch title="Compare me with the others" detail="Your day shows next to everyone else who said yes." checked={me.compare === true} disabled={busy === 'compare'}
+                onChange={(on) => void change('compare', { compare: on })} />
             )}
           </div>
 

@@ -379,7 +379,7 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
 
     api.patch('/api/me', async (req) => {
       const a = auth(req);
-      const body = check<{ name?: string; color?: string; media_public?: boolean }>('RiderUpdate', req.body);
+      const body = check<{ name?: string; color?: string; media_public?: boolean; compare?: boolean }>('RiderUpdate', req.body);
       const name = body.name?.trim();
       if (body.name !== undefined && !name) throw new ApiError(422, 'invalid', 'Name is empty.', { name: 'must not be blank' });
       if (body.color !== undefined && !store.palette(a.group).includes(body.color)) {
@@ -387,7 +387,7 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
       }
       const c = store.conflict(a.group.id, name, body.color, a.rider.id);
       if (c) throw new ApiError(409, c, c === 'name_taken' ? 'Someone already has that name.' : 'Someone already has that color.');
-      const r = store.updateRider(a.rider.id, { name, color: body.color, media_public: body.media_public });
+      const r = store.updateRider(a.rider.id, { name, color: body.color, media_public: body.media_public, compare: body.compare });
       const view = store.riderView(r);
       hub.broadcast(a.group.id, { type: 'rider', rider: view });
       if (body.media_public !== undefined) ctx.media.riderVisibilityChanged(a.rider.id);

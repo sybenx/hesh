@@ -217,6 +217,10 @@ button.en-row:active, a.en-row:active { opacity: 0.7; }
 .en-confirm p { margin: 0; font-size: 14.5px; line-height: 1.4; color: var(--muted); }
 .en-confirm p.strong { color: var(--text); font-size: 15px; font-weight: 600; }
 .en-overlay .en-scrim, .en-overlay .en-sheet { z-index: 25; }
+.en-overlay-ask .en-scrim, .en-overlay-ask .en-sheet { z-index: 30; }
+.en-ask { padding: 22px 18px 18px; gap: 10px; }
+.en-ask h2 { font-size: 21px; line-height: 1.2; }
+.en-ask p { font-size: 15.5px; margin-bottom: 8px; }
 
 .en-qr-card { align-self: center; padding: 12px; border-radius: var(--radius-glass); background: var(--surface-solid); box-shadow: var(--shadow-glass); line-height: 0; }
 .en-qr { display: block; width: 168px; height: 168px; color: var(--text); }
@@ -279,11 +283,15 @@ button.en-row:active, a.en-row:active { opacity: 0.7; }
 .en-tile small { font-size: 12.5px; color: var(--muted); }
 .en-group-card { padding: 12px 14px; border-radius: var(--radius-control); background: var(--surface-solid); }
 .en-group-card ol { list-style: none; margin: 6px 0 0; padding: 0; }
-.en-group-card li { display: grid; grid-template-columns: 28px 64px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 0; }
-.en-group-name { font-size: 14.5px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.en-group-card li { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; row-gap: 6px; padding: 8px 0; }
+.en-group-card li + li { border-top: 1px solid var(--line); }
+.en-group-card li .en-bar { grid-column: 2 / -1; }
+.en-group-who { display: flex; flex-direction: column; min-width: 0; }
+.en-group-name { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.en-group-bit { font-size: 13px; line-height: 1.35; color: var(--muted); }
 .en-bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
 .en-bar > span { display: block; height: 100%; }
-.en-group-v { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.en-group-v { font-size: 14px; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .en-summary-actions { margin-top: auto; display: flex; gap: 8px; }
 
 /* ------------------------------------------------------------ wide screens */

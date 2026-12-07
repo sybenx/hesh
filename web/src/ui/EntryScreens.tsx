@@ -9,7 +9,9 @@
 //   'summary'    DaySummary (from the day picker)
 //   'compare'    ComparePanel (phone vs watch, from Your day or Garmin)
 //   'scan'       ScanSheet (sign in with your phone, from the watcher's menu)
+// CompareAsk asks once whether to compare your day, over the map or Your day.
 import { ComparePanel } from './Compare';
+import { CompareAsk } from './CompareAsk';
 import { DayPicker } from './DayPicker';
 import { DaySummary } from './DaySummary';
 import { Garmin } from './Garmin';
@@ -32,6 +34,7 @@ export function EntryScreens() {
       <ComparePanel />
       <JoinOverlay />
       <ScanSheet />
+      <CompareAsk />
     </>
   );
 }

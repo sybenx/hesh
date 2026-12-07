@@ -462,7 +462,12 @@ function onEvent(e: StreamEvent) {
       break;
     }
     case 'rider': {
-      if (e.rider) { state.riders.set(e.rider.id, e.rider); changed(); }
+      if (e.rider) {
+        // A new answer to comparing changes the day's side by side list: read it again.
+        if (state.riders.get(e.rider.id)?.compare !== e.rider.compare) topUpSoon();
+        state.riders.set(e.rider.id, e.rider);
+        changed();
+      }
       break;
     }
     case 'resort_status': {

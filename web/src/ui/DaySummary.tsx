@@ -9,7 +9,8 @@ import { Avatar, useEscape, useStore } from './common';
 import { fmt } from './format';
 import { highestOf } from '../derive';
 import { IcClose, IcDownload, IcShare, shareText, watchLink } from './entryParts';
-import { compareFor } from './compareData';
+import { compareFor, rankingFor } from './compareData';
+import { bestBits } from './bestBits';
 import { PhoneVsWatch } from './Compare';
 import './entry.css';
 
@@ -86,7 +87,7 @@ function Tiles({ st }: { st: DayStats }) {
     [shortHeight(st.vertical_m), 'Downhill'],
     [fmt.speed(st.top_speed_mps), 'Top speed'],
     [st.biggest_air_ms ? `${(st.biggest_air_ms / 1000).toFixed(1)} s` : '–', 'Biggest air'],
-    [fmt.height(highestOf(st.rider_id)), 'Highest'],
+    [highestOf(st.rider_id) == null ? '–' : shortHeight(highestOf(st.rider_id)!), 'Highest'],
     [onSnow(st.on_snow_ms), 'On snow'],
   ];
   return (
@@ -106,10 +107,17 @@ export function DaySummary() {
   const meId = s.me?.rider.id ?? null;
   const mine = meId ? s.stats.get(meId) : undefined;
   const vs = mine ? compareFor(meId) : null;
-  const group = [...s.stats.values()]
-    .filter((st) => s.riders.has(st.rider_id) && (st.vertical_m > 0 || st.run_count > 0))
-    .sort((a, b) => b.vertical_m - a.vertical_m);
-  const top = Math.max(1, ...group.map((g) => g.vertical_m));
+  // The group: riders who said yes to comparing, ranked by drop (at least two
+  // of them), then everyone else by name. Everyone gets one best bit.
+  const out = [...s.stats.values()].filter((st) => s.riders.has(st.rider_id) && (st.vertical_m > 0 || st.run_count > 0));
+  const ids = new Set(out.map((g) => g.rider_id));
+  let ranked = rankingFor().filter((id) => ids.has(id));
+  if (ranked.length < 2) ranked = [];
+  const name = (id: string) => (id === meId ? '' : s.riders.get(id)?.name ?? '');
+  const rest = [...ids].filter((id) => !ranked.includes(id)).sort((a, b) => name(a).localeCompare(name(b)));
+  const group = [...ranked, ...rest].map((id) => s.stats.get(id)!);
+  const bits = bestBits([...ids], ranked);
+  const top = Math.max(1, ...ranked.map((id) => s.stats.get(id)!.vertical_m));
   const today = localDate(serverNow(), s.trip.resort.timezone);
   const info = s.trip.day_info?.find((d) => d.date === s.date);
   const zip = info ? info.media_zip_url : s.mediaZipUrl;
@@ -146,12 +154,17 @@ export function DaySummary() {
               <ol>
                 {group.map((g) => {
                   const r = s.riders.get(g.rider_id)!;
+                  const inRank = ranked.includes(g.rider_id);
+                  const bit = bits.get(g.rider_id);
                   return (
-                    <li key={g.rider_id}>
-                      <Avatar r={r} size={28} />
-                      <span class="en-group-name">{r.id === meId ? 'You' : r.name}</span>
-                      <span class="en-bar"><span style={{ width: `${Math.max(4, Math.round((g.vertical_m / top) * 100))}%`, background: r.color }} /></span>
-                      <span class="en-group-v">{fmt.height(g.vertical_m)} drop</span>
+                    <li key={g.rider_id} class={inRank ? 'ranked' : ''}>
+                      <Avatar r={r} size={32} />
+                      <span class="en-group-who">
+                        <span class="en-group-name">{r.id === meId ? 'You' : r.name}</span>
+                        {bit && <small class="en-group-bit">{bit}</small>}
+                      </span>
+                      {inRank && <span class="en-group-v">{fmt.height(g.vertical_m)} drop</span>}
+                      {inRank && <span class="en-bar"><span style={{ width: `${Math.max(4, Math.round((g.vertical_m / top) * 100))}%`, background: r.color }} /></span>}
                     </li>
                   );
                 })}

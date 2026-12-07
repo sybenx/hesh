@@ -334,6 +334,10 @@ const MIGRATIONS: string[] = [
   ALTER TABLE last_seen ADD COLUMN far TEXT;
   ALTER TABLE last_seen ADD COLUMN back_at INTEGER;
   `,
+  // 14: contract 0.9.9. "Compare me with the others": 1 yes, 0 no, NULL not asked yet.
+  `
+  ALTER TABLE riders ADD COLUMN compare INTEGER;
+  `,
 ];
 
 /** Opens the database and brings it up to date (`upTo`: stop at that version, for tests). */
