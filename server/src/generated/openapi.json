@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Hesh API",
-    "version": "0.9.8",
+    "version": "0.9.9",
     "summary": "The one contract the server, Android app, iPhone tracker and web map all speak.",
     "description": "JSON over HTTPS. This file is the source of truth: change it first, then the code.\n\nConventions (hold these in every codebase):\n\n- **Times** are integer UTC milliseconds (`t`, `start`, `end`, `taken_at`).\n  They are shown in the resort's timezone.\n- **Dates** (`YYYY-MM-DD`) are local dates in the resort's timezone. A day is\n  a trip plus a local date; it is not stored as its own row.\n- **Units** are SI: meters, meters per second, hPa. Field names say the unit\n  where it is not obvious (`vertical_m`, `top_speed_mps`).\n- **Ids** are UUID strings. Clients generate the ids of devices (at join),\n  batches, events, messages and media, so a retried request never\n  duplicates data. Sending the same id twice returns the original result\n  with `200`.\n- **Points are keyed by rider, source and `t`.** The same fix sent as a live\n  ping and again in a batch, or twice by OwnTracks, is stored once.\n- **Trips build themselves; nobody enters dates.** A trip is one group's\n  ride days at one resort. The server files each point under the resort\n  whose boundary plus buffer contains it, on that resort's local date. A\n  ride day joins the group's latest trip at that resort when that trip's\n  last day is at most `trip_gap_days` earlier; otherwise it starts a new\n  trip. A trip's `start_date` and `end_date` are its first and last ride\n  day. Events and media are filed under the trip the rider is on that\n  day (phones send the session's `resort_id` so this works even before\n  any point arrives). Points outside every resort are accepted and\n  counted as `dropped`; media taken on no ride day is refused at\n  registration (`outside_trip`). Messages are always kept; outside a ride\n  day they have no `trip_id` and are read with `GET /api/messages`.\n- **One bad item never blocks the rest.** Batch endpoints store what they\n  can, count the rest as `rejected`, and answer `200`. `422` is only for a\n  body that cannot be read at all. Clients omit values they do not have or\n  that are invalid (no altitude, a negative speed) instead of sending\n  placeholders.\n- **Auth:** writes need `Authorization: Bearer <rider token>` from\n  `/api/join`. Reads are open; a valid token on a read also returns media\n  from riders whose media is not public, and (0.9.5) where riders are\n  after leaving the ski area (`LastSeen.away`). Anyone else, such as\n  someone watching through a shared link, never gets `away`.\n- **Media files are fetched through the URLs the server returns**\n  (`preview_url`, `original_url`, `media_zip_url`). For private media those\n  URLs carry their own signature, so `<img>`, `<video>` and download links\n  work with no header. Clients never build media URLs themselves.\n- **Errors** use the `Error` body with a stable `error` code.\n- **Tunables** (timeouts, rates, battery thresholds) come from\n  `/api/tracker/config`, never from constants compiled into the apps, so the\n  test day can retune every phone without a reinstall.\n- **Plain shapes.** Schemas avoid `oneOf` and `allOf` so generated Kotlin,\n  Swift and TypeScript models come out usable. Where a field depends on\n  another (`type`, `kind`, `state`), the rule is in its description.\n"
   },
@@ -297,7 +297,7 @@
           "join"
         ],
         "operationId": "updateMe",
-        "summary": "Change name, color or media visibility.",
+        "summary": "Change name, color, media visibility or comparing.",
         "security": [
           {
             "riderToken": []
@@ -2311,6 +2311,13 @@
           "media_public": {
             "type": "boolean",
             "description": "Whether this rider's photos and videos show to people without the\ncode. Changing it applies to all their media, past and future, and\nclears any per-item choices made with `PATCH /api/media/{id}`.\n"
+          },
+          "compare": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "\"Compare me with the others\" (0.9.9): `true` puts this rider in\nthe group's side by side list (`Day.ranking`), `false` keeps them\nout of it, `null` means they have not been asked yet and counts as\nno. Each rider is asked once, the first time a day has someone to\ncompare with, and can change it later in their settings. Their own\nnumbers (`Day.stats`) still show on their own card and screens.\nAlways sent by servers from 0.9.9; absent from older ones.\n"
           }
         }
       },
@@ -2328,6 +2335,10 @@
           },
           "media_public": {
             "type": "boolean"
+          },
+          "compare": {
+            "type": "boolean",
+            "description": "Answer to \"Compare your day with the others?\" (0.9.9)."
           }
         }
       },
@@ -4373,6 +4384,13 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DayStats"
+            }
+          },
+          "ranking": {
+            "type": "array",
+            "description": "The group side by side (0.9.9): the riders who said yes to\ncomparing (`Rider.compare` true) and have a run this day, most\ndrop (`DayStats.vertical_m`) first. Riders who said no or were\nnot asked are never in it, so clients rank, race or put numbers\nnext to each other only for riders listed here. Always the whole\nlist, also with `since`.\n",
+            "items": {
+              "$ref": "#/components/schemas/Id"
             }
           },
           "compare": {

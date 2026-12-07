@@ -154,7 +154,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change name, color or media visibility. */
+        /** Change name, color, media visibility or comparing. */
         patch: operations["updateMe"];
         trace?: never;
     };
@@ -928,11 +928,23 @@ export interface components {
              *     clears any per-item choices made with `PATCH /api/media/{id}`.
              */
             media_public: boolean;
+            /**
+             * @description "Compare me with the others" (0.9.9): `true` puts this rider in
+             *     the group's side by side list (`Day.ranking`), `false` keeps them
+             *     out of it, `null` means they have not been asked yet and counts as
+             *     no. Each rider is asked once, the first time a day has someone to
+             *     compare with, and can change it later in their settings. Their own
+             *     numbers (`Day.stats`) still show on their own card and screens.
+             *     Always sent by servers from 0.9.9; absent from older ones.
+             */
+            compare?: boolean | null;
         };
         RiderUpdate: {
             name?: string;
             color?: components["schemas"]["Color"];
             media_public?: boolean;
+            /** @description Answer to "Compare your day with the others?" (0.9.9). */
+            compare?: boolean;
         };
         Group: {
             id: components["schemas"]["Id"];
@@ -2260,6 +2272,15 @@ export interface components {
             removed_media?: components["schemas"]["Id"][];
             messages: components["schemas"]["Message"][];
             stats: components["schemas"]["DayStats"][];
+            /**
+             * @description The group side by side (0.9.9): the riders who said yes to
+             *     comparing (`Rider.compare` true) and have a run this day, most
+             *     drop (`DayStats.vertical_m`) first. Riders who said no or were
+             *     not asked are never in it, so clients rank, race or put numbers
+             *     next to each other only for riders listed here. Always the whole
+             *     list, also with `since`.
+             */
+            ranking?: components["schemas"]["Id"][];
             /**
              * @description Phone vs watch (0.8.4). One entry per rider who has both phone
              *     and Garmin fixes that day, each source processed on its own, so

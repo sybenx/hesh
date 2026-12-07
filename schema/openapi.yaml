@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.9.8
+  version: 0.9.9
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -226,7 +226,7 @@ paths:
     patch:
       tags: [join]
       operationId: updateMe
-      summary: Change name, color or media visibility.
+      summary: Change name, color, media visibility or comparing.
       security: [{ riderToken: [] }]
       requestBody:
         required: true
@@ -1374,6 +1374,16 @@ components:
             Whether this rider's photos and videos show to people without the
             code. Changing it applies to all their media, past and future, and
             clears any per-item choices made with `PATCH /api/media/{id}`.
+        compare:
+          type: [boolean, "null"]
+          description: |
+            "Compare me with the others" (0.9.9): `true` puts this rider in
+            the group's side by side list (`Day.ranking`), `false` keeps them
+            out of it, `null` means they have not been asked yet and counts as
+            no. Each rider is asked once, the first time a day has someone to
+            compare with, and can change it later in their settings. Their own
+            numbers (`Day.stats`) still show on their own card and screens.
+            Always sent by servers from 0.9.9; absent from older ones.
 
     RiderUpdate:
       type: object
@@ -1382,6 +1392,7 @@ components:
         name: { type: string, minLength: 1, maxLength: 32 }
         color: { $ref: "#/components/schemas/Color" }
         media_public: { type: boolean }
+        compare: { type: boolean, description: "Answer to \"Compare your day with the others?\" (0.9.9)." }
 
     Group:
       type: object
@@ -2634,6 +2645,16 @@ components:
           items: { $ref: "#/components/schemas/Id" }
         messages: { type: array, items: { $ref: "#/components/schemas/Message" } }
         stats: { type: array, items: { $ref: "#/components/schemas/DayStats" } }
+        ranking:
+          type: array
+          description: |
+            The group side by side (0.9.9): the riders who said yes to
+            comparing (`Rider.compare` true) and have a run this day, most
+            drop (`DayStats.vertical_m`) first. Riders who said no or were
+            not asked are never in it, so clients rank, race or put numbers
+            next to each other only for riders listed here. Always the whole
+            list, also with `since`.
+          items: { $ref: "#/components/schemas/Id" }
         compare:
           type: array
           description: |
