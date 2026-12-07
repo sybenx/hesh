@@ -962,6 +962,7 @@ class BootReceiver : BroadcastReceiver() {
         DebugLog.log("Phone event: ${intent.action?.substringAfterLast('.')}; tracker was ${s.state}")
         // Android drops geofences at reboot: put them back (contract 0.8.6).
         AutoTrack.sync(context)
+        if (Away.state(context) != null && !s.state.running) AwayService.start(context)
         if (!s.state.running) return
         TrackerService.sendFromBackground(context, TrackerService.ACTION_RESUME)
     }

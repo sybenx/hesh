@@ -16,7 +16,7 @@ class AwayRulesTest {
     private fun at(t: Long, lat: Double = 45.0, lon: Double = -115.0, acc: Double = 100.0) = Fix(t = t, lat = lat, lon = lon, acc = acc)
 
     @Test fun contractDefaultsAndParsing() {
-        assertEquals(240000L, tun.awayPingIntervalMs)
+        assertEquals(10000L, tun.awayPingIntervalMs)
         assertEquals(2000.0, tun.awayMaxAccuracyM, 0.0)
         assertEquals(400.0, tun.awayStillM, 0.0)
         assertEquals(30L, tun.awayStillMin)

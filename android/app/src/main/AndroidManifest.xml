@@ -83,10 +83,11 @@
             android:name=".tracker.AlarmReceiver"
             android:exported="false" />
 
-        <!-- Away (contract 0.9.4): a rough position now and then after leaving the ski area. -->
-        <receiver
-            android:name=".tracker.AwayReceiver"
-            android:exported="false" />
+        <!-- Away (contract 0.9.4): a rough position every few seconds after leaving the ski area. -->
+        <service
+            android:name=".tracker.AwayService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <!-- Auto start (contract 0.8.6): resort geofences. -->
         <receiver

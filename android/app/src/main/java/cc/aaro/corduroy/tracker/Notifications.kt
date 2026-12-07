@@ -23,6 +23,8 @@ object Notifications {
     const val ID_TRACKING = 1
     const val ID_STOPPED = 2
     const val ID_PROBLEM = 3
+    const val ID_AWAY = 4
+    const val CH_AWAY = "away"
 
     fun createChannels(context: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -30,6 +32,11 @@ object Notifications {
         nm.createNotificationChannel(
             NotificationChannel(CH_TRACKING, "Recording your day", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Shows while Hesh records your runs."
+                setShowBadge(false)
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_AWAY, "Sharing where you are", NotificationManager.IMPORTANCE_MIN).apply {
                 setShowBadge(false)
             },
         )
@@ -69,6 +76,18 @@ object Notifications {
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setContentIntent(openApp(context))
+            .build()
+
+    /** Away (contract 0.9.4): the quiet notice the location stream needs after leaving the ski area. */
+    fun away(context: Context) =
+        NotificationCompat.Builder(context, CH_AWAY)
+            .setSmallIcon(R.drawable.ic_stat_track)
+            .setContentTitle("Sharing where you are with your group")
+            .setOngoing(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(openApp(context))
             .build()
 

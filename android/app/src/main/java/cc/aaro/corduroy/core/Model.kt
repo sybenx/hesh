@@ -107,8 +107,8 @@ data class Tunables(
     /** Contract 0.9.1: how far a phone held by the hours rule must move before auto start runs, m. */
     val autoStartMoveM: Double = 150.0,
     val watchdogS: Long = 600,
-    /** Away (contract 0.9.4): one coarse location and live ping this often after leaving the ski area. */
-    val awayPingIntervalMs: Long = 240000,
+    /** Away (contract 0.9.4): coarse location stream rate, and a live ping per location, after leaving the ski area. */
+    val awayPingIntervalMs: Long = 10000,
     /** Away: a coarser location is not sent, m. */
     val awayMaxAccuracyM: Double = 2000.0,
     /** Away: staying within this distance of one spot... */

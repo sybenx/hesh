@@ -87,7 +87,7 @@ object Json {
             autoStartFromMin = o.optInt("auto_start_from_min", d.autoStartFromMin).coerceIn(0, 1439),
             autoStartMoveM = o.optDouble("auto_start_move_m", d.autoStartMoveM).takeIf { it.isFinite() && it >= 100 } ?: d.autoStartMoveM,
             watchdogS = o.optLong("watchdog_s", d.watchdogS).coerceAtLeast(60),
-            awayPingIntervalMs = o.optLong("away_ping_interval_ms", d.awayPingIntervalMs).coerceAtLeast(60_000),
+            awayPingIntervalMs = o.optLong("away_ping_interval_ms", d.awayPingIntervalMs).coerceAtLeast(5_000),
             awayMaxAccuracyM = o.optDouble("away_max_accuracy_m", d.awayMaxAccuracyM).takeIf { it.isFinite() && it > 0 } ?: d.awayMaxAccuracyM,
             awayStillM = o.optDouble("away_still_m", d.awayStillM).takeIf { it.isFinite() && it > 0 } ?: d.awayStillM,
             awayStillMin = o.optLong("away_still_min", d.awayStillMin).coerceAtLeast(1),

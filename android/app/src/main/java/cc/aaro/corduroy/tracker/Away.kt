@@ -1,11 +1,16 @@
 package cc.aaro.corduroy.tracker
 
 import android.annotation.SuppressLint
-import android.app.AlarmManager
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
+import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.location.Location
+import android.os.Build
+import android.os.HandlerThread
+import android.os.IBinder
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import cc.aaro.corduroy.core.AwayRules
 import cc.aaro.corduroy.core.AwayState
 import cc.aaro.corduroy.core.AwayStep
@@ -18,18 +23,17 @@ import cc.aaro.corduroy.core.Tunables
 import cc.aaro.corduroy.data.Api
 import cc.aaro.corduroy.data.Prefs
 import cc.aaro.corduroy.log.DebugLog
-import com.google.android.gms.location.CurrentLocationRequest
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
-import com.google.android.gms.tasks.Tasks
-import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
- * Away (contract 0.9.4), the phone side. After leaving the ski area the
- * tracker service is usually gone, so each ping is an inexact, Doze-friendly
- * alarm: one coarse location (no GPS window, no sensors), one live ping, the
- * next alarm. Nothing stays awake in between. The rules are in [AwayRules].
+ * Away (contract 0.9.4), the phone side: [AwayService] streams coarse
+ * locations and each one goes through [AwayRules] to a live ping. The state
+ * is saved so a restarted app picks it up again.
  */
 object Away {
     private const val KEY = "away"
@@ -48,7 +52,7 @@ object Away {
         val s = AwayRules.begin(System.currentTimeMillis(), dayOverAt, tunables(c)) ?: return
         DebugLog.log("Away: pings until the day is over")
         save(c, s)
-        alarm(c, s.nextAt)
+        AwayService.start(c)
     }
 
     /** Ends away; with [lastPing], one live ping without `away` says so. */
@@ -56,7 +60,7 @@ object Away {
         state(c) ?: return
         DebugLog.log("Away ended: $why")
         save(c, null)
-        alarm(c, null)
+        AwayService.stop(c)
         if (lastPing) thread(name = "away-end") { send(c.applicationContext, null) }
     }
 
@@ -75,65 +79,46 @@ object Away {
         return ping.copy(state = state, reason = why, away = at)
     }
 
-    private fun pi(c: Context) = PendingIntent.getBroadcast(
-        c,
-        11,
-        Intent(c, AwayReceiver::class.java),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
-
-    private fun alarm(c: Context, at: Long?) {
-        val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        if (at == null) {
-            am.cancel(pi(c)); return
-        }
-        // Inexact on purpose: Doze may stretch it, which is fine for a rough position.
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, maxOf(at, System.currentTimeMillis() + 5_000), pi(c))
-    }
-
-    /** One alarm's work, off the main thread. */
-    internal fun wake(c: Context) {
+    /** One location from the stream, on a worker thread. */
+    internal fun onLocation(c: Context, fix: Fix?) {
         val s = state(c) ?: return
         val prefs = Prefs(c)
         val tun = tunables(c)
-        val tracker = prefs.session().state
         if (prefs.token == null) {
             end(c, lastPing = false, why = "not joined"); return
         }
-        if (AwayRules.endedByRiding(tracker)) {
+        if (AwayRules.endedByRiding(prefs.session().state)) {
             end(c, lastPing = false, why = "riding again"); return
         }
-        val now = System.currentTimeMillis()
-        val battery = PhoneChecks.battery(c)
-        AwayRules.endBefore(s, now, battery, tun)?.let {
-            end(c, lastPing = true, why = it.name.lowercase()); return
-        }
-        val step = AwayRules.onLocation(s, coarseFix(c), System.currentTimeMillis(), battery, tun)
-        when (step) {
+        when (val step = AwayRules.onLocation(s, fix, System.currentTimeMillis(), PhoneChecks.battery(c), tun)) {
             is AwayStep.End -> end(c, lastPing = true, why = step.why.name.lowercase())
-            is AwayStep.Skip -> {
-                save(c, step.state); alarm(c, step.state.nextAt)
-            }
+            is AwayStep.Skip -> save(c, step.state)
             is AwayStep.Ping -> {
-                save(c, step.state); alarm(c, step.state.nextAt)
+                save(c, step.state)
                 send(c, step.at)
             }
         }
     }
 
+    /** Coarse updates every away_ping_interval_ms: network or low-power, never GPS. */
     @SuppressLint("MissingPermission")
-    private fun coarseFix(c: Context): Fix? {
-        if (!Health.hasCoarse(c) || !Health.hasBackground(c) || !Health.locationOn(c)) return null
+    internal fun stream(c: Context, callback: LocationCallback, looper: android.os.Looper): Boolean {
+        if (!Health.hasCoarse(c) || !Health.hasBackground(c)) return false
+        val every = tunables(c).awayPingIntervalMs
+        val req = LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, every)
+            .setMinUpdateIntervalMillis(every)
+            .setWaitForAccurateLocation(false)
+            .build()
         return runCatching {
-            val req = CurrentLocationRequest.Builder()
-                .setPriority(Priority.PRIORITY_BALANCED_POWER_ACCURACY)
-                .setDurationMillis(20_000)
-                .setMaxUpdateAgeMillis(60_000)
-                .build()
-            val loc = Tasks.await(LocationServices.getFusedLocationProviderClient(c).getCurrentLocation(req, null), 25, TimeUnit.SECONDS)
-            loc?.let { Fix(t = it.time, lat = it.latitude, lon = it.longitude, acc = if (it.hasAccuracy()) it.accuracy.toDouble() else null) }
-        }.onFailure { DebugLog.log("Away: no location (${it.javaClass.simpleName})") }.getOrNull()
+            LocationServices.getFusedLocationProviderClient(c).requestLocationUpdates(req, callback, looper)
+        }.isSuccess
     }
+
+    internal fun unstream(c: Context, callback: LocationCallback) {
+        runCatching { LocationServices.getFusedLocationProviderClient(c).removeLocationUpdates(callback) }
+    }
+
+    internal fun fix(l: Location) = Fix(t = l.time, lat = l.latitude, lon = l.longitude, acc = if (l.hasAccuracy()) l.accuracy.toDouble() else null)
 
     /** A live ping with the tracker's current state and [at] as `away` (none: away ended). Blocking. */
     private fun send(c: Context, at: Fix?) {
@@ -159,19 +144,66 @@ object Away {
     }
 }
 
-class AwayReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        DebugLog.init(context)
-        val done = goAsync()
-        val app = context.applicationContext
-        thread(name = "away") {
-            try {
-                Away.wake(app)
-            } catch (e: Exception) {
-                DebugLog.log("Away check failed: ${e.javaClass.simpleName}")
-            } finally {
-                done.finish()
+/**
+ * Away's own small location service: keeps a coarse location stream alive
+ * every away_ping_interval_ms (alarms can't wake that often), no GPS, no
+ * sensors, no wakelock. Stops itself once away has ended.
+ */
+class AwayService : Service() {
+    private lateinit var worker: HandlerThread
+    private var streaming = false
+    private val callback = object : LocationCallback() {
+        override fun onLocationResult(r: LocationResult) {
+            val l = r.lastLocation ?: return
+            Away.onLocation(applicationContext, Away.fix(l))
+            if (Away.state(applicationContext) == null) stopSelf()
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        DebugLog.init(this)
+        worker = HandlerThread("away").apply { start() }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val ok = runCatching {
+            ServiceCompat.startForeground(
+                this,
+                Notifications.ID_AWAY,
+                Notifications.away(this),
+                if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0,
+            )
+        }.onFailure { DebugLog.log("Away: could not go foreground (${it.javaClass.simpleName})") }.isSuccess
+        if (!ok || Away.state(this) == null) {
+            stopSelf(); return START_NOT_STICKY
+        }
+        if (!streaming) {
+            streaming = Away.stream(this, callback, worker.looper)
+            if (!streaming) {
+                DebugLog.log("Away: no location stream")
+                stopSelf(); return START_NOT_STICKY
             }
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        if (streaming) Away.unstream(this, callback)
+        worker.quitSafely()
+        super.onDestroy()
+    }
+
+    companion object {
+        fun start(c: Context) {
+            runCatching { ContextCompat.startForegroundService(c, Intent(c, AwayService::class.java)) }
+                .onFailure { DebugLog.log("Away: could not start (${it.javaClass.simpleName})") }
+        }
+
+        fun stop(c: Context) {
+            c.stopService(Intent(c, AwayService::class.java))
         }
     }
 }
