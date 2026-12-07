@@ -548,7 +548,7 @@ export function momentAlert(m: Moment, nameOf: (id: string) => string, imperial:
     case 'made_it_down': what = 'Top to bottom'; line = m.place ? `${m.place}, ${height(v)}` : height(v); break;
     case 'met_up': what = 'Met up'; line = m.place ? `Near ${m.place}` : null; break;
     case 'milestone':
-      if (m.what === 'vertical') { what = `${height(v)} down today`; line = null; break; }
+      if (m.what === 'vertical') { what = `${height(v)} downhill today`; line = null; break; }
       if (m.what === 'runs') { what = `${v} runs today`; line = null; break; }
       if (m.what === 'days') { what = `${v} days on the snow`; line = null; break; }
       return null;

@@ -40,7 +40,7 @@ export function momentText(m: Moment): { what: string; line: string | null } | n
     case 'met_up':
       return { what: 'Met up', line: m.place ? `Near ${m.place}` : null };
     case 'milestone':
-      if (m.what === 'vertical') return { what: `${fmt.height(v)} down today`, line: null };
+      if (m.what === 'vertical') return { what: `${fmt.height(v)} downhill today`, line: null };
       if (m.what === 'runs') return { what: `${v} runs today`, line: null };
       if (m.what === 'days') return { what: `${v} days on the snow`, line: null };
       return null;
