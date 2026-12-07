@@ -43,11 +43,16 @@ export class Hub {
     if (!c.res.writableEnded) c.res.write(Hub.frame(ev));
   }
 
-  broadcast(groupId: string, ev: StreamEvent): void {
+  /**
+   * [members]: a fuller copy of [ev] for connections opened with this group's
+   * token (contract 0.9.4, `LastSeen.away`). Everyone else, and listeners, get [ev].
+   */
+  broadcast(groupId: string, ev: StreamEvent, members?: StreamEvent): void {
     const set = this.groups.get(groupId);
     if (set) {
       const frame = Hub.frame(ev);
-      for (const c of set) if (!c.res.writableEnded) c.res.write(frame);
+      const memberFrame = members ? Hub.frame(members) : frame;
+      for (const c of set) if (!c.res.writableEnded) c.res.write(c.riderId ? memberFrame : frame);
     }
     for (const l of this.listeners) {
       try { l(groupId, ev); } catch { /* a listener never breaks the stream */ }

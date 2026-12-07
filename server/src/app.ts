@@ -6,6 +6,7 @@ import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { deviceToken, loadSecret, tokenFromHeader, tokenHash } from './auth.js';
+import { randomUUID } from 'node:crypto';
 import type { Config } from './config.js';
 import { API_VERSION, errorDetails, validator, type ErrorCode, type LivePing } from './contract.js';
 import { buildDay, todaysLastSeen } from './day.js';
@@ -29,6 +30,7 @@ import { SkiAreaIndex } from './skiareas.js';
 import { MapBuilds } from './mapbuilds.js';
 import { Filing } from './filing.js';
 import { LiveMatcher } from './live.js';
+import { Links } from './link.js';
 
 export interface Ctx {
   cfg: Config;
@@ -47,6 +49,13 @@ export interface Ctx {
   /** Set in buildApp (0.9.0). */
   skiAreas?: SkiAreaIndex;
   mapBuilds?: MapBuilds;
+}
+
+/** The link code from the path, checked like the contract's LinkCode. */
+function linkCode(params: unknown): string {
+  const code = (params as { code?: string }).code ?? '';
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(code)) throw new ApiError(404, 'not_found', 'This code has run out. Show a new one.');
+  return code;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -182,6 +191,7 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
   const mappedResorts = () => store.listResorts().filter((r) => existsSync(join(packageDir(cfg.packagesDir, r.id), 'boundary.geojson')));
   /** Trips at a hidden resort (a test area) show only to the group's organizers. */
   const tripVisible = (trip: TripRow, a: Auth | undefined) => !store.getResort(trip.resort_id)?.hidden || isOrganizer(a, trip.group_id);
+  const links = new Links();
   const limiter = new CodeLimiter(cfg.codeAttempts, cfg.codeWindowMs, cfg.codeGlobalAttempts);
   const vapid = loadVapid(cfg.dataDir);
   const transport = opts.pushTransport ?? await defaultTransport(vapid, cfg.vapidSubject, findServiceAccount(cfg.dataDir, cfg.fcmServiceAccount ?? undefined), app.log);
@@ -339,6 +349,29 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
       return { token, rider, device_id: deviceId, group: store.groupView(g), group_code: g.code ?? null };
     });
 
+    // Scan to sign in (0.9.4): a browser shows a QR code, a signed-in phone approves it.
+    api.post('/api/link', async (req) => links.start(ipBucket(req.ip)));
+
+    api.post('/api/link/:code/approve', async (req, reply) => {
+      const a = auth(req);
+      links.approve(linkCode(req.params), a.rider.id);
+      return reply.code(204).send();
+    });
+
+    api.post('/api/link/:code/check', async (req) => {
+      const body = check<{ secret: string }>('LinkCheck', req.body);
+      const r = links.check(linkCode(req.params), body.secret);
+      if (r.state === 'waiting') return { state: 'waiting' };
+      const rider = store.getRider(r.riderId);
+      const g = rider ? store.getGroup(rider.group_id) : undefined;
+      if (!rider || !g) throw new ApiError(404, 'not_found', 'This code has run out. Show a new one.');
+      // A device of its own for the approving rider, as a second-device join would make.
+      const deviceId = randomUUID();
+      const token = deviceToken(ctx.secret, deviceId);
+      store.createDevice(deviceId, rider.id, 'web', null, tokenHash(token));
+      return { state: 'done', join: { token, rider: store.riderView(rider), device_id: deviceId, group: store.groupView(g), group_code: g.code ?? null } };
+    });
+
     api.get('/api/me', async (req) => {
       const a = auth(req);
       return { rider: store.riderView(a.rider), device_id: a.device.id, platform: a.device.platform, group: store.groupView(a.group), group_code: a.group.code ?? null };
@@ -385,7 +418,7 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
     api.post('/api/live', async (req, reply) => {
       const a = auth(req);
       const ping = check<LivePing>('LivePing', req.body);
-      ingest.live(a.rider, a.group, { t: ping.t, batt: ping.batt, state: ping.state, reason: ping.reason, low_power: ping.low_power, fault: ping.fault, resort_id: ping.resort_id, fix: ping.fix }, SRC.phone);
+      ingest.live(a.rider, a.group, { t: ping.t, batt: ping.batt, state: ping.state, reason: ping.reason, low_power: ping.low_power, fault: ping.fault, resort_id: ping.resort_id, fix: ping.fix, away: ping.away }, SRC.phone);
       return reply.code(204).send();
     });
 
@@ -460,13 +493,13 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
         ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}),
       });
       res.flushHeaders?.();
-      // A token from this group adds private media to the stream.
+      // A token from this group adds private media and where riders are after leaving (0.9.4).
       const client = { res, groupId: g.id, riderId: a && a.group.id === g.id ? a.rider.id : null };
       const snapshot: Record<string, unknown> = {
         type: 'snapshot',
         server_time: now,
         riders: store.ridersOf(g.id).map((r) => store.riderView(r)),
-        last_seen: todaysLastSeen(db, store, ingest, ctx.filing, g.id, fallbackTz(current ?? store.tripsOf(g.id)[0] ?? null), now),
+        last_seen: todaysLastSeen(db, store, ingest, ctx.filing, g.id, fallbackTz(current ?? store.tripsOf(g.id)[0] ?? null), now, client.riderId !== null),
       };
       if (current) snapshot.trip = store.tripView(current, now);
       hub.send(client, snapshot as never);

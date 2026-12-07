@@ -179,7 +179,7 @@ export function onSnowMs(segs: Array<Pick<Segment, 'type' | 'start' | 'end'>>): 
  * of the rider's session resort, else of the resort their dot is in, else
  * `fallbackTz` (the group's current or latest trip).
  */
-export function todaysLastSeen(db: DB, store: Store, ingest: Ingest, filing: Filing, groupId: string, fallbackTz: string | null, now = Date.now()): LastSeen[] {
+export function todaysLastSeen(db: DB, store: Store, ingest: Ingest, filing: Filing, groupId: string, fallbackTz: string | null, now = Date.now(), members = false): LastSeen[] {
   const group = store.getGroup(groupId)!;
   const tun = store.tunables(group);
   const rows = db.prepare(`SELECT l.* FROM last_seen l JOIN riders r ON r.id = l.rider_id WHERE r.group_id = ?`).all(groupId) as LastSeenRow[];
@@ -192,7 +192,7 @@ export function todaysLastSeen(db: DB, store: Store, ingest: Ingest, filing: Fil
     }
     tz ??= fallbackTz ?? 'UTC';
     if (localDate(row.t, tz) !== localDate(now, tz)) continue;
-    out.push(ingest.view(row, tun, now));
+    out.push(ingest.view(row, tun, now, members));
   }
   return out;
 }

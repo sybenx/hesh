@@ -325,6 +325,12 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE day_stats ADD COLUMN proc_version INTEGER NOT NULL DEFAULT 0;
   `,
+  // 13: contract 0.9.5. Where a rider is after leaving the ski area (live
+  // only, never a track point), and when the server got it.
+  `
+  ALTER TABLE last_seen ADD COLUMN away TEXT;
+  ALTER TABLE last_seen ADD COLUMN away_at INTEGER;
+  `,
 ];
 
 /** Opens the database and brings it up to date (`upTo`: stop at that version, for tests). */

@@ -45,6 +45,9 @@ export interface LastSeenRow {
   anchor_lon: number | null;
   moved_at: number | null;
   stale: number;
+  /** Contract 0.9.4: the latest `LivePing.away` (JSON) and when it arrived. */
+  away?: string | null;
+  away_at?: number | null;
   /** When the rider entered `state`; kept across pings in the same state. */
   state_since: number | null;
   /** Why the phone cannot record right now (TrackerFault); cleared by the next ping without one. */
@@ -88,15 +91,15 @@ export class Ingest {
     );
     this.upsertLastSeen = db.prepare(
       `INSERT INTO last_seen (rider_id, t, state, reason, low_power, batt, fix, src, anchor_lat, anchor_lon, moved_at, stale, state_since, fault,
-         resort_id, speed_mps, activity, recording_since, day_over_at, arrived_at)
+         resort_id, speed_mps, activity, recording_since, day_over_at, arrived_at, away, away_at)
        VALUES (@rider_id, @t, @state, @reason, @low_power, @batt, @fix, @src, @anchor_lat, @anchor_lon, @moved_at, 0, @state_since, @fault,
-         @resort_id, @speed_mps, @activity, @recording_since, @day_over_at, @arrived_at)
+         @resort_id, @speed_mps, @activity, @recording_since, @day_over_at, @arrived_at, @away, @away_at)
        ON CONFLICT(rider_id) DO UPDATE SET t = excluded.t, state = excluded.state, reason = excluded.reason,
          low_power = excluded.low_power, batt = excluded.batt, fix = excluded.fix, src = excluded.src,
          anchor_lat = excluded.anchor_lat, anchor_lon = excluded.anchor_lon, moved_at = excluded.moved_at, stale = 0,
          state_since = excluded.state_since, fault = excluded.fault, resort_id = excluded.resort_id, speed_mps = excluded.speed_mps,
          activity = excluded.activity, recording_since = excluded.recording_since, day_over_at = excluded.day_over_at,
-         arrived_at = excluded.arrived_at`,
+         arrived_at = excluded.arrived_at, away = excluded.away, away_at = excluded.away_at`,
     );
   }
 
@@ -274,7 +277,7 @@ export class Ingest {
   }
 
   /** A live ping: store its fix as a phone point and update last seen. */
-  live(rider: RiderRow, group: GroupRow, ping: { t?: number; batt: number | null; state: TrackerState; reason?: StopReason; low_power?: boolean; fault?: string; resort_id?: string; fix?: Point }, src: SrcCode): LastSeen {
+  live(rider: RiderRow, group: GroupRow, ping: { t?: number; batt: number | null; state: TrackerState; reason?: StopReason; low_power?: boolean; fault?: string; resort_id?: string; fix?: Point; away?: Point }, src: SrcCode): LastSeen {
     const now = Date.now();
     const prev = this.getLastSeen(rider.id);
     let fixJson = prev?.fix ?? null;
@@ -296,6 +299,20 @@ export class Ingest {
       }
     }
     if (ping.state === 'waiting') fixJson = null;
+    // Away (0.9.4): where the phone is after leaving, shown live, never stored as a point.
+    let away = prev?.away ?? null;
+    let awayAt = prev?.away_at ?? null;
+    const awayAllowed = !ping.fix && (ping.state === 'waiting' || (ping.state === 'stopped' && ping.reason === 'boundary'));
+    const tunAway = this.store.tunables(group);
+    const awayMaxAcc = tunAway.away_max_accuracy_m ?? (TUNABLE_DEFAULTS.away_max_accuracy_m as number);
+    if (ping.away && awayAllowed && validTime(ping.away.t, now) && !(ping.away.acc !== undefined && ping.away.acc > awayMaxAcc)) {
+      away = JSON.stringify(ping.away);
+      awayAt = now;
+    } else if (!ping.away && ping.state !== 'waiting') {
+      // Riding again, or the phone's last away ping (stopped, no away): the dot goes.
+      away = null;
+      awayAt = null;
+    }
     // Riding at the session resort files the ride day even before a point lands.
     const resort = this.filing.resortById(ping.resort_id);
     if (ping.state === 'riding' && resort) {
@@ -318,6 +335,8 @@ export class Ingest {
       // Same state as before: keep when it began. A change: when the phone sent it.
       state_since: prev && prev.state === ping.state && prev.state_since !== null ? prev.state_since : Math.min(ping.t ?? now, now),
       fault: ping.fault ?? null,
+      away,
+      away_at: awayAt,
     };
     const tun = this.store.tunables(group);
     const at = Math.min(ping.t ?? now, now);
@@ -332,9 +351,8 @@ export class Ingest {
     // Back to waiting before a lift ride: everything since arrival was a drive-by.
     if (ping.state === 'waiting' && session.continues && wasOn && prev?.arrived_at) this.driveBy(rider, prev.arrived_at - DRIVE_BY_LEAD_MS, at);
     this.upsertLastSeen.run(row);
-    const view = this.view(row, tun, now);
-    this.hub.broadcast(group.id, { type: 'ping', ping: view });
-    return view;
+    this.broadcastPing(group.id, row, tun, now);
+    return this.view(row, tun, now);
   }
 
   /**
@@ -435,9 +453,17 @@ export class Ingest {
     };
   }
 
-  /** The contract view of a row, with the fix only when it is from today at its resort. */
-  view(row: LastSeenRow, tun: StaleTunables, now = Date.now()): LastSeen {
-    return lastSeenView(row, tun, now, this.fixToday(row, now));
+  /**
+   * The contract view of a row, with the fix only when it is from today at its
+   * resort. `away` only with [members] (0.9.4): a reader holding this group's token.
+   */
+  view(row: LastSeenRow, tun: StaleTunables, now = Date.now(), members = false): LastSeen {
+    return lastSeenView(row, tun, now, this.fixToday(row, now), members);
+  }
+
+  /** A ping to every open map: group members get `away`, everyone else never does. */
+  private broadcastPing(groupId: string, row: LastSeenRow, tun: StaleTunables, now: number): void {
+    this.hub.broadcast(groupId, { type: 'ping', ping: this.view(row, tun, now) }, { type: 'ping', ping: this.view(row, tun, now, true) });
   }
 
   /** Whether a fix time is today, in the timezone of the resort the row's fix lies in. */
@@ -483,8 +509,8 @@ export class Ingest {
         state_since: prev?.state === 'stopped' && prev.state_since !== null ? prev.state_since : Math.min(p.t, now),
         fault: null, resort_id: prev?.resort_id ?? null, speed_mps: null, activity: null, recording_since: null, day_over_at: null, arrived_at: null,
       };
-      this.upsertLastSeen.run(row);
-      this.hub.broadcast(group.id, { type: 'ping', ping: this.view(row, tun, now) });
+      this.upsertLastSeen.run({ away: null, away_at: null, ...row });
+      this.broadcastPing(group.id, row, tun, now);
       return;
     }
     const before = this.prevFix(rider.id, p.t);
@@ -505,8 +531,8 @@ export class Ingest {
     };
     const session = this.session(prev, state, Math.min(p.t, now), now);
     Object.assign(row, this.liveFields(state, p, before, this.filing.resortAt(p.lon, p.lat), prev, session.since, tun, now));
-    this.upsertLastSeen.run(row);
-    this.hub.broadcast(group.id, { type: 'ping', ping: this.view(row, tun, now) });
+    this.upsertLastSeen.run({ away: null, away_at: null, ...row });
+    this.broadcastPing(group.id, row, tun, now);
   }
 
   getLastSeen(riderId: string): LastSeenRow | undefined {
@@ -531,13 +557,13 @@ export class Ingest {
       }
       if (isStale(row, tun, now)) {
         this.db.prepare('UPDATE last_seen SET stale = 1 WHERE rider_id = ? AND t = ?').run(row.rider_id, row.t);
-        this.hub.broadcast(row.group_id, { type: 'ping', ping: lastSeenView({ ...row, stale: 1 }, tun, now, this.fixToday(row, now)) });
+        this.broadcastPing(row.group_id, { ...row, stale: 1 }, tun, now);
       }
     }
   }
 }
 
-export type StaleTunables = Pick<Tunables, 'stale_after_s' | 'paused_stale_after_s'>;
+export type StaleTunables = Pick<Tunables, 'stale_after_s' | 'paused_stale_after_s' | 'away_hide_after_s'>;
 
 function inDriveBy(list: Array<[number, number]>, t: number): boolean {
   return list.some(([s, e]) => t >= s && t <= e);
@@ -549,7 +575,7 @@ export function isStale(row: { t: number; state: string }, tun: StaleTunables, n
   return now - row.t > limitS * 1000;
 }
 
-export function lastSeenView(row: LastSeenRow, tun: StaleTunables, now = Date.now(), fixDay?: (t: number) => boolean): LastSeen {
+export function lastSeenView(row: LastSeenRow, tun: StaleTunables, now = Date.now(), fixDay?: (t: number) => boolean, members = false): LastSeen {
   const out: LastSeen = {
     rider_id: row.rider_id,
     t: row.t,
@@ -566,6 +592,10 @@ export function lastSeenView(row: LastSeenRow, tun: StaleTunables, now = Date.no
     if (!fixDay || fixDay(fix.t)) out.fix = fix;
   }
   if (row.resort_id) out.resort_id = row.resort_id;
+  if (members && row.away && row.away_at !== null && row.away_at !== undefined) {
+    const hideMs = (tun.away_hide_after_s ?? (TUNABLE_DEFAULTS.away_hide_after_s as number)) * 1000;
+    if (now - row.away_at < hideMs) out.away = JSON.parse(row.away) as Point;
+  }
   if (row.state === 'riding' && !out.stale) {
     if (row.speed_mps !== null && row.speed_mps !== undefined) out.speed_mps = row.speed_mps;
     if (row.activity) out.activity = JSON.parse(row.activity) as LiveActivity;
