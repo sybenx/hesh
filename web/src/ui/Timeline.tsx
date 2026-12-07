@@ -292,7 +292,10 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
   const strip = rows && stripRiders().length > 0;
   // The day is over: its highlights a tap away (in place of LIVE, which says little by then).
   const hl = highlightsReady();
-  const followBtn = showFollowRiders(s.autoCamera) && !!s.pkg && !(s.highlights && !s.highlights.done);
+  // One rider followed by choice (the chip at the top names them, its X ends it):
+  // Follow riders waits till then, so the two never sit side by side.
+  const chosen = s.following && !s.followAuto && s.followIds.length > 0;
+  const followBtn = showFollowRiders(s.autoCamera) && !!s.pkg && !(s.highlights && !s.highlights.done) && !chosen;
   const win = !live && strip ? barWindow(T, lo, hi) : null;
   const back = win ? stepTarget(-1, win, lo, hi) : null;
   const on = win ? stepTarget(1, win, lo, hi) : null;
