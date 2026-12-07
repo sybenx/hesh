@@ -131,6 +131,7 @@ export function drawRiders() {
   placeTags(placed);
   for (const [id, e] of dots) if (!seenDots.has(id)) { e.marker.remove(); dots.delete(id); }
   for (const [k, e] of groups) if (!seenGroups.has(k)) { e.marker.remove(); groups.delete(k); }
+  for (const k of groupOrder.keys()) if (!seenGroups.has(k)) groupOrder.delete(k);
 }
 
 interface Placed { e: Entry; x: number; y: number; w: number; keep: boolean; group: boolean }
@@ -196,11 +197,38 @@ function drawDot(it: Item, live: boolean) {
   i.style.display = sub.text ? '' : 'none';
 }
 
+/**
+ * Each drawn bubble's order of riders, by who is in it. A bubble keeps its
+ * order while the same riders are in it, so faces and speeds never swap
+ * places when two of them ride at about the same speed. A new bubble starts
+ * fastest first; one that grew or shrank keeps the order of the bubble most
+ * of them came from, with newcomers at the end. Only bubbles on the map are
+ * kept (drawRiders drops the rest).
+ */
+const groupOrder = new Map<string, string[]>();
+
+const bySpeed = (a: Item, b: Item) => (b.now.spd ?? -1) - (a.now.spd ?? -1) || a.r.name.localeCompare(b.r.name);
+
+function orderOf(k: string, c: Item[]): string[] {
+  const had = groupOrder.get(k);
+  if (had) return had;
+  const inC = (id: string) => c.some((m) => m.id === id);
+  let from: string[] | undefined, most = 0;
+  for (const o of groupOrder.values()) {
+    let n = 0;
+    for (const id of o) if (inC(id)) n++;
+    if (n > most) { most = n; from = o; }
+  }
+  const fresh = [...c].sort(bySpeed).map((m) => m.id);
+  const order = from ? [...from.filter(inC), ...fresh.filter((id) => !from!.includes(id))] : fresh;
+  groupOrder.set(k, order);
+  return order;
+}
+
 function drawGroup(c: Item[], live: boolean): string {
-  // Fastest first, the same order as the speeds in the tag.
-  const members = [...c].sort((a, b) => (b.now.spd ?? -1) - (a.now.spd ?? -1) || a.r.name.localeCompare(b.r.name));
-  const ids = members.map((m) => m.id);
-  const k = [...ids].sort().join(',');
+  const k = c.map((m) => m.id).sort().join(',');
+  // In the bubble's own steady order; the speeds in the tag follow it.
+  const members = orderOf(k, c).map((id) => c.find((m) => m.id === id)!);
   let lon = 0, lat = 0;
   for (const m of members) { lon += m.now.pos!.lon; lat += m.now.pos!.lat; }
   lon /= members.length; lat /= members.length;
