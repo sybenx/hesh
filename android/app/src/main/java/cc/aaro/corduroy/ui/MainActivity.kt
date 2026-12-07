@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         takeTestServer(intent)
         takeMapPath(intent)
+        takeLink(intent)
         setContent { CorduroyTheme { App() } }
         Updater.start(this)
         takeInstall(intent)
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         takeMapPath(intent)
+        takeLink(intent)
         takeInstall(intent)
     }
 
@@ -97,6 +99,12 @@ class MainActivity : ComponentActivity() {
     /** A chat alert was tapped: open the map where it points. */
     private fun takeMapPath(i: android.content.Intent?) {
         i?.getStringExtra(cc.aaro.corduroy.tracker.Notifications.EXTRA_MAP_PATH)?.let { ConfigHub.mapPath.value = it }
+    }
+
+    /** Scan to sign in: a joined phone opens the approve page in its map; otherwise the app just opens. */
+    private fun takeLink(i: android.content.Intent?) {
+        val path = cc.aaro.corduroy.core.Bridge.linkPath(i?.dataString) ?: return
+        if (Prefs(this).joined) ConfigHub.mapPath.value = path
     }
 
     override fun onResume() {

@@ -32,6 +32,15 @@ object Bridge {
         p.startsWith("/") && !p.startsWith("//") && '\\' !in p && p.length <= 2048 && p.none { it.isWhitespace() || it.isISOControl() }
     }
 
+    /**
+     * Scan to sign in (contract 0.9.4): `hesh://link/<code>` becomes the map
+     * page `/link/<code>`; anything else is null.
+     */
+    fun linkPath(uri: String?): String? {
+        val m = Regex("^hesh://link/([A-Za-z0-9_-]{16,64})/?$", RegexOption.IGNORE_CASE).find(uri?.trim() ?: return null) ?: return null
+        return "/link/" + m.groupValues[1]
+    }
+
     /** `appInfo()`: the app's own rows in the web's You. */
     fun appInfo(
         versionName: String,

@@ -87,6 +87,10 @@ object Json {
             autoStartFromMin = o.optInt("auto_start_from_min", d.autoStartFromMin).coerceIn(0, 1439),
             autoStartMoveM = o.optDouble("auto_start_move_m", d.autoStartMoveM).takeIf { it.isFinite() && it >= 100 } ?: d.autoStartMoveM,
             watchdogS = o.optLong("watchdog_s", d.watchdogS).coerceAtLeast(60),
+            awayPingIntervalMs = o.optLong("away_ping_interval_ms", d.awayPingIntervalMs).coerceAtLeast(60_000),
+            awayMaxAccuracyM = o.optDouble("away_max_accuracy_m", d.awayMaxAccuracyM).takeIf { it.isFinite() && it > 0 } ?: d.awayMaxAccuracyM,
+            awayStillM = o.optDouble("away_still_m", d.awayStillM).takeIf { it.isFinite() && it > 0 } ?: d.awayStillM,
+            awayStillMin = o.optLong("away_still_min", d.awayStillMin).coerceAtLeast(1),
         )
     }
 
@@ -129,7 +133,30 @@ object Json {
         p.fault?.let { put("fault", it.wire) }
         p.resortId?.let { put("resort_id", it) }
         p.fix?.let { put("fix", point(it)) }
+        if (p.fix == null && (p.state == TrackerState.WAITING || p.state == TrackerState.STOPPED)) {
+            p.away?.let { put("away", point(it)) }
+        }
     }
+
+    fun away(a: AwayState): String = JSONObject().apply {
+        put("ends_at", a.endsAt)
+        put("next_at", a.nextAt)
+        a.spot?.let { put("spot", point(it)) }
+        put("spot_since", a.spotSince)
+        a.last?.let { put("last", point(it)) }
+    }.toString()
+
+    fun parseAway(text: String): AwayState? = runCatching {
+        val o = JSONObject(text)
+        fun fix(k: String) = o.optJSONObject(k)?.let { Fix(it.getLong("t"), it.getDouble("lat"), it.getDouble("lon"), acc = if (it.has("acc")) it.getDouble("acc") else null) }
+        AwayState(
+            endsAt = o.getLong("ends_at"),
+            nextAt = o.optLong("next_at", 0),
+            spot = fix("spot"),
+            spotSince = o.optLong("spot_since", 0),
+            last = fix("last"),
+        )
+    }.getOrNull()
 
     fun event(e: StateEvent): JSONObject = JSONObject().apply {
         put("id", e.id)

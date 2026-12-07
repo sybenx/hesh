@@ -96,6 +96,14 @@ class FakePorts : TrackerPorts {
     override fun finished() {
         finishedCount++
     }
+    val awayBegins = mutableListOf<Long>()
+    val awayEnds = mutableListOf<Boolean>()
+    override fun awayBegin(dayOverAt: Long) {
+        awayBegins += dayOverAt
+    }
+    override fun awayEnd(lastPing: Boolean) {
+        awayEnds += lastPing
+    }
     override fun log(msg: String) {
         logs += msg
     }
@@ -641,6 +649,24 @@ class TrackerMachineTest {
         assertEquals(TrackerState.STOPPED, last.state)
         assertEquals(StopReason.BOUNDARY, last.reason)
         assertEquals(StopReason.BOUNDARY, ports.events.last().reason)
+        // 0.9.4: away pings until the left resort's day is over.
+        assertEquals(listOf(m.session.dayOverAt), ports.awayBegins)
+        assertTrue(m.session.dayOverAt > clock.now())
+    }
+
+    @Test fun stopByTheRiderEndsAwayWithTheTrackersOwnPing() {
+        started()
+        assertEquals("starting to ride ends away silently", listOf(false), ports.awayEnds)
+        ports.awayEnds.clear()
+        m.stopByUser()
+        assertEquals(listOf(false), ports.awayEnds)
+        assertTrue(ports.awayBegins.isEmpty())
+        // Nothing running: the away side sends its own last ping.
+        m.stopByUser()
+        assertEquals(listOf(false, true), ports.awayEnds)
+        // Auto start's wait ended by leaving the area is not the rider.
+        m.stopByUser(byRider = false)
+        assertEquals(2, ports.awayEnds.size)
     }
 
     @Test fun leavingWithAutoStartWaitsForTheWayBackUp() {
@@ -658,6 +684,8 @@ class TrackerMachineTest {
         m.tick()
         m.onFix(fix())
         assertTrue(m.session.state.active)
+        assertEquals(1, ports.awayBegins.size)
+        assertEquals("riding again ends away silently", false, ports.awayEnds.last())
     }
 
     @Test fun badAccuracyFixesOutsideDoNothing() {
@@ -1434,6 +1462,7 @@ class TrackerMachineTest {
         assertFalse(ports.gpsOn)
         assertNull(m.resort)
         assertNull(m.session.resortId)
+        assertEquals("a drive-by starts away pings too", 1, ports.awayBegins.size)
         assertTrue("nothing from outside is recorded", ports.recorded.all { (peak.pastEdgeM(it.lat, it.lon) ?: 1.0) <= 0 })
         // On to Other Ridge: the session resort is chosen again on arrival.
         waitUntilNotWaiting(::atRidge, max = 50)

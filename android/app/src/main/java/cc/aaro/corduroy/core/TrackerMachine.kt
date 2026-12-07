@@ -58,6 +58,16 @@ interface TrackerPorts {
      */
     fun waitAfterLeaving(): Boolean = false
 
+    /**
+     * Away (contract 0.9.4): the outside rule ended a real session or a
+     * drive-by. Keep the group posted on where the phone is until [dayOverAt]
+     * (the left resort's day over), with no track.
+     */
+    fun awayBegin(dayOverAt: Long) {}
+
+    /** Away ends: by the rider ([lastPing] true: one ping without `away`), or silently as a session rides again. */
+    fun awayEnd(lastPing: Boolean) {}
+
     /** Tracking ended: release GPS, sensors and the foreground service. */
     fun finished()
 
@@ -386,6 +396,7 @@ class TrackerMachine(
         val okDate = batteryOkAcross(prev.batteryOkDate, riderDate(now), resortDate(r, now) ?: plan.skiDay.toString())
         resort = r
         ports.saveResort(r)
+        ports.awayEnd(lastPing = false)
         val good = isGood(fix)
         val past = r.pastEdgeM(fix.lat, fix.lon) ?: Double.MAX_VALUE
         val b = battery.read()
@@ -506,8 +517,10 @@ class TrackerMachine(
 
     // ------------------------------------------------------------------ inputs
 
-    /** STOP, Stop for today, or Cancel while waiting. */
-    fun stopByUser() {
+    /** STOP, Stop for today, or Cancel while waiting. [byRider] false: auto start's wait ended by leaving the area. */
+    fun stopByUser(byRider: Boolean = true) {
+        // The tracker's own stopped ping, without `away`, is the last one; nothing running sends its own.
+        if (byRider) ports.awayEnd(lastPing = !session.state.running)
         when {
             session.state == TrackerState.WAITING -> stopWaiting(StopReason.USER)
             session.state.active -> stop(StopReason.USER)
@@ -1035,6 +1048,7 @@ class TrackerMachine(
         val s = session
         val place = resort?.name ?: s.resortName.ifBlank { "the resort" }
         ports.log("Left $place before riding a lift: a drive-by, waiting for the next resort")
+        if (s.dayOverAt > now) ports.awayBegin(s.dayOverAt)
         enterWaiting(now, "Drove past $place", leftResortId = s.resortId)
     }
 
@@ -1091,6 +1105,7 @@ class TrackerMachine(
             batteryOkDate = batteryOkAcross(s.batteryOkDate, riderDate(now), phoneDate(now)),
         )
         ports.log("Stopped: ${reason.wire}")
+        if (reason == StopReason.BOUNDARY && s.dayOverAt > now) ports.awayBegin(s.dayOverAt)
         ports.gps(false, 0)
         ports.motion(false)
         if (!held) announce(at = endedAt)

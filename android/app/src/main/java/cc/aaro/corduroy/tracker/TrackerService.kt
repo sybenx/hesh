@@ -223,7 +223,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
                 prefs.autoWaiting = false
                 when {
                     starting -> cancelStart()
-                    machine.session.state == TrackerState.WAITING -> machine.stopByUser()
+                    machine.session.state == TrackerState.WAITING -> machine.stopByUser(byRider = false)
                     !machine.session.state.running -> finishNow()
                 }
             }
@@ -232,7 +232,10 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
                 when {
                     starting -> cancelStart()
                     machine.session.state.running -> machine.stopByUser()
-                    else -> finishNow()
+                    else -> {
+                        Away.end(this, lastPing = true, why = "stopped by the rider")
+                        finishNow()
+                    }
                 }
             }
             ACTION_TICK -> {
@@ -323,6 +326,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
         if (machine.session.state.running) {
             machine.stopByUser() // saves and shows it; its finished() ends the service
         } else {
+            Away.end(this, lastPing = true, why = "stopped by the rider")
             publish()
             finishNow()
         }
@@ -791,7 +795,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
             then?.let(::afterPing)
             return
         }
-        val body = Json.live(ping)
+        val body = Json.live(Away.decorate(this, ping))
         // Two 15 s timeouts, plus any ping still ahead of it in the lane.
         netLock.acquire(45_000)
         io.launch(pingLane) {
@@ -852,6 +856,10 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
     }
 
     override fun wakeAt(t: Long?) = Alarms.set(this, t)
+
+    override fun awayBegin(dayOverAt: Long) = Away.begin(this, dayOverAt)
+
+    override fun awayEnd(lastPing: Boolean) = Away.end(this, lastPing, if (lastPing) "stopped by the rider" else "riding again")
 
     override fun finished() {
         main.post { finishNow() }

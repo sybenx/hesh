@@ -107,6 +107,14 @@ data class Tunables(
     /** Contract 0.9.1: how far a phone held by the hours rule must move before auto start runs, m. */
     val autoStartMoveM: Double = 150.0,
     val watchdogS: Long = 600,
+    /** Away (contract 0.9.4): one coarse location and live ping this often after leaving the ski area. */
+    val awayPingIntervalMs: Long = 240000,
+    /** Away: a coarser location is not sent, m. */
+    val awayMaxAccuracyM: Double = 2000.0,
+    /** Away: staying within this distance of one spot... */
+    val awayStillM: Double = 400.0,
+    /** ...for this many minutes ends away pings. */
+    val awayStillMin: Long = 30,
 )
 
 /**
@@ -178,6 +186,8 @@ data class LivePing(
     val fault: TrackerFault? = null,
     /** The session resort (contract 0.5). */
     val resortId: String? = null,
+    /** Away (contract 0.9.4): where the phone is after leaving the ski area. Never with [fix]. */
+    val away: Fix? = null,
 )
 
 /** A `state` event as the contract's `EventIn`. */

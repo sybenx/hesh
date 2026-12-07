@@ -55,6 +55,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Scan to sign in (contract 0.9.4): hesh://link/<code> opens the approve page in the map. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="hesh" android:host="link" />
+            </intent-filter>
         </activity>
 
         <service
@@ -74,6 +81,11 @@
 
         <receiver
             android:name=".tracker.AlarmReceiver"
+            android:exported="false" />
+
+        <!-- Away (contract 0.9.4): a rough position now and then after leaving the ski area. -->
+        <receiver
+            android:name=".tracker.AwayReceiver"
             android:exported="false" />
 
         <!-- Auto start (contract 0.8.6): resort geofences. -->
