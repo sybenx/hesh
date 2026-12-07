@@ -12,6 +12,7 @@ import type { MessageIn } from './messages.js';
 import type { Auth, GroupRow } from './store.js';
 import { isDate } from './time.js';
 import { loadVapid } from './push.js';
+import { DEVICE_LOG_MAX_BYTES, saveDeviceLog } from './device-log.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Upload chunks are at most max_chunk_bytes (8 MiB); this leaves room for retuning. */
@@ -275,6 +276,15 @@ export async function registerMediaChatRoutes(app: FastifyInstance, ctx: Ctx, h:
         reply.header('Upload-Offset', String(status.offset));
         return res;
       } catch (err) { apiError(err); }
+    });
+
+    raw.post('/api/device/log', { bodyLimit: DEVICE_LOG_MAX_BYTES }, async (req, reply) => {
+      const a = h.auth(req);
+      const body = req.body as Buffer | undefined;
+      if (!body?.length) throw new ApiError(422, 'invalid', 'Send the log as plain text.');
+      const path = saveDeviceLog(ctx.cfg.dataDir, a.rider.name, a.device.id, body);
+      req.log.info({ path, bytes: body.length }, 'device log saved');
+      return reply.code(204).send();
     });
 
     raw.put('/api/me/avatar', { bodyLimit: AVATAR_BODY_LIMIT }, async (req) => {
