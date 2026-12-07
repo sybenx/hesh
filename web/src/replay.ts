@@ -3,6 +3,7 @@ import type { LastSeen } from './api';
 import { isLive, serverNow, state, viewT, type RiderTrack } from './store';
 import { zonedMs } from './time';
 import { areaResort, offArea } from './area';
+import { forgetGlide, glide, GLIDE_FOR_MS } from './glide';
 
 /** 'away': recording, but off the ski area (in town, driving home). */
 export type Look = 'riding' | 'away' | 'paused' | 'stopped' | 'waiting' | 'stale' | 'none';
@@ -74,6 +75,13 @@ function awayLive(id: string, t: number, off: boolean): boolean {
   return at !== undefined && t >= at && t - at < BACK_ON_MS;
 }
 
+/** The phone's speed at the rider's last position, when it sent one. */
+function lastSpd(tr: RiderTrack | undefined, ls: LastSeen | undefined, t: number): number | null {
+  if (ls?.fix && ls.fix.t === t) return ls.fix.spd ?? null;
+  const n = tr ? tr.t.length - 1 : -1;
+  return tr && n >= 0 && tr.t[n] === t ? tr.spd[n] : null;
+}
+
 /** What the map shows for one rider right now (live) or at the replay time. */
 export function riderNow(id: string): RiderNow {
   const tr = state.tracks.get(id);
@@ -96,6 +104,10 @@ export function riderNow(id: string): RiderNow {
     if (ls?.heading || ls?.back_at != null) return { pos: null, look: 'away', t: ls.t, spd: null, alt: null, ls };
     // Waiting (0.8): away from every mountain, so no dot; the strip says so.
     if (look === 'waiting') return { pos: null, look, t: ls?.t ?? null, spd: null, alt: null, ls };
+    // Riding: the dot moves smoothly between the phone's positions.
+    const now = serverNow();
+    if (look === 'riding' && pos && t !== null && now - t < GLIDE_FOR_MS) pos = glide(id, tr, { lon: pos.lon, lat: pos.lat, t, spd: lastSpd(tr, ls, t) }, now, performance.now());
+    else forgetGlide(id);
     return { pos, look, t, spd: look === 'riding' ? (ls?.speed_mps ?? ls?.fix?.spd ?? null) : null, alt: ls?.fix?.alt ?? (tr?.alt[tr.alt.length - 1] ?? null), ls };
   }
   const T = viewT();

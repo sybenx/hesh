@@ -9,7 +9,7 @@
 // Replay only swaps layer filters, at most four times a second while
 // dragging, with the final value always applied.
 import type { GeoJSONSource, ExpressionSpecification, FilterSpecification } from 'maplibre-gl';
-import { drawFrom, idxAt, trackAt } from '../replay';
+import { drawFrom, idxAt, riderNow, trackAt } from '../replay';
 import { isLive, state, viewT } from '../store';
 import { map } from './map';
 import type { Segment } from '../api';
@@ -146,6 +146,24 @@ export function drawTail() {
   }
   if (total > FOLD_POINTS || Date.now() - lastFull > FOLD_MS) { drawTracks(); return; }
   src.setData({ type: 'FeatureCollection', features });
+}
+
+/** Live: the line runs on from the last position to the gliding dot. */
+export function drawLiveEdge() {
+  const src = map?.getSource('tracks-edge') as GeoJSONSource | undefined;
+  if (!src || !(isLive() && state.date === state.today)) return;
+  const edge: GeoJSON.Feature[] = [];
+  for (const [id, tr] of state.tracks) {
+    const rider = state.riders.get(id);
+    const n = tr.t.length - 1;
+    if (!rider || n < 0) continue;
+    const now = riderNow(id);
+    if (now.look !== 'riding' || !now.pos) continue;
+    const from: [number, number] = [tr.lon[n], tr.lat[n]];
+    if (from[0] === now.pos.lon && from[1] === now.pos.lat) continue;
+    edge.push({ type: 'Feature', properties: { rider: id, color: rider.color }, geometry: { type: 'LineString', coordinates: [from, [now.pos.lon, now.pos.lat]] } });
+  }
+  src.setData({ type: 'FeatureCollection', features: edge });
 }
 
 let lastT = NaN;
