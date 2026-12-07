@@ -8,6 +8,8 @@ import { changed, mergeTrack, serverNow, state, toast, update, type ChatItem } f
 import { map, refitIfUntouched, showResort } from './map/map';
 import { applyStatus } from './map/status';
 import { openOnViewer, resetAutoFollow } from './map/follow';
+import { setMomentSource } from './map/director';
+import { showingLive } from './derive';
 import { autoSavePackage, checkSaved, setPrimer } from './offline';
 import { keepTrying } from './retry';
 import { openStatusInApp } from './nativeApp';
@@ -518,6 +520,26 @@ const CARD_FRESH_MS = 3 * 60_000;
 const CARD_MS = 15_000;
 let cardTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** When a moment that had just happened reached this device (server clock), for the live camera. */
+const arrived = new Map<string, number>();
+/** The camera cuts this long before a moment, so the jump or the finish is on screen. */
+const CAMERA_LEAD_MS = 4_000;
+
+/**
+ * Moments for the camera: every jump, and whatever made a card. Watching live,
+ * a moment is spotted a little after it happens, so the camera cuts when it
+ * arrives; rewatching, it cuts just before it happened.
+ */
+setMomentSource((from, to) => {
+  const live = showingLive();
+  for (const m of state.moments) {
+    if (!m.feed && m.kind !== 'air') continue;
+    const at = live ? arrived.get(m.id) : m.t - CAMERA_LEAD_MS;
+    if (at !== undefined && at > from && at <= to) return { key: m.id, t: m.t, ids: m.rider_ids };
+  }
+  return null;
+});
+
 /** The shown day's moments, whole; a new card-worthy one that just happened shows its card. */
 function setMoments(list: Moment[]) {
   state.moments = [...list].sort((a, b) => a.t - b.t);
@@ -528,6 +550,7 @@ function setMoments(list: Moment[]) {
     return;
   }
   const now = serverNow();
+  for (const m of state.moments) if (!arrived.has(m.id) && now - m.t <= CARD_FRESH_MS) arrived.set(m.id, now);
   const next = [...state.moments].reverse().find((m) => m.feed && !cardShown.has(m.id) && now - m.t <= CARD_FRESH_MS);
   for (const m of state.moments) cardShown.add(m.id);
   if (next) showMomentCard(next);
