@@ -12,6 +12,7 @@ import { useStore } from './common';
 import { Controls } from './Controls';
 import { MapMenu } from './MapMenu';
 import { MediaViewer } from './MediaViewer';
+import { MomentCard } from './MomentCard';
 import { TopRecordCard } from './RecordCards';
 import { RiderSheet } from './RiderSheet';
 import { RunsLifts } from './RunsLifts';
@@ -43,7 +44,7 @@ function Bottom() {
   if (s.panel === 'chat') body = <></>;
   else if (s.selected && s.riders.has(s.selected)) body = <RiderSheet />;
   else if (s.panel === 'trail' && s.trail) body = <TrailCard />;
-  return <div class={`bottom${s.panel === 'chat' ? ' is-empty' : ''}`}>{body}</div>;
+  return <div class={`bottom${s.panel === 'chat' ? ' is-empty' : ''}`}><MomentCard />{body}</div>;
 }
 
 export function App() {

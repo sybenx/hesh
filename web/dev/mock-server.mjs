@@ -560,6 +560,7 @@ function day(date, since, req) {
     ...(compare.length ? { compare } : {}),
     ...(isToday ? { last_seen: simulated().map((r) => lastSeen(r.id, now)) } : {}),
     processed_until: now - 15 * 60_000,
+    moments: MOMENTS.filter((m) => inDay(m.t)),
     // The whole day's zip, also on a top-up (the contract: the day's originals, not just the new ones).
     media_zip_url: visibleMedia(req).some((m) => inDay(m.taken_at)) ? `/api/trips/${TRIP_ID}/days/${date}/media.zip${visibleMedia(req).some((m) => !m.public) ? '?sig=dev' : ''}` : null,
   };
@@ -1002,6 +1003,29 @@ setInterval(() => {
   const r = RIDERS[Math.floor(Math.random() * 2)];
   for (const c of clients) send(c, 'day_updated', { trip_id: TRIP_ID, date: localDate(Date.now()), rider_id: r.id });
 }, Number(process.env.MOCK_DAY_UPDATED_MS || 30_000));
+
+// Moments (0.9.8), with MOCK_MOMENT_MS: one card-worthy moment that often, each kind in turn.
+const MOMENTS = [];
+const MOMENT_KINDS = [
+  { kind: 'air', riders: [1], value: 1200, place: 'Juniper Bowl' },
+  { kind: 'first', riders: [3, 4], what: 'intermediate', place: 'Lodgepole' },
+  { kind: 'top_speed', riders: [0], value: 16.1, place: 'Juniper Bowl' },
+  { kind: 'made_it_down', riders: [3], value: 350, place: 'Lodgepole' },
+  { kind: 'met_up', riders: [0, 2], value: 40 * 60_000, place: 'Summit Express' },
+  { kind: 'milestone', riders: [1], what: 'vertical', value: 1524, place: 'Juniper Bowl' },
+];
+if (Number(process.env.MOCK_MOMENT_MS)) {
+  let k = 0;
+  setInterval(() => {
+    const spec = MOMENT_KINDS[k++ % MOMENT_KINDS.length];
+    const t = Date.now() - 20_000;
+    const ids = spec.riders.map((i) => RIDERS[i].id);
+    const pnt = point(ids[0], t);
+    const m = { id: randomUUID(), kind: spec.kind, t, start: t - 60_000, end: t + 5_000, rider_ids: ids, lat: pnt.lat, lon: pnt.lon, place: spec.place ?? null, what: spec.what ?? null, value: spec.value ?? null, feed: true };
+    MOMENTS.push(m);
+    for (const c of clients) send(c, 'moment', { moment: m, trip_id: TRIP_ID, date: localDate(t) });
+  }, Number(process.env.MOCK_MOMENT_MS));
+}
 
 // A new photo shows up live a little after start.
 setTimeout(() => {

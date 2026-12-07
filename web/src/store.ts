@@ -1,5 +1,5 @@
 // App state: one plain object, change listeners batched per animation frame.
-import type { DayStats, Event, LastSeen, Media, Me, Message, ResortPackage, ResortSummary, Rider, Segment, Track, Trip } from './api';
+import type { DayStats, Event, LastSeen, Media, Me, Message, Moment, ResortPackage, ResortSummary, Rider, Segment, Track, Trip } from './api';
 import type { StreamStatus } from './stream';
 import type { TrackerUiState } from './nativeApp';
 import type { components } from './generated/api';
@@ -82,6 +82,16 @@ export interface State {
   events: Map<string, Event[]>;
   media: Map<string, Media>;
   mediaZipUrl: string | null;
+  /**
+   * The shown day's moments (contract 0.9.8), in time order: the whole day,
+   * from the day and the live stream. Each has `t` (the instant), `start` and
+   * `end` (the stretch worth replaying), `rider_ids`, `kind`, `lat`/`lon` and
+   * `place`. For the camera (cut to a moment), the Everyone timeline's marks
+   * and the TV; `feed` ones are the cards (`momentCard`).
+   */
+  moments: Moment[];
+  /** the moment card showing now (a `feed` moment that just happened), if any */
+  momentCard: Moment | null;
   messages: Map<string, ChatItem>;
   olderMessages: boolean;
   chatReadT: number;
@@ -157,6 +167,8 @@ export const state: State = {
   events: new Map(),
   media: new Map(),
   mediaZipUrl: null,
+  moments: [],
+  momentCard: null,
   messages: new Map(),
   olderMessages: true,
   chatReadT: readNum('corduroy.chatRead'),

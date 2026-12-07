@@ -1,7 +1,7 @@
 // Wires the server to the store: picks the trip, loads the resort and the
 // chosen day, follows the live stream, tops the day up when late data lands,
 // and keeps chat and photos current.
-import { api, HttpError, uuid, type Day, type LastSeen, type Media, type Message, type ResortStatus, type StreamEvent, type Trip } from './api';
+import { api, HttpError, uuid, type Day, type LastSeen, type Media, type Message, type Moment, type ResortStatus, type StreamEvent, type Trip } from './api';
 import { getToken, onTokenChange } from './auth';
 import { LiveStream } from './stream';
 import { changed, mergeTrack, serverNow, state, toast, update, type ChatItem } from './store';
@@ -148,7 +148,7 @@ export async function lookAtResort(id: string) {
 export function lookAround(id: string) {
   dayReq++;
   state.trip = null;
-  state.tracks.clear(); state.segments.clear(); state.events.clear(); state.media.clear(); state.stats.clear();
+  state.tracks.clear(); state.segments.clear(); state.events.clear(); state.media.clear(); state.stats.clear(); state.moments = []; state.momentCard = null;
   state.tracksRev++;
   update({ date: null, days: [], viewTime: null, selected: null, following: false, followAuto: false, followIds: [], mediaZipUrl: null, phase: state.trips.length ? 'ready' : 'no-trip' });
   void lookAtResort(id);
@@ -198,7 +198,7 @@ export async function afterGroupChange(opts: { removedRider?: string } = {}) {
       state.userPickedTrip = false;
       dayReq++;
       state.trip = null;
-      state.tracks.clear(); state.segments.clear(); state.events.clear(); state.media.clear(); state.stats.clear();
+      state.tracks.clear(); state.segments.clear(); state.events.clear(); state.media.clear(); state.stats.clear(); state.moments = []; state.momentCard = null;
       state.tracksRev++;
       update({ date: null, days: [], viewTime: null });
       const next = pickTrip(state.trips);
@@ -263,6 +263,9 @@ function applyDay(d: Day, full: boolean) {
   }
   for (const m of d.media) state.media.set(m.id, m);
   for (const id of d.removed_media ?? []) state.media.delete(id);
+  // Moments come whole every time (0.9.8); none from an older server.
+  if (d.moments) setMoments(d.moments);
+  else if (full) setMoments([]);
   addMessages(d.messages);
   state.mediaZipUrl = d.media_zip_url;
   if (d.last_seen) {
@@ -299,6 +302,8 @@ export async function showDay(date: string) {
   state.events.clear();
   state.media.clear();
   state.stats.clear();
+  state.moments = [];
+  state.momentCard = null;
   state.mediaZipUrl = null;
   state.tracksRev++;
   if (date < trip.start_date || date > trip.end_date) {
@@ -487,6 +492,13 @@ function onEvent(e: StreamEvent) {
       }
       break;
     }
+    case 'moment': {
+      const m = e.moment;
+      if (!m || !state.trip || e.trip_id !== state.trip.id || e.date !== state.date) break;
+      setMoments([...state.moments.filter((x) => x.id !== m.id), m]);
+      changed();
+      break;
+    }
     case 'day_updated': {
       if (state.trip && e.trip_id === state.trip.id && e.date === state.date) topUpSoon();
       // A new ride day, or a whole new trip, may have appeared.
@@ -494,6 +506,50 @@ function onEvent(e: StreamEvent) {
       break;
     }
   }
+}
+
+// ---------------------------------------------------------------- moments
+
+/** Moments already shown as a card on this device (by id), so each shows once. */
+const cardShown = new Set<string>();
+/** A moment this recent can still show as a card (a phone opened just after it). */
+const CARD_FRESH_MS = 3 * 60_000;
+/** How long a card stays up. */
+const CARD_MS = 15_000;
+let cardTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** The shown day's moments, whole; a new card-worthy one that just happened shows its card. */
+function setMoments(list: Moment[]) {
+  state.moments = [...list].sort((a, b) => a.t - b.t);
+  if (state.momentCard) state.momentCard = state.moments.find((m) => m.id === state.momentCard!.id) ?? null;
+  // Only live on today: rewatching or another day never pops cards.
+  if (state.date !== state.today || state.viewTime !== null) {
+    for (const m of state.moments) cardShown.add(m.id);
+    return;
+  }
+  const now = serverNow();
+  const next = [...state.moments].reverse().find((m) => m.feed && !cardShown.has(m.id) && now - m.t <= CARD_FRESH_MS);
+  for (const m of state.moments) cardShown.add(m.id);
+  if (next) showMomentCard(next);
+}
+
+export function showMomentCard(m: Moment) {
+  if (cardTimer !== null) clearTimeout(cardTimer);
+  state.momentCard = m;
+  changed();
+  cardTimer = setTimeout(closeMomentCard, CARD_MS);
+}
+
+export function closeMomentCard() {
+  if (cardTimer !== null) { clearTimeout(cardTimer); cardTimer = null; }
+  if (state.momentCard) update({ momentCard: null });
+}
+
+/** Watch a moment: replay its stretch, with its rider's card when it is one rider. */
+export function watchMoment(m: Moment) {
+  closeMomentCard();
+  const one = m.rider_ids.length === 1 && state.riders.has(m.rider_ids[0]) ? m.rider_ids[0] : null;
+  update({ viewTime: m.start, selected: one, following: false, followIds: [], followAuto: false, playing: true, panel: null });
 }
 
 // ---------------------------------------------------------------- chat

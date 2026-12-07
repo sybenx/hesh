@@ -23,6 +23,7 @@ export type JoinResponse = S['JoinResponse'];
 export type ApiErrorBody = S['Error'];
 export type ResortSummary = S['ResortSummary'];
 export type ResortStatus = S['ResortStatus'];
+export type Moment = S['Moment'];
 
 /** Optional `?group=<id>` on the page URL is passed through to group-scoped reads. */
 export const groupId: string | null = new URLSearchParams(location.search).get('group');

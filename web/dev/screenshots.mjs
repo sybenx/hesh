@@ -124,6 +124,44 @@ try {
     });
   }
 
+  if (want('moments')) {
+    // 0.9.8: a moment card over the live map, one kind after another, and Watch.
+    stopMock();
+    await startMock('full', { MOCK_MOMENT_MS: '4000', MOCK_DAY_UPDATED_MS: '600000' });
+    await session('phone', PHONE, '/', async (page, shot) => {
+      // The mock sends each kind in turn every 4 s: catch each card as it shows.
+      const labels = { 'Big air': 'air', 'First blue run': 'first', 'Fastest today': 'top-speed', 'Made it down': 'made-it-down', 'Met up': 'met-up', 'down today': 'milestone' };
+      const seen = [];
+      const until = Date.now() + 45_000;
+      while (Object.keys(labels).length > seen.length && Date.now() < until) {
+        const card = page.locator('.moment-card');
+        const text = (await card.count()) ? (await card.innerText()).replace(/\s+/g, ' ').trim() : '';
+        const key = Object.keys(labels).find((k) => text.includes(k));
+        if (key && !seen.some((x) => x.includes(key))) {
+          seen.push(text);
+          await page.screenshot({ path: join(OUT, `phone-moment-${labels[key]}.png`) });
+        }
+        await page.waitForTimeout(400);
+      }
+      console.log('moment cards:\n  ' + seen.join('\n  '));
+      ok(seen.length === Object.keys(labels).length, 'each kind of moment shows its own card');
+      await page.locator('.moment-card').waitFor({ timeout: 10_000 });
+      await page.locator('.moment-watch').click();
+      await page.waitForTimeout(800);
+      // One rider: their card, playing; several: the timeline, looking back.
+      ok(await page.getByRole('button', { name: 'Pause' }).count() > 0 || await page.locator('.live-btn.is-lit').count() === 1, 'Watch plays the moment back');
+      ok(await page.locator('.moment-card').count() === 0, 'the card goes once Watch is tapped');
+      await shot('moment-watch', 500);
+    });
+    await session('desktop', DESKTOP, '/', async (page, shot) => {
+      await page.locator('.moment-card').waitFor({ timeout: 10_000 });
+      await shot('moment', 300);
+      ok(true, 'card shows on a wide screen');
+    });
+    stopMock();
+    await startMock('full');
+  }
+
   if (want('replay')) {
     await session('phone', PHONE, '/', async (page, shot) => {
       await dragTo(page, 0.55);
