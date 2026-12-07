@@ -51,6 +51,12 @@ return `""` and the actions do nothing.
 | `installUpdate()` | The "An update is ready. Tap to install." tap. |
 | `deviceId()`, `deviceName()` | What the web sends to `/api/join`: the same values the tracker uses. A new id after `signOut()`. |
 | `share(text)` | The share sheet with that text. |
+| `bookmark()` | Bookmarks this moment (contract 0.9.13), recording or not: a `bookmark` event into the same queue as jumps and state events. Returns `{"id":"<uuid>","t":<ms>}`, or `""` when not signed in to a rider. |
+
+While recording (Riding or Paused) the ongoing notification also has a
+**Bookmark** button (`tracker/Bookmarks.kt`, a broadcast, so it works from
+the lock screen without opening the app). A tap queues the same event,
+buzzes briefly and shows "Bookmarked" as the title for 3 seconds.
 
 The app calls `window.Corduroy.setToken(token)` (or `clearToken()` when not
 joined) and then `window.Corduroy.onTrackerState(json)` after every page

@@ -172,7 +172,7 @@ class EventsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     return Result.retry()
                 }
                 dao.deleteEvents(rows.map { it.id })
-                DebugLog.log("Sent ${rows.size} state events")
+                DebugLog.log("Sent ${rows.size} events")
             }
             Result.success()
         } catch (e: Exception) {

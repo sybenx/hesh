@@ -27,6 +27,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import cc.aaro.corduroy.core.Battery
+import cc.aaro.corduroy.core.BookmarkRules
 import cc.aaro.corduroy.core.ConfigRules
 import cc.aaro.corduroy.core.BatterySource
 import cc.aaro.corduroy.core.Fix
@@ -157,6 +158,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
     private var lastFlushAt = System.currentTimeMillis()
     private var shownTitle = ""
     private var shownText = ""
+    private var shownButton = false
     private var lastHeartbeat = 0L
     private var lastFaultCheck = 0L
     private var locationWasOn: Boolean? = null
@@ -340,7 +342,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
         ServiceCompat.startForeground(
             this,
             Notifications.ID_TRACKING,
-            Notifications.tracking(this, title, text),
+            Notifications.tracking(this, title, text, bookmarkButton()),
             if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0,
         )
         StatusHub.serviceRunning.value = true
@@ -896,25 +898,41 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
         if (starting) return "Starting" to "Finding where you are..."
         if (!ready) return "Hesh" to "Getting ready"
         val s = machine.session
-        s.fault?.let { return faultText(it) }
-        return when (s.state) {
+        val (title, text) = s.fault?.let { faultText(it) } ?: when (s.state) {
             TrackerState.RIDING -> "Recording" to (if (s.lowPower) "Battery saver on. " else "") + s.reason
             TrackerState.PAUSED -> "Paused" to s.reason
             TrackerState.WAITING -> "Ready when you get there" to
                 (if (s.lowPower) "Battery saver on. " else "") + "Recording begins when you reach a mountain."
             else -> "Hesh" to s.reason
         }
+        // Just after a tap on Bookmark: the title says it worked, then goes back.
+        return (if (bookmarkButton() && System.currentTimeMillis() < bookmarkedUntil) "Bookmarked" else title) to text
+    }
+
+    /** The notification's Bookmark button: only while recording at a resort. */
+    private fun bookmarkButton(): Boolean = ready && BookmarkRules.inNotification(machine.session, starting)
+
+    /** When the "Bookmarked" title goes back to the usual one, UTC ms. */
+    private var bookmarkedUntil = 0L
+
+    /** A bookmark from the notification was saved: say so on the notification for a moment. Main thread. */
+    fun showBookmarked() {
+        bookmarkedUntil = System.currentTimeMillis() + 3_000
+        refreshNotification()
+        main.postDelayed({ if (instance === this) refreshNotification() }, 3_100)
     }
 
     private fun refreshNotification() {
         val (title, text) = notificationText()
-        if (title == shownTitle && text == shownText) return
+        val button = bookmarkButton()
+        if (title == shownTitle && text == shownText && button == shownButton) return
         shownTitle = title
         shownText = text
+        shownButton = button
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
-        NotificationManagerCompat.from(this).notify(Notifications.ID_TRACKING, Notifications.tracking(this, title, text))
+        NotificationManagerCompat.from(this).notify(Notifications.ID_TRACKING, Notifications.tracking(this, title, text, button))
     }
 }
 

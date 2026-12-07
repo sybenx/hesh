@@ -65,7 +65,16 @@ object Notifications {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    fun tracking(context: Context, title: String, text: String) =
+    /** The Bookmark button: a broadcast, so it works from the lock screen without opening the app. */
+    private fun bookmarkTap(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        8,
+        Intent(context, BookmarkReceiver::class.java).setAction(BookmarkReceiver.ACTION),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /** The tracker's ongoing notification; [bookmark] adds the Bookmark button (only while recording). */
+    fun tracking(context: Context, title: String, text: String, bookmark: Boolean = false) =
         NotificationCompat.Builder(context, CH_TRACKING)
             .setSmallIcon(R.drawable.ic_stat_track)
             .setContentTitle(title)
@@ -74,9 +83,19 @@ object Notifications {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openApp(context))
+            .apply {
+                if (bookmark) {
+                    addAction(
+                        NotificationCompat.Action.Builder(R.drawable.ic_stat_track, "Bookmark", bookmarkTap(context))
+                            .setAuthenticationRequired(false)
+                            .build(),
+                    )
+                }
+            }
             .build()
 
     /** Away (contract 0.9.4): the quiet notice the location stream needs after leaving the ski area. */

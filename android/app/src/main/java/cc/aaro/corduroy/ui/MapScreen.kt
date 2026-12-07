@@ -57,6 +57,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import cc.aaro.corduroy.BuildConfig
+import cc.aaro.corduroy.core.BookmarkRules
 import cc.aaro.corduroy.core.Bridge
 import cc.aaro.corduroy.core.LeaveRules
 import cc.aaro.corduroy.core.TrackerState
@@ -66,6 +67,7 @@ import cc.aaro.corduroy.data.TrackDb
 import cc.aaro.corduroy.log.DebugLog
 import cc.aaro.corduroy.push.Push
 import cc.aaro.corduroy.tracker.AutoTrack
+import cc.aaro.corduroy.tracker.Bookmarks
 import cc.aaro.corduroy.tracker.Health
 import cc.aaro.corduroy.tracker.StatusHub
 import cc.aaro.corduroy.tracker.TrackerService
@@ -593,6 +595,18 @@ class AppBridge(private val app: Context, private val prefs: Prefs, private val 
     fun share(text: String?) {
         val t = Bridge.text(text) ?: return
         act("share") { it.share(t) }
+    }
+
+    /**
+     * Bookmark this moment (contract 0.9.13), recording or not: queued like
+     * the tracker's other events. `{"id":"<uuid>","t":<ms>}`, or "" when
+     * this phone isn't signed in to a rider. Runs on the bridge's own
+     * thread, so the database write is fine here.
+     */
+    @JavascriptInterface
+    fun bookmark(): String {
+        if (!onOurPage) return ""
+        return runCatching { Bookmarks.add(app, "map")?.let { BookmarkRules.reply(it.id, it.t) } }.getOrNull() ?: ""
     }
 }
 
