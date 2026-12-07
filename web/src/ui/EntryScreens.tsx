@@ -8,12 +8,14 @@
 //   'days'       DayPicker
 //   'summary'    DaySummary (from the day picker)
 //   'compare'    ComparePanel (phone vs watch, from Your day or Garmin)
+//   'scan'       ScanSheet (sign in with your phone, from the watcher's menu)
 import { ComparePanel } from './Compare';
 import { DayPicker } from './DayPicker';
 import { DaySummary } from './DaySummary';
 import { Garmin } from './Garmin';
 import { Invite } from './Invite';
 import { JoinOverlay } from './JoinFlow';
+import { ScanSheet } from './ScanSignIn';
 import { WatchMenu } from './WatchMenu';
 import { You } from './You';
 import './entry.css';
@@ -29,6 +31,7 @@ export function EntryScreens() {
       <Garmin />
       <ComparePanel />
       <JoinOverlay />
+      <ScanSheet />
     </>
   );
 }

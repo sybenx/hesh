@@ -23,6 +23,7 @@ export const IcCamera = (p: P) => <I size={22} {...p} d="M4 8a2 2 0 0 1 2-2h2l1.
 export const IcPeople = (p: P) => <I size={19} {...p} d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5 M16 4.3a3.5 3.5 0 0 1 0 6.4 M18 14.8c2 .8 3.2 2.6 3.5 5.2" />;
 export const IcPin = (p: P) => <I size={19} {...p} d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" />;
 export const IcCheck = (p: P) => <I size={19} {...p} d="M5 12.5l4.5 4.5L19 7.5" />;
+export const IcPhone = (p: P) => <I size={19} {...p} d="M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2" />;
 export const IcClose = (p: P) => <I size={18} {...p} d="M6 6l12 12M18 6L6 18" />;
 export const IcBell = (p: P) => <I size={19} {...p} d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15Z M10 20.5a2 2 0 0 0 4 0" />;
 export const IcStats = (p: P) => <I size={19} {...p} d="M5 20V11M12 20V5M19 20v-6" />;

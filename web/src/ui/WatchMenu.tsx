@@ -5,7 +5,7 @@
 import { update } from '../store';
 import { Avatar, useEscape, useStore } from './common';
 import { inApp } from './entryBridge';
-import { IcDownload, IcMore, IcShare } from './entryParts';
+import { IcDownload, IcMore, IcPhone, IcShare } from './entryParts';
 import './entry.css';
 
 /** The end of the top bar: Share, then You or More. MERGE: TopBar.tsx renders this. */
@@ -40,6 +40,11 @@ export function WatchMenu() {
     <>
       <div class="en-scrim light" onClick={close} />
       <div class="en-menu glass" role="menu" aria-label="More">
+        {!inApp() && (
+          <button type="button" role="menuitem" class="en-menu-item" onClick={() => update({ panel: 'scan' })}>
+            <IcPhone /><span><b>Sign in with your phone</b><small>See what your group sees</small></span>
+          </button>
+        )}
         {!inApp() && (
           <a role="menuitem" class="en-menu-item" href="/welcome">
             <IcDownload /><span><b>Get the app</b><small>Faster, and it works with no signal</small></span>

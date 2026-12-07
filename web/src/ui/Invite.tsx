@@ -11,7 +11,7 @@ import { groupCode } from './You';
 import './entry.css';
 
 /** The link as a QR code, drawn as one SVG path. */
-function Qr({ text }: { text: string }) {
+export function Qr({ text }: { text: string }) {
   const { d, n } = useMemo(() => {
     const q = encode(text, { ecc: 'M', border: 0 });
     let path = '';

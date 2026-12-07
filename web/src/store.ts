@@ -25,7 +25,7 @@ export type Phase = 'loading' | 'ready' | 'no-trip' | 'error';
 export type Panel = null | 'chat' | 'menu' | 'status' | 'trail' | 'stop'
   | 'join' | 'you' | 'group' | 'days'
   // entry screens (ui/EntryScreens.tsx)
-  | 'invite' | 'watch-menu' | 'garmin' | 'summary' | 'compare';
+  | 'invite' | 'watch-menu' | 'garmin' | 'summary' | 'compare' | 'scan';
 
 /** A run or lift tapped on the map (TrailCard). */
 export interface TrailPick {

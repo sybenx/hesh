@@ -85,6 +85,10 @@ export const api = {
   resortStatus: (id: string) => getJson<S['ResortStatus']>(`/api/resorts/${encodeURIComponent(id)}/status`),
   group: () => getJson<Group>(withGroup('/api/group')),
   me: () => getJson<Me>('/api/me'),
+  // Scan to sign in (contract 0.9.4).
+  startLink: () => sendJson<S['LinkStart']>('POST', '/api/link', undefined, { auth: false }),
+  checkLink: (code: string, secret: string) => sendJson<S['LinkStatus']>('POST', `/api/link/${encodeURIComponent(code)}/check`, { secret }, { auth: false }),
+  approveLink: (code: string) => sendJson<void>('POST', `/api/link/${encodeURIComponent(code)}/approve`),
   updateMe: (u: S['RiderUpdate']) => sendJson<Rider>('PATCH', '/api/me', u),
   putAvatar: (img: Blob) => sendBytes<Rider>('PUT', '/api/me/avatar', img, img.type || 'image/jpeg'),
   deleteAvatar: () => sendJson<void>('DELETE', '/api/me/avatar'),
