@@ -25,7 +25,9 @@ final class AwayTests: XCTestCase {
         XCTAssertEqual(t.awayMaxAccuracy, 2000)
         XCTAssertEqual(t.awayStill, 400)
         XCTAssertEqual(t.awayStillMinutes, 15)
-        XCTAssertEqual(t.awayMaxKm, 30)
+        XCTAssertEqual(t.awayNearZoneKm, 12)
+        XCTAssertEqual(t.awayFarCheckS, 420)
+        XCTAssertEqual(t.lodgingRadius, 250)
         XCTAssertEqual(t.awayEndAfterCloseMin, 60)
         XCTAssertEqual(t.awayRoadInterval, 60_000)
         XCTAssertEqual(t.awayRoadSpeed, 20)
@@ -38,14 +40,105 @@ final class AwayTests: XCTestCase {
         XCTAssertEqual(begun()?.endAt, closedAt)
     }
 
-    func testTooFarEnds() {
+    func testFarZoneSendsDistancesOnly() throws {
         var a = begun()
-        // 32 km east: past 30 km beyond boundary plus buffer.
-        let s = AwayRules.step(&a, fix: fixAt(north: 0, east: 32_000, t: t0), context: stoppedCtx(), tunables: t, now: t0)
-        XCTAssertEqual(s.ended, .tooFar)
-        XCTAssertNotNil(s.ping)
-        XCTAssertNil(s.ping?.away)
+        // East 20 km: 18.5 km past boundary plus buffer, beyond the 12 km near zone. Rough fix is fine.
+        let s1 = AwayRules.step(&a, fix: fixAt(north: 0, east: 20_000, t: t0, acc: 3000), context: stoppedCtx(), tunables: t, now: t0)
+        let p = try XCTUnwrap(s1.ping)
+        XCTAssertNil(p.away)
+        XCTAssertNil(p.fix)
+        XCTAssertEqual(p.far?.resortId, TestResort.resortID)
+        XCTAssertEqual(p.far?.resortM ?? 0, 18_500, accuracy: 50)
+        XCTAssertNil(p.far?.lodgingM)
+        XCTAssertEqual(a?.far, true)
+        XCTAssertNil(AwayRules.decorate(LivePing(t: t0, batt: 80, state: .waiting), a).away)
+        // Next far check only after away_far_check_s.
+        var now = t0 + 60_000
+        XCTAssertNil(AwayRules.step(&a, fix: fixAt(north: 2000, east: 20_000, t: now), context: stoppedCtx(), tunables: t, now: now).ping)
+        now = t0 + 420_000
+        XCTAssertNotNil(AwayRules.step(&a, fix: fixAt(north: 4000, east: 20_000, t: now), context: stoppedCtx(), tunables: t, now: now).ping?.far)
+        // Back inside the near zone: the dot at once.
+        now += 5_000
+        let back = AwayRules.step(&a, fix: fixAt(north: 4000, east: 10_000, t: now), context: stoppedCtx(), tunables: t, now: now)
+        XCTAssertNotNil(back.ping?.away)
+        XCTAssertNil(back.ping?.far)
+        XCTAssertEqual(a?.far, false)
+    }
+
+    func lodgingAt(east: Double) -> LodgingBook {
+        let c = TestResort.coord(north: 0, east: east)
+        return LodgingBook(lodging: Lodging(lat: c.lat, lon: c.lon, t: t0 - 8 * 3_600_000), judgedDate: "2026-12-08")
+    }
+
+    func testBackAtLodgingEndsWithBackHome() {
+        let book = lodgingAt(east: 20_000)
+        var a = begun()
+        var now = t0
+        let s1 = AwayRules.step(&a, fix: fixAt(north: 0, east: 19_000, t: now, acc: 100), context: stoppedCtx(), tunables: t, lodging: book, now: now)
+        XCTAssertEqual(s1.ping?.far?.lodgingM ?? 0, 1000, accuracy: 20)
+        now += 600_000
+        let s2 = AwayRules.step(&a, fix: fixAt(north: 50, east: 20_000, t: now, acc: 100), context: stoppedCtx(), tunables: t, lodging: book, now: now)
+        XCTAssertEqual(s2.ended, .backHome)
+        XCTAssertEqual(s2.ping?.backHome, true)
+        XCTAssertNil(s2.ping?.away)
+        XCTAssertNil(s2.ping?.far)
         XCTAssertNil(a)
+    }
+
+    func testLodgingIsTheFirstGoodLocationOfTheDayOutsideEveryResort() {
+        var b = LodgingBook()
+        XCTAssertFalse(b.consider(lat: 1, lon: 1, acc: 2000, t: 1, date: "2026-12-08", outsideEveryResort: true, radius: 250), "too rough")
+        XCTAssertTrue(b.consider(lat: 1, lon: 1, acc: 20, t: 2, date: "2026-12-08", outsideEveryResort: true, radius: 250))
+        XCTAssertFalse(b.consider(lat: 2, lon: 2, acc: 20, t: 3, date: "2026-12-08", outsideEveryResort: true, radius: 250), "only the first")
+        XCTAssertEqual(b.lodging?.lat, 1)
+        // Next day starting at a resort: the old lodging stays.
+        XCTAssertFalse(b.consider(lat: 3, lon: 3, acc: 20, t: 4, date: "2026-12-09", outsideEveryResort: false, radius: 250))
+        XCTAssertEqual(b.lodging?.lat, 1)
+        XCTAssertTrue(b.consider(lat: 4, lon: 4, acc: 20, t: 5, date: "2026-12-10", outsideEveryResort: true, radius: 250))
+        XCTAssertEqual(b.lodging?.lat, 4)
+    }
+
+    func testStartAwayFromResortsLearnsLodging() {
+        let h = Harness()
+        h.startWaiting()
+        XCTAssertNotNil(h.m.lodgingBook.lodging)
+    }
+
+    func testWaitingCheckPingsCarryFar() throws {
+        let h = Harness()
+        h.startWaiting()
+        h.clear()
+        h.checkAt(east: 20_000)
+        h.advance(30)
+        h.tick()
+        let far = try XCTUnwrap(h.pings.last?.far)
+        XCTAssertEqual(far.resortId, TestResort.resortID)
+        XCTAssertEqual(far.resortM, 18_500, accuracy: 50)
+        XCTAssertEqual(far.lodgingM ?? 0, 14_000, accuracy: 50)
+        XCTAssertNil(h.pings.last?.away)
+    }
+
+    func testWaitingBackAtLodgingStopsWithBackHome() {
+        let h = Harness()
+        h.startWaiting()  // lodging: 6 km east
+        h.checkAt(east: 9_000)  // away from it
+        h.advance(30); h.tick()
+        XCTAssertEqual(h.m.state, .waiting)
+        h.clear()
+        h.checkAt(east: 6_100)
+        h.advance(30); h.tick()
+        XCTAssertEqual(h.m.state, .stopped)
+        XCTAssertEqual(h.m.s.stopReason, .dayOver)
+        XCTAssertEqual(h.pings.last?.backHome, true)
+        XCTAssertTrue(h.notifies.isEmpty, "the rider sees nothing new")
+    }
+
+    func testWaitingAtLodgingRightAfterStartKeepsWaiting() {
+        let h = Harness()
+        h.startWaiting()
+        h.checkAt(east: 6_000)
+        h.advance(30); h.tick()
+        XCTAssertEqual(h.m.state, .waiting)
     }
 
     func testRoadPaceNeedsTwoFastFarFixes() {

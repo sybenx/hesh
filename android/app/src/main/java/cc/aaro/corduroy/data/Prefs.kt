@@ -134,6 +134,13 @@ class Prefs(context: Context) {
 
     fun session(): Session = p.getString("session", null)?.let { runCatching { Json.parseSession(it) }.getOrNull() } ?: Session()
 
+    /** Lodging (contract 0.9.4): where the rider is staying, the latest one learned. */
+    var lodging: cc.aaro.corduroy.core.Lodging?
+        get() = p.getString("lodging", null)?.let(Json::parseLodging)
+        set(v) {
+            p.edit().apply { if (v == null) remove("lodging") else putString("lodging", Json.lodging(v)) }.commit()
+        }
+
     // ---------------------------------------------------------------- status
 
     var lastUploadAt: Long

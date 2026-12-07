@@ -83,6 +83,7 @@ final class TrackerController: NSObject, ObservableObject {
     private var backgroundUpdates = false
     private var currentAccuracy: CLLocationAccuracy = -1
     private var slcOn = false
+    private var savedLodging = LodgingBook()
     /// Away pings after leaving a resort (contract 0.9.4): a 100 m location stream, no GPS.
     private var away: AwayState? {
         didSet {
@@ -159,6 +160,9 @@ final class TrackerController: NSObject, ObservableObject {
         self.network = network
         let saved = JSONFile.load(MachineState.self, from: paths.state) ?? MachineState()
         machine = TrackerMachine(state: saved, config: model.config)
+        machine.lodgingBook = UserDefaults.standard.data(forKey: "lodging")
+            .flatMap { try? JSONDecoder().decode(LodgingBook.self, from: $0) } ?? LodgingBook()
+        savedLodging = machine.lodgingBook
         away = UserDefaults.standard.data(forKey: "awayState").flatMap { try? JSONDecoder().decode(AwayState.self, from: $0) }
         snapshot = saved
         super.init()
@@ -614,6 +618,7 @@ final class TrackerController: NSObject, ObservableObject {
             }
         }
         awayStep(nil)
+        saveLodging()
         applyHardware()
         scheduleWake()
         updateWatchdog()
@@ -826,7 +831,9 @@ final class TrackerController: NSObject, ObservableObject {
         // Away (0.9.4) with the tracker off: a low-power 100 m stream, no GPS, every ~30 m moved.
         let awayOnly = mode == .off && away != nil
         // On open road the pace is slower, so locations are needed less often too.
-        let filter: CLLocationDistance = awayOnly ? (away?.lastFast == true ? 500 : 30) : kCLDistanceFilterNone
+        // Far zone (0.9.4): distances only, so a rough 1 km location every km or so is plenty.
+        let awayFar = awayOnly && away?.far == true
+        let filter: CLLocationDistance = awayOnly ? (awayFar ? 1000 : away?.lastFast == true ? 500 : 30) : kCLDistanceFilterNone
         if manager.distanceFilter != filter { manager.distanceFilter = filter }
         switch awayOnly ? .keepAlive : mode {
         case .off:
@@ -846,7 +853,7 @@ final class TrackerController: NSObject, ObservableObject {
             }
             // Keep-alive at 100 m, not 3 km: iOS 16.4+ may suspend an app at 3 km accuracy that also
             // has significant-change monitoring on. Its rough fixes are ignored while Paused anyway.
-            let acc = mode == .high ? kCLLocationAccuracyBest : kCLLocationAccuracyHundredMeters
+            let acc = mode == .high ? kCLLocationAccuracyBest : awayFar ? kCLLocationAccuracyKilometer : kCLLocationAccuracyHundredMeters
             if !updating || currentAccuracy != acc {
                 manager.desiredAccuracy = acc
                 currentAccuracy = acc
@@ -1091,6 +1098,7 @@ final class TrackerController: NSObject, ObservableObject {
         }
         process("fix")
         if away != nil, let l = locations.last, l.horizontalAccuracy >= 0, CLLocationCoordinate2DIsValid(l.coordinate) {
+            if let f = makeFix(l) { machine.noteLodging(f, now: nowMs()) }
             awayStep(AwayFix(t: Int64((l.timestamp.timeIntervalSince1970 * 1000).rounded()),
                              lat: l.coordinate.latitude, lon: l.coordinate.longitude, acc: l.horizontalAccuracy,
                              spd: l.speed >= 0 && l.speedAccuracy >= 0 ? l.speed : nil))
@@ -1108,7 +1116,14 @@ final class TrackerController: NSObject, ObservableObject {
     private func awayStep(_ fix: AwayFix?) {
         guard away != nil, let t = machine.tunables else { return }
         if fix != nil { refreshBattery() }
-        sendAway(AwayRules.step(&away, fix: fix, context: awayContext, tunables: t, now: nowMs()))
+        sendAway(AwayRules.step(&away, fix: fix, context: awayContext, tunables: t, lodging: machine.lodgingBook, now: nowMs()))
+        saveLodging()
+    }
+
+    private func saveLodging() {
+        guard machine.lodgingBook != savedLodging else { return }
+        savedLodging = machine.lodgingBook
+        if let data = try? JSONEncoder().encode(savedLodging) { defaults.set(data, forKey: "lodging") }
     }
 
     private func sendAway(_ step: AwayRules.Step) {

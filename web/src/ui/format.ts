@@ -99,7 +99,7 @@ export function roughTime(sec: number): string {
 export function offMountainLine(now: RiderNow): string | null {
   const ls = now.ls;
   if (!ls) return null;
-  if (ls.back_at != null) return 'Back';
+  if (ls.back_at != null) return 'Back for the day';
   const h = ls.heading;
   if (h) {
     const word = h.direction === 'toward' ? 'On the way' : 'Heading back';

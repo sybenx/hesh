@@ -115,8 +115,12 @@ data class Tunables(
     val awayStillM: Double = 400.0,
     /** ...for this many minutes ends away pings. */
     val awayStillMin: Long = 15,
-    /** Away: this far past the left resort's boundary plus buffer ends it, km. */
-    val awayMaxKm: Double = 30.0,
+    /** Zones (0.9.4): past boundary plus buffer up to this far, the away dot; beyond it, only `far` reports, km. */
+    val awayNearZoneKm: Double = 12.0,
+    /** Zones: one rough location and `far` report this often while away in the far zone. */
+    val awayFarCheckS: Long = 420,
+    /** Lodging (0.9.4): this close to the lodging counts as back, m. */
+    val lodgingRadiusM: Double = 250.0,
     /** Away: ends this many minutes after the left resort's lifts close. */
     val awayEndAfterCloseMin: Long = 60,
     /** Away: ping period on open road. */
@@ -198,7 +202,17 @@ data class LivePing(
     val resortId: String? = null,
     /** Away (contract 0.9.4): where the phone is after leaving the ski area. Never with [fix]. */
     val away: Fix? = null,
+    /** Zones (0.9.4): straight-line distances far from the ski area. Never with [away] or [fix]. */
+    val far: FarReport? = null,
+    /** Lodging (0.9.4): this ping ends away or Waiting because the phone is back where the rider stays. */
+    val backHome: Boolean = false,
 )
+
+/** Contract `FarReport`: distances only, never a position. */
+data class FarReport(val t: Long, val resortId: String, val resortM: Double, val lodgingM: Double? = null)
+
+/** Lodging (0.9.4): where the rider is staying; [date] the phone-local day it was learned. [rode]: a session rode since. */
+data class Lodging(val lat: Double, val lon: Double, val date: String, val rode: Boolean = false)
 
 /** A `state` event as the contract's `EventIn`. */
 data class StateEvent(

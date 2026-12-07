@@ -17,6 +17,10 @@ import cc.aaro.corduroy.core.AwayStep
 import cc.aaro.corduroy.core.Fix
 import cc.aaro.corduroy.core.Json
 import cc.aaro.corduroy.core.LivePing
+import cc.aaro.corduroy.core.AwayEnd
+import cc.aaro.corduroy.core.FarReport
+import cc.aaro.corduroy.core.Lodging
+import cc.aaro.corduroy.core.LodgingRules
 import cc.aaro.corduroy.core.ResortInfo
 import cc.aaro.corduroy.core.StopReason
 import cc.aaro.corduroy.core.TrackerState
@@ -57,17 +61,17 @@ object Away {
     }
 
     /** Ends away; with [lastPing], one live ping without `away` says so. */
-    fun end(c: Context, lastPing: Boolean, why: String) {
+    fun end(c: Context, lastPing: Boolean, why: String, backHome: Boolean = false) {
         state(c) ?: return
         DebugLog.log("Away ended: $why")
         save(c, null)
         AwayService.stop(c)
-        if (lastPing) thread(name = "away-end") { send(c.applicationContext, null) }
+        if (lastPing) thread(name = "away-end") { send(c.applicationContext, null, backHome = backHome) }
     }
 
     /** A waiting or stopped ping the tracker makes meanwhile carries the last away position, so it doesn't look like away ended. */
     fun decorate(c: Context, ping: LivePing): LivePing {
-        if (ping.fix != null || ping.away != null || ping.state.active) return ping
+        if (ping.fix != null || ping.away != null || ping.far != null || ping.backHome || ping.state.active) return ping
         val s = state(c) ?: return ping
         val reason = ping.reason
         if (ping.state == TrackerState.STOPPED && (reason == StopReason.DAY_OVER || reason == StopReason.LOW_BATTERY)) {
@@ -91,14 +95,29 @@ object Away {
         if (AwayRules.endedByRiding(prefs.session().state)) {
             end(c, lastPing = false, why = "riding again"); return
         }
-        when (val step = AwayRules.onLocation(s, fix, System.currentTimeMillis(), PhoneChecks.battery(c), tun, leftResort(s))) {
-            is AwayStep.End -> end(c, lastPing = true, why = step.why.name.lowercase())
+        val lodging = fix?.let { learnLodging(c, it, tun) } ?: prefs.lodging
+        when (val step = AwayRules.onLocation(s, fix, System.currentTimeMillis(), PhoneChecks.battery(c), tun, leftResort(s), lodging)) {
+            is AwayStep.End -> end(c, lastPing = true, why = step.why.name.lowercase(), backHome = step.why == AwayEnd.BACK_HOME)
             is AwayStep.Skip -> save(c, step.state)
+            is AwayStep.Far -> {
+                save(c, step.state)
+                send(c, null, far = step.report)
+            }
             is AwayStep.Ping -> {
                 save(c, step.state)
                 send(c, step.at)
             }
         }
+    }
+
+    /** Lodging (0.9.4): an away location may be the day's first. */
+    private fun learnLodging(c: Context, fix: Fix, tun: Tunables): Lodging? {
+        val prefs = Prefs(c)
+        val cur = prefs.lodging
+        val resorts = prefs.config()?.resorts ?: return cur
+        val l = LodgingRules.learn(cur, fix, java.time.LocalDate.now().toString(), resorts, tun)
+        if (l != null && l != cur) prefs.lodging = l
+        return l
     }
 
     private var parsed: Pair<String, ResortInfo?>? = null
@@ -116,7 +135,9 @@ object Away {
     @SuppressLint("MissingPermission")
     internal fun stream(c: Context, callback: LocationCallback, looper: android.os.Looper, every: Long): Boolean {
         if (!Health.hasCoarse(c) || !Health.hasBackground(c)) return false
-        val req = LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, every)
+        // Far-zone checks are rare and rough: the lowest-power source will do.
+        val far = every >= tunables(c).awayFarCheckS * 1000
+        val req = LocationRequest.Builder(if (far) Priority.PRIORITY_LOW_POWER else Priority.PRIORITY_BALANCED_POWER_ACCURACY, every)
             .setMinUpdateIntervalMillis(every)
             .setWaitForAccurateLocation(false)
             .build()
@@ -136,7 +157,7 @@ object Away {
     )
 
     /** A live ping with the tracker's current state and [at] as `away` (none: away ended). Blocking. */
-    private fun send(c: Context, at: Fix?) {
+    private fun send(c: Context, at: Fix?, far: FarReport? = null, backHome: Boolean = false) {
         val prefs = Prefs(c)
         val token = prefs.token ?: return
         val session = prefs.session()
@@ -152,6 +173,8 @@ object Away {
             lowPower = !battery.charging && battery.percent <= tun.batteryLowPct,
             fix = null,
             away = at,
+            far = far,
+            backHome = backHome,
         )
         runCatching { Api(prefs.server, token).live(Json.live(ping)) }
             .onSuccess { r -> if (!r.ok) DebugLog.log("Away ping refused: HTTP ${r.code}") }

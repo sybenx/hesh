@@ -851,6 +851,12 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
         publish()
     }
 
+    override fun lodging(): cc.aaro.corduroy.core.Lodging? = prefs.lodging
+
+    override fun saveLodging(l: cc.aaro.corduroy.core.Lodging) {
+        prefs.lodging = l
+    }
+
     override fun saveResort(r: cc.aaro.corduroy.core.ResortInfo?) {
         prefs.sessionResortJson = r?.let { Json.resort(it) }
     }

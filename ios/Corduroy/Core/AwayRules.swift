@@ -7,8 +7,11 @@
 // road (the last two locations both at least `away_road_speed_mps` and farther than `away_near_km`
 // past the left resort's boundary plus buffer). Away ends, with one last live ping without `away`,
 // `away_end_after_close_min` after the left resort's lifts close, once the phone has stayed within
-// `away_still_m` of one spot for `away_still_min`, more than `away_max_km` past the left resort's
-// boundary plus buffer, on low battery, or when the rider stops it. It ends silently when a new session starts riding. Pure, so it is unit tested;
+// `away_still_m` of one spot for `away_still_min`, on low battery, or when the rider stops it; back
+// at the lodging it ends with `back_home` instead.
+//
+// Zones: up to `away_near_zone_km` past the left resort's boundary plus buffer, the dot above.
+// Beyond it no position goes out: every `away_far_check_s` a ping with `far` (distances only). It ends silently when a new session starts riding. Pure, so it is unit tested;
 // the app feeds it locations and the tracker's state, and sends what it returns.
 import Foundation
 
@@ -29,11 +32,15 @@ struct AwayState: Codable, Equatable {
     var stillLat: Double?
     var stillLon: Double?
     var stillSince: Int64?
+    /// In the far zone now: distances only, and the app can drop to a rougher, cheaper location.
+    var far = false
+    /// Seen farther than `lodging_radius_m` from the lodging, so getting back there ends away.
+    var leftLodging = false
 }
 
 /// Why away ended.
 enum AwayEnd: String, Equatable {
-    case closed, still, tooFar, lowBattery, stopped, riding
+    case closed, still, backHome, lowBattery, stopped, riding
 }
 
 /// One coarse location for away.
@@ -73,6 +80,9 @@ enum AwayRules {
         return AwayState(endAt: end, resort: r)
     }
 
+    /// Far reports take rougher locations than the dot (a 1 km fix is fine for distances).
+    static let farMaxAccuracyM = 5000.0
+
     /// Meters past the left resort's boundary plus buffer (0 inside).
     static func pastArea(_ f: AwayFix, _ st: AwayState) -> Double {
         guard let b = Boundary(geoJSON: st.resort.boundary, bufferM: st.resort.resort.bufferM) else { return 0 }
@@ -95,7 +105,7 @@ enum AwayRules {
     /// Checks the end rules and, given a location, sends an away ping when one is due.
     /// Call on every location while away, and on ticks or state changes with `fix` nil.
     static func step(_ a: inout AwayState?, fix: AwayFix?, context c: AwayContext, tunables t: Tunables,
-                     now: Int64) -> Step {
+                     lodging: LodgingBook = LodgingBook(), now: Int64) -> Step {
         guard var st = a else { return Step() }
         // A new session: ends silently.
         if c.state == .riding || c.state == .paused {
@@ -113,10 +123,49 @@ enum AwayRules {
             return end(&a, .lowBattery, c, st, t, now)
         }
         guard let f = fix, now - f.t <= Mechanics.maxFixAgeMs else { return Step() }
-        guard let acc = f.acc, acc <= t.awayMaxAccuracy else { return Step() }
+        guard let acc = f.acc, acc <= Self.farMaxAccuracyM else { return Step() }
+
+        // Back at the lodging: done for the day.
+        let toLodging = lodging.meters(lat: f.lat, lon: f.lon)
+        if let d = toLodging, acc <= t.lodgingRadius {
+            if d > t.lodgingRadius {
+                st.leftLodging = true
+            } else if st.leftLodging {
+                a = nil
+                var p = ping(c, st, t, now: now, away: nil)
+                p.backHome = true
+                return Step(ping: p, ended: .backHome)
+            }
+        }
 
         let past = pastArea(f, st)
-        if past > t.awayMaxKm * 1000 { return end(&a, .tooFar, c, st, t, now) }
+        if past > t.awayNearZoneKm * 1000 {
+            // Far zone: distances only, every away_far_check_s.
+            let wasNear = !st.far
+            st.far = true
+            st.lastAway = nil
+            st.lastFix = f
+            st.lastFast = false
+            st.stillSince = nil
+            if !wasNear, let last = st.lastPingAt, now - last < Int64(t.awayFarCheckS) * 900 {
+                a = st
+                return Step()
+            }
+            st.lastPingAt = now
+            a = st
+            var p = ping(c, st, t, now: now, away: nil)
+            p.far = FarReport(t: f.t, resortId: st.resort.resort.id, resortM: past, lodgingM: toLodging)
+            return Step(ping: p, ended: nil)
+        }
+        // Near zone: the dot. Coming back from far, the dot goes out at once.
+        if st.far {
+            st.far = false
+            st.lastPingAt = nil
+        }
+        guard acc <= t.awayMaxAccuracy else {
+            a = st
+            return Step()
+        }
         let fast = past > t.awayNearKm * 1000 && (speed(f, after: st.lastFix).map { $0 >= t.awayRoadSpeed } ?? false)
         let road = fast && st.lastFast
         st.lastFast = fast

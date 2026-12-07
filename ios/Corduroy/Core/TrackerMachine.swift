@@ -242,6 +242,8 @@ struct MachineState: Codable, Equatable {
     var dwelled = false
     /// Start anyway (0.8.1): the rider's local date on which the battery stop rule is off.
     var batteryStopOffDate: String?
+    /// Waiting (0.9.4): a check found the phone away from its lodging, so getting back there ends it.
+    var leftLodging = false
 
     init() {}
 
@@ -283,6 +285,7 @@ struct MachineState: Codable, Equatable {
         dwellCountedTo = try? c.decodeIfPresent(Int64.self, forKey: .dwellCountedTo)
         dwelled = (try? c.decodeIfPresent(Bool.self, forKey: .dwelled)) ?? false
         batteryStopOffDate = try? c.decodeIfPresent(String.self, forKey: .batteryStopOffDate)
+        leftLodging = (try? c.decodeIfPresent(Bool.self, forKey: .leftLodging)) ?? false
     }
 }
 
@@ -320,6 +323,9 @@ struct TrackerMachine {
     var makeID: () -> String
     /// The phone's own timezone: the rider's local date while Waiting (Start anyway, 0.8.1).
     var phoneZone: TimeZone = .current
+    /// Where the rider is staying (0.9.4). Kept apart from `s`, which each session starts afresh;
+    /// the app saves it.
+    var lodgingBook = LodgingBook()
     private var outbox: [TrackerOutput] = []
 
     init(state: MachineState = MachineState(), config: TrackerConfig? = nil,
@@ -534,6 +540,7 @@ struct TrackerMachine {
     @discardableResult
     mutating func start(fix: Fix?, now: Int64, auto: Bool = false) -> StartRefusal? {
         if let r = precheck(now: now) { return r }
+        if let fix { noteLodging(fix, now: now) }
         if let fix {
             switch arrival(fix, now: now, rough: true) {
             case .ride(let resort, let dayOver):
@@ -914,10 +921,56 @@ struct TrackerMachine {
                 break
             }
         }
+        var far: FarReport?
+        if let f {
+            noteLodging(f, now: now)
+            if let d = lodgingBook.meters(lat: f.lat, lon: f.lon) {
+                if d > t.lodgingRadius {
+                    s.leftLodging = true
+                } else if s.leftLodging {
+                    // Back where they're staying (0.9.4): done for the day.
+                    emit(.log("waiting check: back at the lodging"))
+                    enterStopped(.dayOver, now: now, at: now, backHome: true)
+                    return
+                }
+            }
+            if let n = nearestOpen(lat: f.lat, lon: f.lon, now: now) {
+                far = FarReport(t: f.t, resortId: n.resort.resort.id, resortM: n.meters,
+                                lodgingM: lodgingBook.meters(lat: f.lat, lon: f.lon))
+            }
+        }
         let seen = f.map { "±\(Int($0.acc ?? -1)) m fix" } ?? "no good fix"
         emit(.log("waiting check: \(seen), not at an open resort; next in \(t.waitingCheck) s"))
-        // A live ping after each check, so the map knows the phone is alive (0.8.0).
-        sendPing(now)
+        // A live ping after each check, so the map knows the phone is alive (0.8.0), with how far
+        // the nearest open resort is (0.9.4).
+        sendPing(now, far: far)
+    }
+
+    // MARK: - Lodging and distances (0.9.4)
+
+    /// The first good location of the phone's local day judges the lodging.
+    mutating func noteLodging(_ f: Fix, now: Int64) {
+        guard let t = tunables else { return }
+        let date = ResortClock(timeZone: phoneZone).localDate(f.t)
+        if lodgingBook.consider(lat: f.lat, lon: f.lon, acc: f.acc, t: f.t, date: date,
+                                outsideEveryResort: outsideEveryResort(lat: f.lat, lon: f.lon), radius: t.lodgingRadius) {
+            emit(.log("lodging learned (±\(Int(f.acc ?? -1)) m)"))
+        }
+    }
+
+    func outsideEveryResort(lat: Double, lon: Double) -> Bool {
+        !areas.contains { $0.boundary.contains(lat: lat, lon: lon) }
+    }
+
+    /// The nearest resort whose day is not over, and meters past its boundary plus buffer.
+    func nearestOpen(lat: Double, lon: Double, now: Int64) -> (resort: TrackerResort, meters: Double)? {
+        var best: (resort: TrackerResort, meters: Double)?
+        for a in areas {
+            guard let d = dayOver(a.resort, dayOf: now), now < d else { continue }
+            let m = max(0, a.boundary.distanceOutside(lat: lat, lon: lon) - a.boundary.bufferM)
+            if best == nil || m < best!.meters { best = (a.resort, m) }
+        }
+        return best
     }
 
     // MARK: - Riding
@@ -1153,7 +1206,8 @@ struct TrackerMachine {
         return true
     }
 
-    private mutating func enterStopped(_ r: StopReason, now: Int64, at: Int64, meters: Double? = nil) {
+    private mutating func enterStopped(_ r: StopReason, now: Int64, at: Int64, meters: Double? = nil,
+                                       backHome: Bool = false) {
         let prev = s.state
         s.state = .stopped
         s.stopReason = r
@@ -1175,8 +1229,9 @@ struct TrackerMachine {
         emit(.transition(from: prev, to: .stopped, note: s.note!))
         // Waiting goes by live ping only (0.8.0): ending it sends the stopped ping, no state event.
         if prev != .waiting { emit(.event(stateEvent(t: at))) }
-        sendPing(now)
-        if r != .user { emit(.notifyStop(r, at: at)) }
+        sendPing(now, backHome: backHome)
+        // Back at the lodging (0.9.4): nothing new for the rider to see.
+        if r != .user && !backHome { emit(.notifyStop(r, at: at)) }
         if r == .boundary { emit(.leftResort(s.sessionResort)) }
     }
 
@@ -1206,8 +1261,10 @@ struct TrackerMachine {
         if due || s.pingPending { sendPing(now) }
     }
 
-    private mutating func sendPing(_ now: Int64) {
-        let p = makePing(now: now)
+    private mutating func sendPing(_ now: Int64, far: FarReport? = nil, backHome: Bool = false) {
+        var p = makePing(now: now)
+        p.far = far
+        if backHome { p.backHome = true }
         if p.state == .riding && p.fix == nil {
             // Owed until the first inside fix. Counts as an attempt so the timer never spins on it.
             s.pingPending = true

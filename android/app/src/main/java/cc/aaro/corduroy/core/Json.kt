@@ -91,7 +91,9 @@ object Json {
             awayMaxAccuracyM = o.optDouble("away_max_accuracy_m", d.awayMaxAccuracyM).takeIf { it.isFinite() && it > 0 } ?: d.awayMaxAccuracyM,
             awayStillM = o.optDouble("away_still_m", d.awayStillM).takeIf { it.isFinite() && it > 0 } ?: d.awayStillM,
             awayStillMin = o.optLong("away_still_min", d.awayStillMin).coerceAtLeast(1),
-            awayMaxKm = o.optDouble("away_max_km", d.awayMaxKm).takeIf { it.isFinite() && it > 0 } ?: d.awayMaxKm,
+            awayNearZoneKm = o.optDouble("away_near_zone_km", d.awayNearZoneKm).takeIf { it.isFinite() && it >= 0 } ?: d.awayNearZoneKm,
+            awayFarCheckS = o.optLong("away_far_check_s", d.awayFarCheckS).coerceAtLeast(30),
+            lodgingRadiusM = o.optDouble("lodging_radius_m", d.lodgingRadiusM).takeIf { it.isFinite() && it > 0 } ?: d.lodgingRadiusM,
             awayEndAfterCloseMin = o.optLong("away_end_after_close_min", d.awayEndAfterCloseMin).coerceAtLeast(0),
             awayRoadIntervalMs = o.optLong("away_road_interval_ms", d.awayRoadIntervalMs).coerceAtLeast(5_000),
             awayRoadSpeedMps = o.optDouble("away_road_speed_mps", d.awayRoadSpeedMps).takeIf { it.isFinite() && it > 0 } ?: d.awayRoadSpeedMps,
@@ -138,10 +140,28 @@ object Json {
         p.fault?.let { put("fault", it.wire) }
         p.resortId?.let { put("resort_id", it) }
         p.fix?.let { put("fix", point(it)) }
-        if (p.fix == null && (p.state == TrackerState.WAITING || p.state == TrackerState.STOPPED)) {
-            p.away?.let { put("away", point(it)) }
+        val off = p.fix == null && (p.state == TrackerState.WAITING || p.state == TrackerState.STOPPED)
+        when {
+            !off -> Unit
+            p.backHome -> put("back_home", true)
+            p.far != null -> put("far", JSONObject().apply {
+                put("t", p.far.t)
+                put("resort_id", p.far.resortId)
+                put("resort_m", p.far.resortM.coerceAtLeast(0.0))
+                p.far.lodgingM?.takeIf { it.isFinite() }?.let { put("lodging_m", it.coerceAtLeast(0.0)) }
+            })
+            p.away != null -> put("away", point(p.away))
         }
     }
+
+    fun lodging(l: Lodging): String = JSONObject().apply {
+        put("lat", l.lat); put("lon", l.lon); put("date", l.date); put("rode", l.rode)
+    }.toString()
+
+    fun parseLodging(text: String): Lodging? = runCatching {
+        val o = JSONObject(text)
+        Lodging(o.getDouble("lat"), o.getDouble("lon"), o.getString("date"), o.optBoolean("rode", false))
+    }.getOrNull()
 
     fun away(a: AwayState): String = JSONObject().apply {
         put("ends_at", a.endsAt)
@@ -152,6 +172,7 @@ object Json {
         a.prev?.let { put("prev", point(it)) }
         put("prev_road", a.prevRoad)
         put("interval_ms", a.intervalMs)
+        put("far", a.far)
         a.resortJson?.let { put("resort", it) }
     }.toString()
 
@@ -174,6 +195,7 @@ object Json {
             prev = fix("prev"),
             prevRoad = o.optBoolean("prev_road", false),
             intervalMs = o.optLong("interval_ms", 0),
+            far = o.optBoolean("far", false),
         )
     }.getOrNull()
 

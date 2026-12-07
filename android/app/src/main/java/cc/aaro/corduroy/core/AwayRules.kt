@@ -25,13 +25,18 @@ data class AwayState(
     val prevRoad: Boolean = false,
     /** The location stream's current period. */
     val intervalMs: Long = 0,
+    /** In the far zone: rough checks and `far` reports, no dot. */
+    val far: Boolean = false,
 )
 
-enum class AwayEnd { TIME_UP, STILL, TOO_FAR, LOW_BATTERY }
+enum class AwayEnd { TIME_UP, STILL, BACK_HOME, LOW_BATTERY }
 
 sealed class AwayStep {
     /** Send a live ping with this position, keep going. */
     data class Ping(val state: AwayState, val at: Fix) : AwayStep()
+
+    /** Far zone: send a live ping with [report] only, keep going at the slow check rate. */
+    data class Far(val state: AwayState, val report: FarReport) : AwayStep()
 
     /** Location too rough: nothing sent, keep going. */
     data class Skip(val state: AwayState) : AwayStep()
@@ -72,21 +77,39 @@ object AwayRules {
      * One coarse location arrived (or none, [fix] null) at [now]. [left] is
      * the left resort; without a usable boundary the distance rules don't apply.
      */
-    fun onLocation(s: AwayState, fix: Fix?, now: Long, battery: Battery?, tun: Tunables, left: ResortInfo? = null): AwayStep {
+    fun onLocation(
+        s: AwayState,
+        fix: Fix?,
+        now: Long,
+        battery: Battery?,
+        tun: Tunables,
+        left: ResortInfo? = null,
+        lodging: Lodging? = null,
+    ): AwayStep {
         endBefore(s, now, battery, tun)?.let { return AwayStep.End(it) }
         val acc = fix?.acc
         if (fix == null || acc == null || !acc.isFinite() || acc > tun.awayMaxAccuracyM) {
             return AwayStep.Skip(s.copy(nextAt = now + s.intervalMs.takeIf { it > 0 }.let { it ?: tun.awayPingIntervalMs }))
         }
-        val past = left?.pastEdgeM(fix.lat, fix.lon)
-        if (past != null && past > tun.awayMaxKm * 1000) return AwayStep.End(AwayEnd.TOO_FAR)
+        if (LodgingRules.isBack(lodging, fix, tun)) return AwayStep.End(AwayEnd.BACK_HOME)
+        val past = left?.pastEdgeM(fix.lat, fix.lon)?.coerceAtLeast(0.0)
         val spot = s.spot
         val moved = spot == null || distanceM(spot, fix) > tun.awayStillM
         if (!moved && now - s.spotSince >= tun.awayStillMin * 60_000) return AwayStep.End(AwayEnd.STILL)
+        val stay = if (moved) s.copy(spot = fix, spotSince = now) else s
+        if (left != null && past != null && past > tun.awayNearZoneKm * 1000) {
+            val every = tun.awayFarCheckS * 1000
+            val report = FarReport(fix.t, left.id, past, lodging?.let { LodgingRules.distanceM(it, fix) })
+            return AwayStep.Far(
+                stay.copy(nextAt = now + every, last = null, prev = fix, prevRoad = false, intervalMs = every, far = true),
+                report,
+            )
+        }
         val v = speed(s.prev, fix)
         val road = v != null && v >= tun.awayRoadSpeedMps && past != null && past > tun.awayNearKm * 1000
         val interval = if (road && s.prevRoad) tun.awayRoadIntervalMs else tun.awayPingIntervalMs
-        val kept = (if (moved) s.copy(spot = fix, spotSince = now) else s).copy(
+        val kept = stay.copy(
+            far = false,
             nextAt = now + interval,
             last = fix,
             prev = fix,

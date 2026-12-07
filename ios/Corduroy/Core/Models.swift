@@ -115,7 +115,9 @@ struct Tunables: Codable, Equatable {
     var awayMaxAccuracyM: Double?
     var awayStillM: Double?
     var awayStillMin: Int?
-    var awayMaxKmV: Double?
+    var awayNearZoneKmV: Double?
+    var awayFarCheckSV: Int?
+    var lodgingRadiusMV: Double?
     var awayEndAfterCloseMinV: Int?
     var awayRoadIntervalMs: Int?
     var awayRoadSpeedMps: Double?
@@ -158,7 +160,9 @@ struct Tunables: Codable, Equatable {
         case awayMaxAccuracyM = "away_max_accuracy_m"
         case awayStillM = "away_still_m"
         case awayStillMin = "away_still_min"
-        case awayMaxKmV = "away_max_km"
+        case awayNearZoneKmV = "away_near_zone_km"
+        case awayFarCheckSV = "away_far_check_s"
+        case lodgingRadiusMV = "lodging_radius_m"
         case awayEndAfterCloseMinV = "away_end_after_close_min"
         case awayRoadIntervalMs = "away_road_interval_ms"
         case awayRoadSpeedMps = "away_road_speed_mps"
@@ -191,7 +195,9 @@ enum TunableDefaults {
     static let awayMaxAccuracyM = 2000.0
     static let awayStillM = 400.0
     static let awayStillMin = 15
-    static let awayMaxKm = 30.0
+    static let awayNearZoneKm = 12.0
+    static let awayFarCheckS = 420
+    static let lodgingRadiusM = 250.0
     static let awayEndAfterCloseMin = 60
     static let awayRoadIntervalMs = 60000
     static let awayRoadSpeedMps = 20.0
@@ -219,7 +225,9 @@ extension Tunables {
     var awayMaxAccuracy: Double { awayMaxAccuracyM ?? TunableDefaults.awayMaxAccuracyM }
     var awayStill: Double { max(0, awayStillM ?? TunableDefaults.awayStillM) }
     var awayStillMinutes: Int { max(1, awayStillMin ?? TunableDefaults.awayStillMin) }
-    var awayMaxKm: Double { max(0, awayMaxKmV ?? TunableDefaults.awayMaxKm) }
+    var awayNearZoneKm: Double { max(0, awayNearZoneKmV ?? TunableDefaults.awayNearZoneKm) }
+    var awayFarCheckS: Int { max(10, awayFarCheckSV ?? TunableDefaults.awayFarCheckS) }
+    var lodgingRadius: Double { max(0, lodgingRadiusMV ?? TunableDefaults.lodgingRadiusM) }
     var awayEndAfterCloseMin: Int { awayEndAfterCloseMinV ?? TunableDefaults.awayEndAfterCloseMin }
     var awayRoadInterval: Int { max(1000, awayRoadIntervalMs ?? TunableDefaults.awayRoadIntervalMs) }
     var awayRoadSpeed: Double { awayRoadSpeedMps ?? TunableDefaults.awayRoadSpeedMps }
@@ -485,18 +493,39 @@ struct LivePing: Codable, Equatable {
     /// Where the phone is after leaving the ski area (0.9.4). Only while `stopped` (boundary) or
     /// `waiting`, never with `fix`.
     var away: Point?
+    /// Far from the ski area (0.9.4): distances only, never with `away`.
+    var far: FarReport?
+    /// The ping that ends away or Waiting back at the lodging (0.9.4).
+    var backHome: Bool?
 
     init(t: Int64, batt: Int, state: TrackerState, reason: StopReason? = nil, lowPower: Bool? = nil,
-         fault: TrackerFault? = nil, resortId: String? = nil, fix: Point? = nil, away: Point? = nil) {
+         fault: TrackerFault? = nil, resortId: String? = nil, fix: Point? = nil, away: Point? = nil,
+         far: FarReport? = nil, backHome: Bool? = nil) {
         self.t = t; self.batt = batt; self.state = state; self.reason = reason
         self.lowPower = lowPower; self.fault = fault; self.resortId = resortId; self.fix = fix
-        self.away = away
+        self.away = away; self.far = far; self.backHome = backHome
     }
 
     enum CodingKeys: String, CodingKey {
-        case t, batt, state, reason, fix, fault, away
+        case t, batt, state, reason, fix, fault, away, far
+        case backHome = "back_home"
         case lowPower = "low_power"
         case resortId = "resort_id"
+    }
+}
+
+/// Contract `FarReport` (0.9.4): straight-line distances only.
+struct FarReport: Codable, Equatable {
+    var t: Int64
+    var resortId: String
+    var resortM: Double
+    var lodgingM: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case resortId = "resort_id"
+        case resortM = "resort_m"
+        case lodgingM = "lodging_m"
     }
 }
 

@@ -68,6 +68,11 @@ interface TrackerPorts {
     /** Away ends: by the rider ([lastPing] true: one ping without `away`), or silently as a session rides again. */
     fun awayEnd(lastPing: Boolean) {}
 
+    /** Lodging (0.9.4): the saved one, if any. */
+    fun lodging(): Lodging? = null
+
+    fun saveLodging(l: Lodging) {}
+
     /** Tracking ended: release GPS, sensors and the foreground service. */
     fun finished()
 
@@ -364,6 +369,7 @@ class TrackerMachine(
         if (cfg == null) return enterWaiting(now, "No resort maps yet")
         // GPS didn't answer in time (slow at the lift): keep looking at once rather than waiting_check_s from now.
         if (fix == null) return enterWaiting(now, "Couldn't find your location yet", lookNow = true)
+        learnLodging(fix, cfg)
         val here = resortsAt(cfg, fix, strict = false)
         for (r in here) {
             val plan = dayPlan(r, now, cfg.tunables) ?: continue
@@ -397,6 +403,7 @@ class TrackerMachine(
         resort = r
         ports.saveResort(r)
         ports.awayEnd(lastPing = false)
+        ports.lodging()?.takeIf { !it.rode }?.let { ports.saveLodging(it.copy(rode = true)) }
         val good = isGood(fix)
         val past = r.pastEdgeM(fix.lat, fix.lon) ?: Double.MAX_VALUE
         val b = battery.read()
@@ -796,7 +803,29 @@ class TrackerMachine(
 
     // ------------------------------------------------------------------ waiting checks
 
+    /** The best fix of the current waiting check, for its `far` report and lodging (not saved: a check is short). */
+    private var checkBest: Fix? = null
+
+    private fun learnLodging(fix: Fix, cfg: TrackerConfig) {
+        val cur = ports.lodging()
+        val l = LodgingRules.learn(cur, fix, phoneDate(clock.now()), cfg.resorts, cfg.tunables)
+        if (l != null && l != cur) {
+            ports.log("Lodging learned for ${l.date}")
+            ports.saveLodging(l)
+        }
+    }
+
+    /** Zones (0.9.4): distances to the nearest resort whose day is not over (and the lodging), never a position. */
+    private fun farReport(fix: Fix, now: Long): FarReport? {
+        val cfg = config ?: return null
+        val open = cfg.resorts.filter { r -> dayPlan(r, now, cfg.tunables)?.let { now < it.dayOverAt } ?: false }
+        val best = open.mapNotNull { r -> r.pastEdgeM(fix.lat, fix.lon)?.let { r to it } }.minByOrNull { it.second } ?: return null
+        val lodging = ports.lodging()?.let { LodgingRules.distanceM(it, fix) }
+        return FarReport(fix.t, best.first.id, best.second.coerceAtLeast(0.0), lodging)
+    }
+
     private fun startWaitingCheck(now: Long) {
+        checkBest = null
         session = session.copy(checking = true, checkStartedAt = now, checkSawGood = false, checkGoodFixes = 0)
         ports.log("Waiting check: GPS on for up to ${t.gpsWindowS} s")
         ports.gps(true, t.fixIntervalMs)
@@ -826,6 +855,7 @@ class TrackerMachine(
             }
         }
         if (!s.checking) return
+        if (fix.acc != null && fix.acc.isFinite() && (checkBest?.acc ?: Double.MAX_VALUE) >= fix.acc) checkBest = fix
         if (good) session = s.copy(checkSawGood = true, checkGoodFixes = s.checkGoodFixes + 1)
         val sharp = fix.acc != null && fix.acc <= t.goodFixAccuracyM
         if (sharp) endWaitingCheck(now, "not at an open resort yet") else persistThrottled(now)
@@ -838,7 +868,20 @@ class TrackerMachine(
         session = s.copy(checking = false, checkSawGood = false, checkGoodFixes = 0, nextCheckAt = next, lastCheckEndAt = now)
         ports.log("Waiting check done: $why; next in ${(next - now) / 1000} s")
         ports.gps(false, 0)
-        sendLive(now, force = true)
+        val best = checkBest?.takeIf { it.acc != null && it.acc <= t.awayMaxAccuracyM }
+        checkBest = null
+        val cfg = config
+        if (best != null && cfg != null) {
+            learnLodging(best, cfg)
+            val l = ports.lodging()
+            // Back where the rider stays after riding today: done for the day (0.9.4).
+            if (l != null && l.rode && LodgingRules.isBack(l, best, t)) {
+                ports.log("Back at the lodging: waiting ends")
+                stopWaiting(StopReason.DAY_OVER, backHome = true)
+                return
+            }
+        }
+        sendLive(now, force = true, far = best?.let { farReport(it, now) })
         persist()
     }
 
@@ -1127,7 +1170,7 @@ class TrackerMachine(
      * only the stopped live ping goes out, no `state` event. [at] is when it
      * ended: the moment waiting gave up, if the phone only notices later.
      */
-    private fun stopWaiting(reason: StopReason, at: Long = clock.now()) {
+    private fun stopWaiting(reason: StopReason, at: Long = clock.now(), backHome: Boolean = false) {
         val now = clock.now()
         val s = session
         val pct = battery.read()?.percent ?: s.lastBattery ?: t.batteryStopPct
@@ -1147,18 +1190,19 @@ class TrackerMachine(
         session = s.copy(
             state = TrackerState.STOPPED,
             stopReason = reason,
-            reason = screen,
+            reason = if (backHome) s.reason else screen,
             since = max(min(at, now), s.since),
             checking = false,
             checkSawGood = false,
             fault = null,
             faultSince = 0,
         )
-        ports.log("Stopped waiting: ${reason.wire}")
+        ports.log("Stopped waiting: ${reason.wire}${if (backHome) ", back home" else ""}")
         ports.gps(false, 0)
         ports.motion(false)
-        sendLive(now, force = true)
-        if (reason != StopReason.USER) ports.notifyStopped(reason, title, text)
+        if (backHome) ports.awayEnd(lastPing = false) // this ping says it
+        sendLive(now, force = true, backHome = backHome)
+        if (reason != StopReason.USER && !backHome) ports.notifyStopped(reason, title, text)
         ports.save(session)
         ports.wakeAt(null)
         ports.finished()
@@ -1245,12 +1289,12 @@ class TrackerMachine(
         )
     }
 
-    private fun sendLive(now: Long, force: Boolean = false) {
+    private fun sendLive(now: Long, force: Boolean = false, far: FarReport? = null, backHome: Boolean = false) {
         val s = session
         if (s.heldStart.isNotEmpty()) return // 0.8.5: nothing before the held START's waiting ping is answered
         if (!force && (s.state != TrackerState.RIDING || now - s.lastLiveAt < t.liveIntervalS * 1000)) return
         if (s.state == TrackerState.RIDING && s.lastFix == null) return // contract: riding needs a fix
-        val ping = livePing(now)
+        val ping = livePing(now)?.copy(far = far, backHome = backHome)
         if (ping == null) {
             ports.log("Live update skipped: battery level unknown")
             return
