@@ -1624,15 +1624,31 @@ export interface components {
             /** @default 10 */
             battery_stop_pct: number;
             /**
-             * @description Shorter free-fall is not a jump.
+             * @description Shorter free-fall is not a jump (at move_speed_mps or faster; see hop_min_airtime_ms for slower).
              * @default 250
              */
             jump_min_airtime_ms: number;
             /**
-             * @description Acceleration magnitude below this (in g) counts as free fall. Jumps are detected only while Riding and moving at least move_speed_mps.
+             * @description Acceleration magnitude below this (in g) counts as free fall. Jumps are detected only while Riding and moving at least jump_min_speed_mps (0.9.7; move_speed_mps before).
              * @default 0.35
              */
             jump_freefall_g: number;
+            /**
+             * @description Jumps (0.9.7) count only while moving at least this fast: slow
+             *     enough to catch a snowboarder hopping the board across flat snow
+             *     at walking pace (the airs behind a `hop` segment), still above a
+             *     phone dropped in a lift line or a rider standing still. Phones
+             *     older than 0.9.7 use `move_speed_mps`.
+             * @default 0.5
+             */
+            jump_min_speed_mps: number;
+            /**
+             * @description Below `move_speed_mps` (0.9.7), free fall this long or longer is
+             *     sent as a jump: a board hop is a short air. At `move_speed_mps`
+             *     or faster, `jump_min_airtime_ms` applies.
+             * @default 150
+             */
+            hop_min_airtime_ms: number;
             /**
              * @description Free fall ends when the magnitude is back above this for 60 ms.
              * @default 0.6
@@ -1919,8 +1935,11 @@ export interface components {
              *     km/h) on flat, gentle or uphill ground, or at walking pace down a
              *     groomer. A hop is the same kind of slow stretch with many short
              *     airs from the phone's jump detection (a snowboarder hopping the
-             *     board across flat snow). Phones listen for jumps only at
-             *     `move_speed_mps` or faster, so slower hopping comes out as a walk.
+             *     board across flat snow). Phones listen for jumps from
+             *     `jump_min_speed_mps` (0.9.7) and count shorter airs below
+             *     `move_speed_mps` (`hop_min_airtime_ms`); phones older than 0.9.7
+             *     only listen at `move_speed_mps` or faster, so their slower
+             *     hopping comes out as a walk.
              *     Both last a couple of minutes or more and cover over a hundred
              *     meters, and only happen on the ski area itself: a walk through the
              *     village stays `idle`. A slow sideslip down a run, an ordinary slow

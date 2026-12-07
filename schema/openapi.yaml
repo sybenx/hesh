@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.9.6
+  version: 0.9.7
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -2016,8 +2016,24 @@ components:
             Server side (0.9.5). An `away` position older than this is no
             longer shown.
         battery_stop_pct: { type: integer, default: 10 }
-        jump_min_airtime_ms: { type: integer, default: 250, description: "Shorter free-fall is not a jump." }
-        jump_freefall_g: { type: number, default: 0.35, description: "Acceleration magnitude below this (in g) counts as free fall. Jumps are detected only while Riding and moving at least move_speed_mps." }
+        jump_min_airtime_ms: { type: integer, default: 250, description: "Shorter free-fall is not a jump (at move_speed_mps or faster; see hop_min_airtime_ms for slower)." }
+        jump_freefall_g: { type: number, default: 0.35, description: "Acceleration magnitude below this (in g) counts as free fall. Jumps are detected only while Riding and moving at least jump_min_speed_mps (0.9.7; move_speed_mps before)." }
+        jump_min_speed_mps:
+          type: number
+          default: 0.5
+          description: |
+            Jumps (0.9.7) count only while moving at least this fast: slow
+            enough to catch a snowboarder hopping the board across flat snow
+            at walking pace (the airs behind a `hop` segment), still above a
+            phone dropped in a lift line or a rider standing still. Phones
+            older than 0.9.7 use `move_speed_mps`.
+        hop_min_airtime_ms:
+          type: integer
+          default: 150
+          description: |
+            Below `move_speed_mps` (0.9.7), free fall this long or longer is
+            sent as a jump: a board hop is a short air. At `move_speed_mps`
+            or faster, `jump_min_airtime_ms` applies.
         jump_contact_g: { type: number, default: 0.6, description: "Free fall ends when the magnitude is back above this for 60 ms." }
         jump_max_airtime_ms: { type: integer, default: 4000, description: "Longer free fall is not a jump (a dropped phone)." }
         batch_max_points: { type: integer, default: 3600 }
@@ -2329,8 +2345,11 @@ components:
             km/h) on flat, gentle or uphill ground, or at walking pace down a
             groomer. A hop is the same kind of slow stretch with many short
             airs from the phone's jump detection (a snowboarder hopping the
-            board across flat snow). Phones listen for jumps only at
-            `move_speed_mps` or faster, so slower hopping comes out as a walk.
+            board across flat snow). Phones listen for jumps from
+            `jump_min_speed_mps` (0.9.7) and count shorter airs below
+            `move_speed_mps` (`hop_min_airtime_ms`); phones older than 0.9.7
+            only listen at `move_speed_mps` or faster, so their slower
+            hopping comes out as a walk.
             Both last a couple of minutes or more and cover over a hundred
             meters, and only happen on the ski area itself: a walk through the
             village stays `idle`. A slow sideslip down a run, an ordinary slow
