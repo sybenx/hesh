@@ -54,7 +54,7 @@ function EmptyCard() {
       <div class="empty-body">
         <p class="empty-text"><b>Nothing yet.</b> When someone starts skiing, they show up here.</p>
         {s.resorts.length > 1 && (
-          <div class="resort-chips" role="radiogroup" aria-label="Look around a resort">
+          <div class="resort-chips" role="radiogroup" aria-label="Look around a mountain">
             {s.resorts.map((r) => (
               <button key={r.id} role="radio" aria-checked={r.id === s.lookResort} class={`rchip${r.id === s.lookResort ? ' on' : ''}`} onClick={() => void lookAtResort(r.id)}>
                 {r.name}

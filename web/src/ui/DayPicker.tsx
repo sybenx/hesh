@@ -85,7 +85,7 @@ export function DayPicker() {
         })}
         {lookable.length > 0 && (
           <section class="en-trip en-mountains" aria-label="Mountains">
-            <div class="en-trip-head"><b>Mountain maps</b></div>
+            <div class="en-trip-head"><b>Mountains</b></div>
             {lookable.map((r) => {
               const on = !s.trip && s.lookResort === r.id;
               return (

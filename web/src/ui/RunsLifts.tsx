@@ -122,7 +122,7 @@ export function RunsLifts() {
         <section class="dialog glass runs-lifts" role="dialog" aria-label="Runs and lifts">
           {head}
           <div class="dialog-body">
-            <p>Nobody has shared what's open at {resort || 'this resort'} today.</p>
+            <p>Nobody has shared what's open at {resort || 'this mountain'} today.</p>
             {url && s.pkg && <button class="btn primary wide" onClick={() => openStatusPage(s.pkg!.resort.id, url)}>Open the resort's page</button>}
           </div>
         </section>

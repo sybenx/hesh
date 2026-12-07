@@ -161,7 +161,7 @@ export function GroupSheet() {
           </div>
 
           <div class="field">
-            <span>Areas</span>
+            <span>Mountains</span>
             {resorts === null ? <p class="hint">Loading</p> : (
               <ul class="list">
                 {resorts.map((r) => (
@@ -176,7 +176,7 @@ export function GroupSheet() {
                 ))}
               </ul>
             )}
-            <p class="hint">Hidden areas are only visible to organizers.</p>
+            <p class="hint">Only organizers see hidden mountains.</p>
           </div>
         </div>
       </section>

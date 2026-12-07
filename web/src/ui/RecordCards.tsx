@@ -118,7 +118,7 @@ export function AutoStoppedCard() {
   // Auto start on: it comes back by itself, so no Start again.
   const auto = t.auto_track === true;
   const why = t.stop_reason === 'boundary'
-    ? `You left ${resortName(t) ?? 'the resort'}, so Hesh stopped on its own.`
+    ? `You left ${resortName(t) ?? 'the mountain'}, so Hesh stopped on its own.`
     : 'The lifts closed, so Hesh stopped on its own.';
   return (
     <div class="rec-body">
