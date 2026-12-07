@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Hesh API",
-    "version": "0.9.7",
+    "version": "0.9.8",
     "summary": "The one contract the server, Android app, iPhone tracker and web map all speak.",
     "description": "JSON over HTTPS. This file is the source of truth: change it first, then the code.\n\nConventions (hold these in every codebase):\n\n- **Times** are integer UTC milliseconds (`t`, `start`, `end`, `taken_at`).\n  They are shown in the resort's timezone.\n- **Dates** (`YYYY-MM-DD`) are local dates in the resort's timezone. A day is\n  a trip plus a local date; it is not stored as its own row.\n- **Units** are SI: meters, meters per second, hPa. Field names say the unit\n  where it is not obvious (`vertical_m`, `top_speed_mps`).\n- **Ids** are UUID strings. Clients generate the ids of devices (at join),\n  batches, events, messages and media, so a retried request never\n  duplicates data. Sending the same id twice returns the original result\n  with `200`.\n- **Points are keyed by rider, source and `t`.** The same fix sent as a live\n  ping and again in a batch, or twice by OwnTracks, is stored once.\n- **Trips build themselves; nobody enters dates.** A trip is one group's\n  ride days at one resort. The server files each point under the resort\n  whose boundary plus buffer contains it, on that resort's local date. A\n  ride day joins the group's latest trip at that resort when that trip's\n  last day is at most `trip_gap_days` earlier; otherwise it starts a new\n  trip. A trip's `start_date` and `end_date` are its first and last ride\n  day. Events and media are filed under the trip the rider is on that\n  day (phones send the session's `resort_id` so this works even before\n  any point arrives). Points outside every resort are accepted and\n  counted as `dropped`; media taken on no ride day is refused at\n  registration (`outside_trip`). Messages are always kept; outside a ride\n  day they have no `trip_id` and are read with `GET /api/messages`.\n- **One bad item never blocks the rest.** Batch endpoints store what they\n  can, count the rest as `rejected`, and answer `200`. `422` is only for a\n  body that cannot be read at all. Clients omit values they do not have or\n  that are invalid (no altitude, a negative speed) instead of sending\n  placeholders.\n- **Auth:** writes need `Authorization: Bearer <rider token>` from\n  `/api/join`. Reads are open; a valid token on a read also returns media\n  from riders whose media is not public, and (0.9.5) where riders are\n  after leaving the ski area (`LastSeen.away`). Anyone else, such as\n  someone watching through a shared link, never gets `away`.\n- **Media files are fetched through the URLs the server returns**\n  (`preview_url`, `original_url`, `media_zip_url`). For private media those\n  URLs carry their own signature, so `<img>`, `<video>` and download links\n  work with no header. Clients never build media URLs themselves.\n- **Errors** use the `Error` body with a stable `error` code.\n- **Tunables** (timeouts, rates, battery thresholds) come from\n  `/api/tracker/config`, never from constants compiled into the apps, so the\n  test day can retune every phone without a reinstall.\n- **Plain shapes.** Schemas avoid `oneOf` and `allOf` so generated Kotlin,\n  Swift and TypeScript models come out usable. Where a field depends on\n  another (`type`, `kind`, `state`), the rule is in its description.\n"
   },
@@ -1681,7 +1681,7 @@
           "read"
         ],
         "operationId": "getDay",
-        "summary": "Tracks, segments, events, media, messages and stats for one day.",
+        "summary": "Tracks, segments, events, media, messages, stats and moments for one day.",
         "description": "Everything the timeline needs for one local date. Private media is\nleft out unless a group token is sent. Send with `Accept-Encoding: gzip`;\ntracks are columnar to keep a full day of 1 Hz fixes small.\n\nTopping up: pass the `cursor` from the last response as `since`. The\nanswer then holds only what was stored or changed after it: track\npoints that arrived since (they may fall anywhere in the day; merge by\n`t`), new or changed events, media and messages, `removed_media`, and\nsegments and stats in full for every rider with new data. The stream\nsends `day_updated` when late data lands, so an open map knows to top\nup.\n",
         "security": [
           {},
@@ -3186,6 +3186,86 @@
             "default": 4000,
             "description": "Longer free fall is not a jump (a dropped phone)."
           },
+          "moment_gap_s": {
+            "type": "integer",
+            "default": 120,
+            "description": "Server side (0.9.8). At most one moment card (`Moment.feed`) this\noften for the group: when several moments land close together,\nthe one that matters most gets the card.\n"
+          },
+          "moment_live_s": {
+            "type": "integer",
+            "default": 600,
+            "description": "Server side (0.9.8). A moment is sent on the stream only when it happened at most this long ago; older ones (found when a day is processed again) come with the day only."
+          },
+          "moment_air_min_ms": {
+            "type": "integer",
+            "default": 1000,
+            "description": "Server side (0.9.8). An air this long or longer during a run is a moment (see Moment)."
+          },
+          "moment_after_runs": {
+            "type": "integer",
+            "default": 2,
+            "description": "Server side (0.9.8). A first and a new top speed count only after this many earlier runs, so the day's opening runs are not all moments."
+          },
+          "moment_speed_gain_mps": {
+            "type": "number",
+            "default": 1,
+            "description": "Server side (0.9.8). A new top speed of the day must beat the rider's best so far by this much."
+          },
+          "moment_made_it_down_m": {
+            "type": "number",
+            "default": 300,
+            "description": "Server side (0.9.8). Made it down: a run with at least this much descent..."
+          },
+          "moment_made_it_down_max_mps": {
+            "type": "number",
+            "default": 8,
+            "description": "Server side (0.9.8). ...whose top speed stays under this (a learner's careful run)."
+          },
+          "moment_together_m": {
+            "type": "number",
+            "default": 75,
+            "description": "Server side (0.9.8). Riding together: within this distance of where the other rider was..."
+          },
+          "moment_together_lag_s": {
+            "type": "integer",
+            "default": 60,
+            "description": "Server side (0.9.8). ...at most this long before or after."
+          },
+          "moment_wait_min_s": {
+            "type": "integer",
+            "default": 60,
+            "description": "Server side (0.9.8). Waiting at the bottom: at least this long for the rider coming down."
+          },
+          "moment_meet_m": {
+            "type": "number",
+            "default": 75,
+            "description": "Server side (0.9.8). Met up: this close..."
+          },
+          "moment_apart_m": {
+            "type": "number",
+            "default": 500,
+            "description": "Server side (0.9.8). ...after being at least this far apart..."
+          },
+          "moment_apart_min": {
+            "type": "integer",
+            "default": 20,
+            "description": "Server side (0.9.8). ...for at least this long."
+          },
+          "moment_vertical_step_m": {
+            "type": "number",
+            "default": 1524,
+            "description": "Server side (0.9.8). Milestones of descent in a day at every multiple of this (1524 m is 5,000 ft)."
+          },
+          "moment_runs_step": {
+            "type": "integer",
+            "default": 10,
+            "description": "Server side (0.9.8). Milestones at every multiple of this many runs in a day."
+          },
+          "moment_days_step": {
+            "type": "integer",
+            "default": 10,
+            "description": "Server side (0.9.8). Milestones at every multiple of this many ride days."
+          },
           "batch_max_points": {
             "type": "integer",
             "default": 3600
@@ -4122,6 +4202,101 @@
           }
         }
       },
+      "Moment": {
+        "type": "object",
+        "description": "Something worth watching in a ride day (0.9.8), found by the server\nfrom the day's runs, lifts, jumps and tracks each time a rider's day\nis processed. Thresholds are in `Tunables` (`moment_*`). `kind` says\nwhat happened and what `what` and `value` hold:\n\n- `air`: a jump of `moment_air_min_ms` or more during a run (never\n  during a hop or a walk, never over 3 s). `value`: airtime, ms.\n- `top_speed`: a new top speed of the rider's day, beating their best\n  so far by `moment_speed_gain_mps`, after `moment_after_runs`\n  earlier runs. `value`: the speed, m/s.\n- `first`: the first run of a difficulty the rider has never ridden\n  before (in any day the server has), intermediate or harder, after\n  `moment_after_runs` earlier runs. `what`: the OSM\n  piste:difficulty (`intermediate`, `advanced`, `expert`,\n  `freeride`, `extreme`).\n- `made_it_down`: a long careful run: `moment_made_it_down_m` of\n  descent or more, top speed under `moment_made_it_down_max_mps`.\n  `t` is reaching the bottom. `value`: the run's descent, m.\n- `together`: two or more riders on the same run, each within\n  `moment_together_m` of where the other was at most\n  `moment_together_lag_s` earlier or later for most of it. `t` is\n  the last of them reaching the bottom. `value`: how many runs this\n  group of riders has ridden together so far that day (1, 2, ...).\n- `waiting`: `rider_ids[0]` reached the bottom of a run ridden\n  together and stayed there `moment_wait_min_s` or more for\n  `rider_ids[1]`, still coming down. `t`: when the first arrived;\n  `end`: when the second did. `value`: the wait, ms.\n- `met_up`: riders who were at least `moment_apart_m` apart for\n  `moment_apart_min` or more come within `moment_meet_m` of each\n  other. `value`: how long they were apart, ms.\n- `milestone`: a round number reached that day. `what`: `vertical`\n  (`value`: the descent reached, m, a multiple of\n  `moment_vertical_step_m`), `runs` (`value`: the run count, a\n  multiple of `moment_runs_step`), or `days` (`value`: the rider's\n  ride days in all, a multiple of `moment_days_step`; `t` is the\n  day's first run).\n\nMoments that happen to several riders at about the same time and\nplace (two riders' first blue run, together) are one moment with\nall of them in `rider_ids`. Clients that do not know a `kind` ignore\nthe moment.\n",
+        "required": [
+          "id",
+          "kind",
+          "t",
+          "start",
+          "end",
+          "rider_ids",
+          "lat",
+          "lon",
+          "place",
+          "what",
+          "value",
+          "feed"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Stays the same when the day is processed again and the moment is still there."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "air",
+              "top_speed",
+              "first",
+              "made_it_down",
+              "together",
+              "waiting",
+              "met_up",
+              "milestone"
+            ]
+          },
+          "t": {
+            "$ref": "#/components/schemas/TimeMs",
+            "description": "The instant itself: the landing, reaching the bottom, meeting."
+          },
+          "start": {
+            "$ref": "#/components/schemas/TimeMs",
+            "description": "Start of the stretch worth replaying (usually its run's start)."
+          },
+          "end": {
+            "$ref": "#/components/schemas/TimeMs",
+            "description": "End of that stretch."
+          },
+          "rider_ids": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Who it happened to; for `waiting`, the one waiting first.",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "lat": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Where, from the first rider's track at `t`; null when the track has nothing near then."
+          },
+          "lon": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "place": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The run (or for `met_up`, the run or lift they head for next) by name; null when it has none."
+          },
+          "what": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "See `kind`. Null for kinds that have none."
+          },
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "See `kind`. Null for kinds that have none."
+          },
+          "feed": {
+            "type": "boolean",
+            "description": "Shown as a card on phones (and later as a phone alert) as it\nhappens. At most one every `moment_gap_s` for the group, the one\nthat matters most (air, then a first, made it down, met up, top\nspeed, milestone). Never for `together` and `waiting`, which\nshape the map's labels, the camera and the TV instead. Once a\nmoment is in the feed it stays there.\n"
+          }
+        }
+      },
       "Day": {
         "type": "object",
         "required": [
@@ -4214,6 +4389,13 @@
               "$ref": "#/components/schemas/LastSeen"
             }
           },
+          "moments": {
+            "type": "array",
+            "description": "The day's moments (0.9.8), in time order. Always the whole list,\nalso with `since`. Absent from servers before 0.9.8.\n",
+            "items": {
+              "$ref": "#/components/schemas/Moment"
+            }
+          },
           "processed_until": {
             "$ref": "#/components/schemas/TimeMs",
             "description": "Segments and stats cover data up to here; later points are raw only."
@@ -4230,7 +4412,7 @@
       },
       "StreamEvent": {
         "type": "object",
-        "description": "One SSE `data` payload. `type` says which other fields are present:\n\n- `snapshot`: `server_time`, `riders`, `last_seen` (every rider who\n  pinged today, waiting riders included), and `trip` (the group's\n  current trip with the latest data; absent when nobody rode today).\n  Sent once on connect.\n- `ping`: `ping`. A rider's new live ping, or a change in `stale`.\n- `event`: `event`. A jump or state change.\n- `media`: `media`. Sent when a preview completes, again when the\n  original completes, and when visibility changes to visible.\n- `media_removed`: `media_id`. Deleted, or no longer visible to this\n  connection.\n- `message`: `message`.\n- `rider`: `rider`. A rider joined or changed name, color or avatar.\n- `resort_status`: `resort_id`. Someone shared new run and lift\n  status; fetch `/api/resorts/{id}/status`.\n- `resort` (0.9.0): `resort_id`. A resort was added from a ski area,\n  or its map finished building; fetch `/api/resorts` (and the\n  tracker config) again.\n- `day_updated`: `trip_id`, `date`, `rider_id`. Late data (a detailed\n  batch, an original, a FIT import, reprocessed segments) changed that\n  day; fetch it again with your `cursor`.\n",
+        "description": "One SSE `data` payload. `type` says which other fields are present:\n\n- `snapshot`: `server_time`, `riders`, `last_seen` (every rider who\n  pinged today, waiting riders included), and `trip` (the group's\n  current trip with the latest data; absent when nobody rode today).\n  Sent once on connect.\n- `ping`: `ping`. A rider's new live ping, or a change in `stale`.\n- `event`: `event`. A jump or state change.\n- `media`: `media`. Sent when a preview completes, again when the\n  original completes, and when visibility changes to visible.\n- `media_removed`: `media_id`. Deleted, or no longer visible to this\n  connection.\n- `message`: `message`.\n- `rider`: `rider`. A rider joined or changed name, color or avatar.\n- `resort_status`: `resort_id`. Someone shared new run and lift\n  status; fetch `/api/resorts/{id}/status`.\n- `resort` (0.9.0): `resort_id`. A resort was added from a ski area,\n  or its map finished building; fetch `/api/resorts` (and the\n  tracker config) again.\n- `day_updated`: `trip_id`, `date`, `rider_id`. Late data (a detailed\n  batch, an original, a FIT import, reprocessed segments) changed that\n  day; fetch it again with your `cursor`.\n- `moment` (0.9.8): `moment`, `trip_id`, `date`. A new moment, found\n  when a rider's day was processed, that happened at most\n  `moment_live_s` ago. Sent once per moment id; the day's `moments`\n  has the whole list.\n",
         "required": [
           "type"
         ],
@@ -4247,7 +4429,8 @@
               "rider",
               "day_updated",
               "resort_status",
-              "resort"
+              "resort",
+              "moment"
             ]
           },
           "server_time": {
@@ -4298,6 +4481,9 @@
           },
           "resort_id": {
             "$ref": "#/components/schemas/Id"
+          },
+          "moment": {
+            "$ref": "#/components/schemas/Moment"
           }
         }
       },

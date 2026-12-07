@@ -682,7 +682,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Tracks, segments, events, media, messages and stats for one day.
+         * Tracks, segments, events, media, messages, stats and moments for one day.
          * @description Everything the timeline needs for one local date. Private media is
          *     left out unless a group token is sent. Send with `Accept-Encoding: gzip`;
          *     tracks are columnar to keep a full day of 1 Hz fixes small.
@@ -1659,6 +1659,88 @@ export interface components {
              * @default 4000
              */
             jump_max_airtime_ms: number;
+            /**
+             * @description Server side (0.9.8). At most one moment card (`Moment.feed`) this
+             *     often for the group: when several moments land close together,
+             *     the one that matters most gets the card.
+             * @default 120
+             */
+            moment_gap_s: number;
+            /**
+             * @description Server side (0.9.8). A moment is sent on the stream only when it happened at most this long ago; older ones (found when a day is processed again) come with the day only.
+             * @default 600
+             */
+            moment_live_s: number;
+            /**
+             * @description Server side (0.9.8). An air this long or longer during a run is a moment (see Moment).
+             * @default 1000
+             */
+            moment_air_min_ms: number;
+            /**
+             * @description Server side (0.9.8). A first and a new top speed count only after this many earlier runs, so the day's opening runs are not all moments.
+             * @default 2
+             */
+            moment_after_runs: number;
+            /**
+             * @description Server side (0.9.8). A new top speed of the day must beat the rider's best so far by this much.
+             * @default 1
+             */
+            moment_speed_gain_mps: number;
+            /**
+             * @description Server side (0.9.8). Made it down: a run with at least this much descent...
+             * @default 300
+             */
+            moment_made_it_down_m: number;
+            /**
+             * @description Server side (0.9.8). ...whose top speed stays under this (a learner's careful run).
+             * @default 8
+             */
+            moment_made_it_down_max_mps: number;
+            /**
+             * @description Server side (0.9.8). Riding together: within this distance of where the other rider was...
+             * @default 75
+             */
+            moment_together_m: number;
+            /**
+             * @description Server side (0.9.8). ...at most this long before or after.
+             * @default 60
+             */
+            moment_together_lag_s: number;
+            /**
+             * @description Server side (0.9.8). Waiting at the bottom: at least this long for the rider coming down.
+             * @default 60
+             */
+            moment_wait_min_s: number;
+            /**
+             * @description Server side (0.9.8). Met up: this close...
+             * @default 75
+             */
+            moment_meet_m: number;
+            /**
+             * @description Server side (0.9.8). ...after being at least this far apart...
+             * @default 500
+             */
+            moment_apart_m: number;
+            /**
+             * @description Server side (0.9.8). ...for at least this long.
+             * @default 20
+             */
+            moment_apart_min: number;
+            /**
+             * @description Server side (0.9.8). Milestones of descent in a day at every multiple of this (1524 m is 5,000 ft).
+             * @default 1524
+             */
+            moment_vertical_step_m: number;
+            /**
+             * @description Server side (0.9.8). Milestones at every multiple of this many runs in a day.
+             * @default 10
+             */
+            moment_runs_step: number;
+            /**
+             * @description Server side (0.9.8). Milestones at every multiple of this many ride days.
+             * @default 10
+             */
+            moment_days_step: number;
             /** @default 3600 */
             batch_max_points: number;
             /** @default 8388608 */
@@ -2087,6 +2169,81 @@ export interface components {
              */
             day_over_at?: components["schemas"]["TimeMs"];
         };
+        /**
+         * @description Something worth watching in a ride day (0.9.8), found by the server
+         *     from the day's runs, lifts, jumps and tracks each time a rider's day
+         *     is processed. Thresholds are in `Tunables` (`moment_*`). `kind` says
+         *     what happened and what `what` and `value` hold:
+         *
+         *     - `air`: a jump of `moment_air_min_ms` or more during a run (never
+         *       during a hop or a walk, never over 3 s). `value`: airtime, ms.
+         *     - `top_speed`: a new top speed of the rider's day, beating their best
+         *       so far by `moment_speed_gain_mps`, after `moment_after_runs`
+         *       earlier runs. `value`: the speed, m/s.
+         *     - `first`: the first run of a difficulty the rider has never ridden
+         *       before (in any day the server has), intermediate or harder, after
+         *       `moment_after_runs` earlier runs. `what`: the OSM
+         *       piste:difficulty (`intermediate`, `advanced`, `expert`,
+         *       `freeride`, `extreme`).
+         *     - `made_it_down`: a long careful run: `moment_made_it_down_m` of
+         *       descent or more, top speed under `moment_made_it_down_max_mps`.
+         *       `t` is reaching the bottom. `value`: the run's descent, m.
+         *     - `together`: two or more riders on the same run, each within
+         *       `moment_together_m` of where the other was at most
+         *       `moment_together_lag_s` earlier or later for most of it. `t` is
+         *       the last of them reaching the bottom. `value`: how many runs this
+         *       group of riders has ridden together so far that day (1, 2, ...).
+         *     - `waiting`: `rider_ids[0]` reached the bottom of a run ridden
+         *       together and stayed there `moment_wait_min_s` or more for
+         *       `rider_ids[1]`, still coming down. `t`: when the first arrived;
+         *       `end`: when the second did. `value`: the wait, ms.
+         *     - `met_up`: riders who were at least `moment_apart_m` apart for
+         *       `moment_apart_min` or more come within `moment_meet_m` of each
+         *       other. `value`: how long they were apart, ms.
+         *     - `milestone`: a round number reached that day. `what`: `vertical`
+         *       (`value`: the descent reached, m, a multiple of
+         *       `moment_vertical_step_m`), `runs` (`value`: the run count, a
+         *       multiple of `moment_runs_step`), or `days` (`value`: the rider's
+         *       ride days in all, a multiple of `moment_days_step`; `t` is the
+         *       day's first run).
+         *
+         *     Moments that happen to several riders at about the same time and
+         *     place (two riders' first blue run, together) are one moment with
+         *     all of them in `rider_ids`. Clients that do not know a `kind` ignore
+         *     the moment.
+         */
+        Moment: {
+            /** @description Stays the same when the day is processed again and the moment is still there. */
+            id: components["schemas"]["Id"];
+            /** @enum {string} */
+            kind: "air" | "top_speed" | "first" | "made_it_down" | "together" | "waiting" | "met_up" | "milestone";
+            /** @description The instant itself: the landing, reaching the bottom, meeting. */
+            t: components["schemas"]["TimeMs"];
+            /** @description Start of the stretch worth replaying (usually its run's start). */
+            start: components["schemas"]["TimeMs"];
+            /** @description End of that stretch. */
+            end: components["schemas"]["TimeMs"];
+            /** @description Who it happened to; for `waiting`, the one waiting first. */
+            rider_ids: components["schemas"]["Id"][];
+            /** @description Where, from the first rider's track at `t`; null when the track has nothing near then. */
+            lat: number | null;
+            lon: number | null;
+            /** @description The run (or for `met_up`, the run or lift they head for next) by name; null when it has none. */
+            place: string | null;
+            /** @description See `kind`. Null for kinds that have none. */
+            what: string | null;
+            /** @description See `kind`. Null for kinds that have none. */
+            value: number | null;
+            /**
+             * @description Shown as a card on phones (and later as a phone alert) as it
+             *     happens. At most one every `moment_gap_s` for the group, the one
+             *     that matters most (air, then a first, made it down, met up, top
+             *     speed, milestone). Never for `together` and `waiting`, which
+             *     shape the map's labels, the camera and the TV instead. Once a
+             *     moment is in the feed it stays there.
+             */
+            feed: boolean;
+        };
         Day: {
             trip: components["schemas"]["Trip"];
             /** Format: date */
@@ -2115,6 +2272,11 @@ export interface components {
             compare?: components["schemas"]["DayCompare"][];
             /** @description Latest ping per rider. Only for today. */
             last_seen?: components["schemas"]["LastSeen"][];
+            /**
+             * @description The day's moments (0.9.8), in time order. Always the whole list,
+             *     also with `since`. Absent from servers before 0.9.8.
+             */
+            moments?: components["schemas"]["Moment"][];
             /** @description Segments and stats cover data up to here; later points are raw only. */
             processed_until: components["schemas"]["TimeMs"];
             /**
@@ -2146,10 +2308,14 @@ export interface components {
          *     - `day_updated`: `trip_id`, `date`, `rider_id`. Late data (a detailed
          *       batch, an original, a FIT import, reprocessed segments) changed that
          *       day; fetch it again with your `cursor`.
+         *     - `moment` (0.9.8): `moment`, `trip_id`, `date`. A new moment, found
+         *       when a rider's day was processed, that happened at most
+         *       `moment_live_s` ago. Sent once per moment id; the day's `moments`
+         *       has the whole list.
          */
         StreamEvent: {
             /** @enum {string} */
-            type: "snapshot" | "ping" | "event" | "media" | "media_removed" | "message" | "rider" | "day_updated" | "resort_status" | "resort";
+            type: "snapshot" | "ping" | "event" | "media" | "media_removed" | "message" | "rider" | "day_updated" | "resort_status" | "resort" | "moment";
             server_time?: components["schemas"]["TimeMs"];
             trip?: components["schemas"]["Trip"];
             riders?: components["schemas"]["Rider"][];
@@ -2165,6 +2331,7 @@ export interface components {
             date?: string;
             rider_id?: components["schemas"]["Id"];
             resort_id?: components["schemas"]["Id"];
+            moment?: components["schemas"]["Moment"];
         };
         FitImportResult: {
             /**
