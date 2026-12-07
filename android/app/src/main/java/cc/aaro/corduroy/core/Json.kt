@@ -70,6 +70,8 @@ object Json {
             jumpFreefallG = o.optDouble("jump_freefall_g", d.jumpFreefallG),
             jumpContactG = o.optDouble("jump_contact_g", d.jumpContactG),
             jumpMaxAirtimeMs = o.optLong("jump_max_airtime_ms", d.jumpMaxAirtimeMs),
+            jumpMinSpeedMps = o.optDouble("jump_min_speed_mps", d.jumpMinSpeedMps),
+            hopMinAirtimeMs = o.optLong("hop_min_airtime_ms", d.hopMinAirtimeMs),
             batchMaxPoints = o.optInt("batch_max_points", d.batchMaxPoints).coerceIn(1, 100_000),
             maxChunkBytes = o.optLong("max_chunk_bytes", d.maxChunkBytes).coerceAtLeast(64 * 1024),
             moveRadiusM = o.optDouble("move_radius_m", d.moveRadiusM),

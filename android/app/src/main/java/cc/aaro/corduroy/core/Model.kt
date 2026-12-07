@@ -84,6 +84,10 @@ data class Tunables(
     val jumpFreefallG: Double = 0.35,
     val jumpContactG: Double = 0.6,
     val jumpMaxAirtimeMs: Long = 4000,
+    /** Contract 0.9.7: jumps count from this speed (board hops at walking pace); was moveSpeedMps. */
+    val jumpMinSpeedMps: Double = 0.5,
+    /** Contract 0.9.7: below moveSpeedMps, airs this long count (a board hop is a short air). */
+    val hopMinAirtimeMs: Long = 150,
     val batchMaxPoints: Int = 3600,
     val maxChunkBytes: Long = 8388608,
     val moveRadiusM: Double = 30.0,

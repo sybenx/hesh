@@ -10,8 +10,22 @@ data class JumpParams(
     val maxAirtimeMs: Long = 4000,
 ) {
     companion object {
-        fun from(t: Tunables) = JumpParams(t.jumpFreefallG, t.jumpContactG, t.jumpMinAirtimeMs, t.jumpMaxAirtimeMs)
+        /** The detector reports airs down to the shorter of the two minimums; [jumpCounts] decides by speed. */
+        fun from(t: Tunables) = JumpParams(t.jumpFreefallG, t.jumpContactG, minOf(t.jumpMinAirtimeMs, t.hopMinAirtimeMs), t.jumpMaxAirtimeMs)
     }
+}
+
+/**
+ * Whether an air found by the detector is sent as a jump (contract 0.9.7).
+ * Only while moving at `jump_min_speed_mps` or faster: a phone dropped in the
+ * lift line is not a jump. Below `move_speed_mps` (hopping the board across
+ * flat snow) airs from `hop_min_airtime_ms` count; faster, from
+ * `jump_min_airtime_ms`. [speedMps] is null when there's no recent speed.
+ */
+fun jumpCounts(airtimeMs: Long, speedMps: Double?, t: Tunables): Boolean {
+    if (speedMps == null || speedMps < t.jumpMinSpeedMps) return false
+    val min = if (speedMps < t.moveSpeedMps) t.hopMinAirtimeMs else t.jumpMinAirtimeMs
+    return airtimeMs >= min && airtimeMs <= t.jumpMaxAirtimeMs
 }
 
 /**

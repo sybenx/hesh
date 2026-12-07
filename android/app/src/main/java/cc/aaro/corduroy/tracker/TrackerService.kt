@@ -632,9 +632,10 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
     private fun onJump(takeoff: Long, airtimeMs: Long) {
         if (!ready || machine.session.state != TrackerState.RIDING) return
         val tun = machine.config?.tunables ?: return
-        // The detector applies jump_min/max_airtime_ms. Jumps count only while moving at
-        // move_speed_mps or faster: a phone dropped in the lift line is not a jump.
-        if (System.currentTimeMillis() - lastSpeedAt > 15_000 || lastSpeed < tun.moveSpeedMps) return
+        // Jumps count only while moving (jump_min_speed_mps, slow enough for board hops);
+        // shorter airs only below move_speed_mps. A phone dropped in the lift line is not a jump.
+        val speed = if (System.currentTimeMillis() - lastSpeedAt > 15_000) null else lastSpeed
+        if (!cc.aaro.corduroy.core.jumpCounts(airtimeMs, speed, tun)) return
         DebugLog.log("Jump: ${airtimeMs} ms in the air")
         val id = UUID.randomUUID().toString()
         val json = org.json.JSONObject().put("id", id).put("t", takeoff).put("type", "jump").put("airtime_ms", airtimeMs)

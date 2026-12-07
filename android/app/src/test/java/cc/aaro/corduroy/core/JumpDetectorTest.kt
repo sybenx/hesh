@@ -66,6 +66,20 @@ class JumpDetectorTest {
         run(1500, 0.1) // over this config's 1000 ms maximum
         run(100, 2.0)
         assertEquals(listOf(300L), jumps.map { it.second })
-        assertEquals(JumpParams(0.35, 0.6, 250, 4000), JumpParams.from(Tunables()))
+        // The detector reports down to the hop minimum (0.9.7); jumpCounts decides by speed.
+        assertEquals(JumpParams(0.35, 0.6, 150, 4000), JumpParams.from(Tunables()))
+    }
+
+    // Contract 0.9.7: board hops at walking pace count, a phone in the lift line doesn't.
+    @Test fun hopsCountAtWalkingPace() {
+        val tun = Tunables()
+        assertTrue(jumpCounts(200, 1.0, tun)) // hopping the board across the flats
+        assertTrue(!jumpCounts(120, 1.0, tun)) // too short even for a hop
+        assertTrue(!jumpCounts(200, 0.2, tun)) // standing in the lift line
+        assertTrue(!jumpCounts(400, null, tun)) // no recent speed
+        assertTrue(!jumpCounts(200, 8.0, tun)) // riding: short airs are not jumps
+        assertTrue(jumpCounts(600, 8.0, tun))
+        assertTrue(!jumpCounts(5000, 8.0, tun)) // a dropped phone
+        assertEquals(150L, JumpParams.from(tun).minAirtimeMs)
     }
 }
