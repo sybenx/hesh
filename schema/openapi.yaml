@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.9.10
+  version: 0.9.11
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -1417,6 +1417,15 @@ components:
             Off, the rider's heart rate, calories and effort
             (`DayStats.heart_rate_*`, `calories_kcal`, `effort`) go only to
             the rider themself. Always sent by servers from 0.9.10.
+        moment_alerts:
+          type: boolean
+          description: |
+            "Alert me about jumps and firsts" (0.9.11), off by default. On,
+            the rider's devices with a push target (`PUT /api/device/push`)
+            get each moment that gets a card (`Moment.feed`) as an alert
+            (`PushNote` with tag `moment`), right when it is found, unless
+            the moment is their own or they are riding right then (those are
+            skipped, not held). Always sent by servers from 0.9.11.
 
     RiderUpdate:
       type: object
@@ -1427,6 +1436,7 @@ components:
         media_public: { type: boolean }
         compare: { type: boolean, description: "Answer to \"Compare your day with the others?\" (0.9.9)." }
         share_heart_rate: { type: boolean, description: "Share my heart rate with the group (0.9.10)." }
+        moment_alerts: { type: boolean, description: "Alert me about jumps and firsts (0.9.11)." }
 
     Group:
       type: object
@@ -2972,17 +2982,21 @@ components:
     PushNote:
       type: object
       description: |
-        The payload of a chat alert. Web push sends it as the JSON message
+        The payload of a chat alert, or of a moment alert (0.9.11, see
+        `Rider.moment_alerts`). Web push sends it as the JSON message
         body; FCM sends `title`/`body` as the notification and the whole
         object as data. Several held messages arrive as one note
-        ("3 new messages").
+        ("3 new messages"). A moment alert reads like the moment's card
+        ("DUNK · First blue run" over "South Look Ma"), has tag `moment`,
+        url `/?moment=<moment id>` (a tap plays it), and the moment's id as
+        `message_id`.
       required: [title, body, tag, url, message_id]
       properties:
-        title: { type: string, description: "Sender name, or \"N new messages\"." }
+        title: { type: string, description: "Sender name, \"N new messages\", or what happened for a moment." }
         body: { type: string }
-        tag: { type: string, description: "Collapse key; \"chat\" for chat." }
+        tag: { type: string, description: "Collapse key; \"chat\" for chat, \"moment\" for moments." }
         url: { type: string, description: "Where a tap opens, relative to the site." }
-        message_id: { $ref: "#/components/schemas/Id" }
+        message_id: { $ref: "#/components/schemas/Id", description: "The chat message, or the moment (0.9.11)." }
 
     WebPushSubscription:
       type: object

@@ -971,6 +971,15 @@ export interface components {
              *     the rider themself. Always sent by servers from 0.9.10.
              */
             share_heart_rate?: boolean;
+            /**
+             * @description "Alert me about jumps and firsts" (0.9.11), off by default. On,
+             *     the rider's devices with a push target (`PUT /api/device/push`)
+             *     get each moment that gets a card (`Moment.feed`) as an alert
+             *     (`PushNote` with tag `moment`), right when it is found, unless
+             *     the moment is their own or they are riding right then (those are
+             *     skipped, not held). Always sent by servers from 0.9.11.
+             */
+            moment_alerts?: boolean;
         };
         RiderUpdate: {
             name?: string;
@@ -980,6 +989,8 @@ export interface components {
             compare?: boolean;
             /** @description Share my heart rate with the group (0.9.10). */
             share_heart_rate?: boolean;
+            /** @description Alert me about jumps and firsts (0.9.11). */
+            moment_alerts?: boolean;
         };
         Group: {
             id: components["schemas"]["Id"];
@@ -2565,19 +2576,24 @@ export interface components {
             sha256: string;
         };
         /**
-         * @description The payload of a chat alert. Web push sends it as the JSON message
+         * @description The payload of a chat alert, or of a moment alert (0.9.11, see
+         *     `Rider.moment_alerts`). Web push sends it as the JSON message
          *     body; FCM sends `title`/`body` as the notification and the whole
          *     object as data. Several held messages arrive as one note
-         *     ("3 new messages").
+         *     ("3 new messages"). A moment alert reads like the moment's card
+         *     ("DUNK · First blue run" over "South Look Ma"), has tag `moment`,
+         *     url `/?moment=<moment id>` (a tap plays it), and the moment's id as
+         *     `message_id`.
          */
         PushNote: {
-            /** @description Sender name, or "N new messages". */
+            /** @description Sender name, "N new messages", or what happened for a moment. */
             title: string;
             body: string;
-            /** @description Collapse key; "chat" for chat. */
+            /** @description Collapse key; "chat" for chat, "moment" for moments. */
             tag: string;
             /** @description Where a tap opens, relative to the site. */
             url: string;
+            /** @description The chat message, or the moment (0.9.11). */
             message_id: components["schemas"]["Id"];
         };
         /** @description The browser's PushSubscription.toJSON() (home-screen web app). */
