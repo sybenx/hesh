@@ -10,9 +10,10 @@ import { fmt } from './format';
 import { IconClose, IconLift } from './icons';
 import { liftWord } from './RunsLifts';
 
-const DIFF_WORD: Record<string, string> = {
-  novice: 'Beginner', easy: 'Green circle', intermediate: 'Blue square', advanced: 'Black diamond',
-  expert: 'Double black diamond', freeride: 'Off-piste', extreme: 'Extreme terrain',
+/** A run's difficulty in the words skiers use, the same everywhere: green, blue, black, double black. */
+export const DIFF_WORD: Record<string, string> = {
+  novice: 'Green', easy: 'Green', intermediate: 'Blue', advanced: 'Black',
+  expert: 'Double black', freeride: 'Off-piste', extreme: 'Extreme',
 };
 
 /** The trail mark: circle, square or diamond in the run's color. */
@@ -36,9 +37,9 @@ export function TrailCard() {
   const lst = !isRun ? liftStatusOf(t.osmId) : null;
   const pill = isRun
     ? run && { text: run.open ? (run.groomed ? 'Open · groomed' : 'Open') : 'Closed', cls: run.open ? 'st-open' : 'st-closed' }
-    : lst && (lst === 'open' ? { text: 'Running', cls: 'st-open' } : liftWord(lst));
+    : lst && liftWord(lst);
   const lift = isRun ? liftToTop(t) : null;
-  const liftPill = lift?.status ? (lift.status === 'open' ? { text: 'Running', cls: 'st-open' } : liftWord(lift.status)) : null;
+  const liftPill = lift?.status ? liftWord(lift.status) : null;
   const live = showingLive();
   const who = groupOn(t.osmId, t.name, t.kind);
   // Someone on it right now counts too, even before their run is processed.
@@ -55,7 +56,7 @@ export function TrailCard() {
         <span class="trail-mark">{isRun ? <DiffMark d={t.difficulty} /> : <IconLift size={20} />}</span>
         <div class="grow-col">
           <h2>{t.name}</h2>
-          <small>{isRun ? (t.difficulty ? DIFF_WORD[t.difficulty] ?? 'Run' : 'Run') : 'Lift'}</small>
+          <small>{isRun ? (t.difficulty && DIFF_WORD[t.difficulty] ? `${DIFF_WORD[t.difficulty]} run` : 'Run') : 'Lift'}</small>
         </div>
         {pill && <span class={`st big ${pill.cls}`}>{pill.text}</span>}
         <button class="icon-btn" aria-label="Close" onClick={closeTrail}><IconClose size={18} /></button>

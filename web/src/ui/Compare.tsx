@@ -5,11 +5,11 @@
 import { api, type DayStats, type Segment } from '../api';
 import { serverNow, state, update, type Panel } from '../store';
 import { openTrip } from '../live';
-import { DIFFICULTY_COLOR } from '../map/style';
 import { dayName, localDate } from '../time';
 import { useEscape, useStore } from './common';
 import { fmt } from './format';
 import { IconLift } from './icons';
+import { DiffMark } from './TrailCard';
 import { IcClose, IcNext } from './entryParts';
 import { compareFor, splits, type RiderCompare, type Split } from './compareData';
 import './entry.css';
@@ -117,16 +117,9 @@ export function PhoneVsWatch({ c, from = 'summary' }: { c: RiderCompare; from?: 
 
 // ---------------------------------------------------------------- splits page
 
-const DIFF_NAME: Record<string, string> = {
-  novice: 'Beginner', easy: 'Easy', intermediate: 'Intermediate', advanced: 'Advanced', expert: 'Expert', freeride: 'Off-piste', extreme: 'Extreme',
-};
-
 function Mark({ s }: { s: Split }) {
   if (s.type === 'lift') return <span class="en-vs-ico"><IconLift size={16} /></span>;
-  const d = s.difficulty;
-  const c = (d && DIFFICULTY_COLOR[d]) || '#8a929e';
-  const shape = d === 'intermediate' ? 'sq' : d === 'advanced' || d === 'expert' ? 'dia' : 'dot';
-  return <span class="en-vs-ico"><i class={`diff diff-${shape}${d === 'expert' ? ' double' : ''}`} style={{ '--c': c } as never} title={d ? DIFF_NAME[d] ?? d : 'Run'} /></span>;
+  return <span class="en-vs-ico"><DiffMark d={s.difficulty} /></span>;
 }
 
 function len(seg: Segment | null): string {

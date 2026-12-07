@@ -5,7 +5,7 @@ import type { DayStats, Segment } from '../api';
 import { state } from '../store';
 import { fmt } from './format';
 
-const COLOR_WORD: Record<string, string> = { intermediate: 'blue', advanced: 'black', expert: 'black' };
+const COLOR_WORD: Record<string, string> = { intermediate: 'blue', advanced: 'black', expert: 'double black' };
 
 function runsOf(id: string): Segment[] {
   return (state.segments.get(id) ?? []).filter((s) => s.type === 'run');

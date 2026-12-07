@@ -70,7 +70,7 @@ export function MapMenu() {
         </div>
         {pkg && !hasImagery && <p class="hint pad">This map has no satellite photos.</p>}
         <div class="run-key" aria-label="Run colors">
-          {([['easy', 'Easy'], ['intermediate', 'Medium'], ['advanced', 'Hard'], ['expert', 'Expert']] as const).map(([d, w]) => (
+          {([['easy', 'Green'], ['intermediate', 'Blue'], ['advanced', 'Black'], ['expert', 'Double black']] as const).map(([d, w]) => (
             <span key={d}><DiffMark d={d} />{w}</span>
           ))}
         </div>

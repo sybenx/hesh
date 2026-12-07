@@ -23,10 +23,10 @@ function hhmm(v: string | undefined): string | null {
   const m = v && /^(\d{2}):(\d{2})$/.exec(v);
   if (!m) return null;
   const d = new Date(2000, 0, 1, Number(m[1]), Number(m[2]));
-  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AaPp]\.?[Mm]\.?$/, '');
+  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-/** The word on a lift's pill: Open, On hold, Opens 10:30, Closed. */
+/** The word on a lift's pill: Open, On hold, Opens 10:30 AM, Closed. */
 export function liftWord(status: string | null | undefined, opens?: string): { text: string; cls: string } {
   switch (status) {
     case 'open': return { text: 'Open', cls: 'st-open' };
