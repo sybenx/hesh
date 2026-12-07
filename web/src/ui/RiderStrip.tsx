@@ -2,7 +2,7 @@
 // rest with a word on what they are doing. Scrolls when they don't fit.
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { Rider } from '../api';
-import { isMoving, showingLive } from '../derive';
+import { isMoving, onFootAt, onFootWord, showingLive } from '../derive';
 import { focusOn } from '../map/map';
 import { riderNow, type Look, type RiderNow } from '../replay';
 import { state, update } from '../store';
@@ -48,7 +48,7 @@ function wordFor(id: string, now: RiderNow, live: boolean): { text: string; tone
     case 'stopped': return { text: 'Stopped', tone: '' };
     case 'away': return { text: 'Off the slopes', tone: '' };
     case 'stale': return { text: now.t ? `Last seen ${fmt.clock(now.t)}` : 'Not moving', tone: '' };
-    default: return { text: 'Riding', tone: '' };
+    default: return { text: onFootWord(onFootAt(id, now.t ?? 0)) ?? 'Riding', tone: '' };
   }
 }
 

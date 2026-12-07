@@ -72,7 +72,7 @@ export function RiderSheet() {
       <div class="sheet-body">
         {now.pos && (
           <div class="metrics">
-            {now.look === 'riding' && now.spd != null && (
+            {now.look === 'riding' && (now.spd ?? 0) >= 0.5 && (
               <div class="metric"><div class="metric-v">{fmt.speed(now.spd)}</div><div class="metric-l">Speed</div></div>
             )}
             <div class="metric"><div class="metric-v">{fmt.height(now.alt)}</div><div class="metric-l">{live ? 'Elevation now' : 'Elevation'}</div></div>
