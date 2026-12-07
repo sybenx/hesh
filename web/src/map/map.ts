@@ -46,7 +46,8 @@ export function createMap(container: HTMLElement): MLMap {
   // still parsing leaves MapLibre unable to query them.
   styleReady = new Promise((r) => (m.loaded() ? r() : m.once('load', () => { treeImage(m); arrowImages(m); r(); })));
   map.touchZoomRotate.enableRotation();
-  map.on('movestart', (e) => { if ((e as { originalEvent?: Event }).originalEvent) { userMoved = true; userMoves++; } });
+  map.on('movestart', (e) => { if ((e as { originalEvent?: Event }).originalEvent) { userMoved = true; userMoves++; touchedAt = performance.now(); } });
+  map.on('move', (e) => { if ((e as { originalEvent?: Event }).originalEvent) touchedAt = performance.now(); });
   map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
   (window as unknown as { corduroyMap: MLMap }).corduroyMap = map; // handy for debugging and tests
   return map;
@@ -81,6 +82,7 @@ export let terrainAvailable = false;
 let userMoved = false;
 /** Counts the viewer's own moves (drags, pinches, turns). */
 let userMoves = 0;
+let touchedAt = -Infinity;
 /** The camera is following riders (map/follow.ts): framing the resort would undo it. */
 const followingSomeone = () => state.following && state.followIds.length > 0;
 /** Set by map/follow.ts: frame the followed riders again (after the map turned or tilted). */
@@ -89,6 +91,8 @@ export const follow = { again: () => {} };
 export const viewerMoved = () => userMoved;
 /** How many times the viewer has moved the map since the page opened. */
 export const viewerMoveCount = () => userMoves;
+/** When the viewer last moved the map by hand (performance.now ms), or -Infinity. */
+export const viewerTouchedAt = () => touchedAt;
 /** Which way the shown resort faces (null: north up), and the run and lift points the overview frames. */
 let facing: Facing | null = null;
 let contentPts: [number, number][] = [];

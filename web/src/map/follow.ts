@@ -1,15 +1,11 @@
 // The camera following one rider or a group (a merged bubble tapped on the
-// map, a rider card's Follow, Follow me, or on its own). Dragging the map
-// stops it.
+// map, a rider card's Follow, Follow me, or on its own).
 //
-// On its own: watching today live, the map follows whoever is out riding
-// until the viewer moves the map or stops it. A rider out riding follows
-// themself and anyone riding near them. Tapping a rider who is riding
-// follows just them while their card is open.
-//
-// Playing the replay, the map follows the tapped rider, else whoever is on a
-// run, until the viewer moves the map; pressing Play again picks it back up.
-// Playing the day's highlights, it follows whoever is on the one playing.
+// On its own, watching live or playing the replay, the director
+// (map/director.ts) picks who to show. A tapped rider is shown while their
+// card is open. Dragging the map or a picked run hands the camera to the
+// viewer until they let go. Playing the day's highlights, it follows whoever
+// is on the one playing.
 //
 // The zoom goes with speed: close in when they are slow or standing, wider
 // when they are flying, with room ahead of them in the way they are going.
@@ -17,120 +13,125 @@ import maplibregl from 'maplibre-gl';
 import { showingLive } from '../derive';
 import { idxAt, riderNow } from '../replay';
 import { isLive, state, update, viewT } from '../store';
-import { atResort, focusOn, follow as mapFollow, frameRotated, lookUphillFrom, map, uiPadding, viewerMoveCount, viewerMoved } from './map';
+import { pickShot, resetDirector } from './director';
+import { atResort, fitResort, focusOn, follow as mapFollow, frameRotated, lookUphillFrom, map, uiPadding, viewerMoved, viewerTouchedAt } from './map';
 
 /** Follow these riders: the map keeps them in view as they move. */
 export function follow(ids: string[]) {
-  // The viewer chose who to follow: the map won't pick for them again today.
-  if (showingLive()) autoOff = true;
   update({ followIds: ids, following: true, followAuto: false, selected: ids.length === 1 ? state.selected : null, panel: state.panel === 'trail' ? null : state.panel, trail: null });
   restart();
   applyFollow(true);
 }
 
 export function stopFollowing() {
-  update({ following: false, followIds: [] });
+  // Stopping the camera while it picks on its own: it stays off for this day.
+  if (state.followAuto) autoOff = true;
+  update({ following: false, followAuto: false, followIds: [] });
 }
 
 // ---------------------------------------------------------------- on its own
+//
+// When nobody is steering, the director (map/director.ts) picks who to show.
+// A tapped rider, a drag of the map, the timeline or a run picked always
+// wins: the camera steps aside, and comes back once the viewer has let go.
 
-/** The viewer stopped the camera following on its own; it stays stopped for this day. */
+/** Back on its own after the viewer leaves the map alone this long. */
+const LET_GO_LIVE_MS = 45_000;
+const LET_GO_REPLAY_MS = 15_000;
+
+/** Stop was pressed while the camera picked on its own: off for this day. */
 let autoOff = false;
-/** The viewer moved the map during this play of the replay. */
-let replayOff = false;
+/** The last time the viewer had the camera (performance.now ms). */
+let tookOverAt = -Infinity;
+let playStartedAt = -Infinity;
 let wasPlaying = false;
-/** The viewer's map moves when this day opened: a move after it means they took over. */
-let movesAtStart = 0;
 
-/** A new day or resort on screen: following on its own may start again. */
+/** A new day or resort on screen: the camera may pick on its own again. */
 export function resetAutoFollow() {
   autoOff = false;
-  movesAtStart = viewerMoveCount();
+  tookOverAt = -Infinity;
+  resetDirector();
   if (state.followAuto) update({ followAuto: false, following: false, followIds: [] });
 }
 
-function metersApart(a: { lon: number; lat: number }, b: { lon: number; lat: number }): number {
-  const dy = (b.lat - a.lat) * 111_320;
-  const dx = (b.lon - a.lon) * 111_320 * Math.cos((a.lat * Math.PI) / 180);
-  return Math.hypot(dx, dy);
+/** The day's highlights: whoever is on the one playing. */
+function highlightTargets(): string[] {
+  const h = state.highlights!;
+  return h.list[h.i] ? h.list[h.i].riders.filter((id) => state.riders.has(id) && riderNow(id).pos) : [];
 }
 
-/** Riding together: within this of you. */
-const NEAR_ME_M = 1500;
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 
-function autoTargets(): string[] {
-  const riding: string[] = [];
-  for (const id of state.riders.keys()) {
-    const n = riderNow(id);
-    if (n.pos && n.look === 'riding') riding.push(id);
-  }
-  const sel = state.selected;
-  if (sel) return riding.includes(sel) ? [sel] : [];
-  const me = state.me?.rider.id;
-  const mine = me ? riderNow(me).pos : null;
-  if (me && mine && riding.includes(me)) {
-    return riding.filter((id) => id === me || metersApart(mine, riderNow(id).pos!) <= NEAR_ME_M);
-  }
-  return riding;
-}
-
-/** Playing the replay: the tapped rider, else whoever is on a run or lift at the replay time.
- *  The day's highlights: whoever is on the one playing. */
-function replayTargets(): string[] {
-  const h = state.highlights;
-  if (h && !h.done && h.list[h.i]) return h.list[h.i].riders.filter((id) => state.riders.has(id) && riderNow(id).pos);
-  const T = viewT();
-  const sel = state.selected;
-  if (sel) return riderNow(sel).pos ? [sel] : [];
-  const out: string[] = [];
-  for (const [id, segs] of state.segments) {
-    if (!state.riders.has(id) || !riderNow(id).pos) continue;
-    if (segs.some((g) => g.type !== 'idle' && g.start <= T && T <= g.end)) out.push(id);
-  }
-  return out;
-}
-
-/** Start, update or end following on its own. Called on every change. */
-export function autoFollow() {
-  if (state.playing && !wasPlaying) replayOff = false;
-  wasPlaying = state.playing;
-  if (state.followAuto && !state.following) {
-    // Dragged, the timeline, Stop following, a run picked: the viewer took over.
-    if (showingLive()) autoOff = true; else replayOff = true;
-    update({ followAuto: false, followIds: [] });
-    return;
-  }
-  if (state.following && !state.followAuto) return;
-  if (state.playing) {
-    // The highlights always follow (moving the map leaves them).
-    if (state.highlights && !state.highlights.done) replayOff = false;
-    if (replayOff) return;
-    const ids = replayTargets();
-    // Between runs nobody is on one: hold on whoever was, the next run is a jump away.
-    if (!ids.length && state.followAuto) return;
-    const same = ids.length === state.followIds.length && ids.every((id, i) => id === state.followIds[i]);
-    if (state.followAuto && same) return;
-    update({ followAuto: true, following: true, followIds: ids });
-    restart();
-    if (ids.length) applyFollow(true);
-    return;
-  }
-  // Pinching or turning the map while it follows is fine; moving it before it started means no.
-  // Paused in the replay: the camera rests where it is.
-  if (state.followAuto && !showingLive() && !state.playing) { update({ followAuto: false, following: false, followIds: [] }); return; }
-  const may = !autoOff && showingLive() && !state.dayLoading && !!state.pkg && (state.followAuto || viewerMoveCount() === movesAtStart);
-  if (!may) {
-    if (state.followAuto) update({ followAuto: false, following: false, followIds: [] });
-    return;
-  }
-  const ids = autoTargets();
-  const same = ids.length === state.followIds.length && ids.every((id, i) => id === state.followIds[i]);
-  if (state.followAuto && same) return;
-  // Nobody riding: stay on, holding the camera where it is, until someone is.
+function take(ids: string[]) {
+  if (state.followAuto && state.following && sameIds(ids, state.followIds)) return;
+  // Someone joining or leaving the riders on screen: the camera drifts over, no cut.
+  const joined = state.followAuto && state.following && ids.some((id) => state.followIds.includes(id));
   update({ followAuto: true, following: true, followIds: ids });
+  if (joined) return;
   restart();
   if (ids.length) applyFollow(true);
 }
+
+/** Start, update or end the camera picking on its own. Called on every change. */
+export function autoFollow() {
+  const now = performance.now();
+  if (state.playing && !wasPlaying) { playStartedAt = now; resetDirector(); }
+  wasPlaying = state.playing;
+  if (state.followAuto && !state.following) {
+    // Dragged, the timeline, a run picked: the viewer took over until they let go.
+    tookOverAt = now;
+    update({ followAuto: false, followIds: [] });
+    return;
+  }
+  // Following someone the viewer chose, or looking at a run: theirs.
+  if ((state.following && !state.followAuto) || state.trail) {
+    tookOverAt = now;
+    if (state.followAuto) update({ followAuto: false, following: false, followIds: [] });
+    return;
+  }
+  // The highlights always follow their own pick (moving the map leaves them).
+  const h = state.highlights;
+  if (state.playing && h && !h.done) {
+    const ids = highlightTargets();
+    // Between runs: hold on whoever was, the next is a jump away.
+    if (ids.length || !state.followAuto) take(ids);
+    return;
+  }
+  const live = showingLive();
+  // Paused in the replay: the camera rests where it is.
+  const may = !state.dayLoading && !!state.pkg && (live ? !autoOff : state.playing);
+  const hands = Math.max(tookOverAt, viewerTouchedAt());
+  const free = (state.playing && hands < playStartedAt) || now - hands > (live ? LET_GO_LIVE_MS : LET_GO_REPLAY_MS);
+  if (!may || !free) {
+    if (state.followAuto) update({ followAuto: false, following: false, followIds: [] });
+    return;
+  }
+  // A tapped rider: just them while their card is open.
+  const sel = state.selected;
+  if (sel) {
+    const n = riderNow(sel);
+    const ok = n.pos && (live ? n.look === 'riding' : n.look !== 'away');
+    take(ok ? [sel] : state.followAuto ? state.followIds : []);
+    return;
+  }
+  const shot = pickShot();
+  // Nothing worth a shot yet: hold where the camera is.
+  if (!shot) return;
+  if (shot.wide) {
+    if (state.followAuto && state.following && !state.followIds.length && wide) return;
+    update({ followAuto: true, following: true, followIds: [] });
+    restart();
+    cam = null;
+    wide = true;
+    fitResort(true);
+    return;
+  }
+  wide = false;
+  take(shot.ids);
+}
+
+/** The camera is on the whole mountain. */
+let wide = false;
 
 // ---------------------------------------------------------------- the camera
 

@@ -186,6 +186,8 @@ function applyFilters(T: number) {
  *  - Someone tapped: their whole day; everyone else faint.
  *  - Rewatching: the run (or lift) being played.
  *  - Whole day on: everything.
+ *  - You out on a run or a lift yourself (live, nobody tapped): all faint,
+ *    so the mountain's trail colors lead.
  *  A run done more than once is strong only on its latest lap, so it draws once. */
 function paintStrength(T: number) {
   const live = T >= 1e15;
@@ -195,7 +197,7 @@ function paintStrength(T: number) {
   const strong = (whole
     ? ['all', once, rider]
     : live
-      ? (sel ? ['all', rider, once] : ['all', ['==', ['get', 'recent'], 1], once])
+      ? (sel ? ['all', rider, once] : meOut ? false : ['all', ['==', ['get', 'recent'], 1], once])
       : ['all', rider, ['<=', ['get', 'seg0'], T], ['>', ['get', 'seg1'], T]]) as ExpressionSpecification;
   map.setPaintProperty('tracks-casing', 'line-opacity', ['case', strong, HL, SHADOW_HL] as ExpressionSpecification);
   map.setPaintProperty('tracks', 'line-opacity', ['case', strong, 0.5, 0.15] as ExpressionSpecification);
@@ -221,10 +223,27 @@ export function onWholeDay(f: () => void): () => void {
   return () => wholeListeners.delete(f);
 }
 
+/** You are out on a run or a lift right now (the lines step back). */
+let meOut = false;
+let meOutAt = -Infinity;
+/** A short stop mid-run doesn't bring the lines back; a real one does. */
+const ME_OUT_HOLD_MS = 15_000;
+
+function checkMeOut(live: boolean): boolean {
+  const me = state.me?.rider.id;
+  const n = me && live ? riderNow(me) : null;
+  if (n?.look === 'riding' && n.ls?.activity) meOutAt = performance.now();
+  const out = !!n && n.look !== 'away' && performance.now() - meOutAt < ME_OUT_HOLD_MS;
+  if (out === meOut) return false;
+  meOut = out;
+  return true;
+}
+
 /** Show tracks up to the map's time; the rest faint. */
 export function updateTrackTime() {
   if (!map?.getLayer('tracks')) return;
   const live = isLive() && state.date === state.today;
+  if (checkMeOut(live) && state.selected === lastSel) paintStrength(live ? 1e15 : viewT());
   if (live !== lastLive) {
     lastLive = live;
     // The live tail only makes sense at the right-hand end of today.

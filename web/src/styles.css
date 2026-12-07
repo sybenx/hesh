@@ -508,6 +508,9 @@ html.page #ui { position: static; pointer-events: auto; }
 
 /* map chooser (mountain button) */
 .map-menu { position: absolute; top: calc(var(--safe-t) + var(--gap)); right: calc(var(--safe-r) + var(--gap) + 56px); width: 236px; padding: 10px; display: flex; flex-direction: column; gap: 8px; animation: rise 0.16s; }
+.run-key { display: flex; justify-content: space-between; gap: 8px; padding: 10px 6px 2px; font-size: 13px; font-weight: 600; color: #3b424d; }
+.run-key span { display: inline-flex; align-items: center; gap: 6px; }
+.run-key .diff.double { margin-right: 8px; }
 .looks { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 .look { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px; border-radius: 12px; font-size: 13.5px; font-weight: 600; color: #3b424d; }
 .look i { width: 100%; height: 56px; border-radius: 9px; box-shadow: inset 0 0 0 1px rgba(20, 26, 36, 0.12); }

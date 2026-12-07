@@ -7,6 +7,7 @@ import { cachePackage, canSaveOffline, packageBytes, pkgKey, sizeLabel } from '.
 import { state, update } from '../store';
 import { useEscape, useStore } from './common';
 import { IconCheck, IconDownload } from './icons';
+import { DiffMark } from './TrailCard';
 
 export function hideClosedRuns(on: boolean) {
   try { localStorage.setItem('corduroy.hideClosed', on ? '1' : '0'); } catch { /* fine */ }
@@ -57,6 +58,11 @@ export function MapMenu() {
           </button>
         </div>
         {pkg && !hasImagery && <p class="hint pad">This map has no satellite photos.</p>}
+        <div class="run-key" aria-label="Run colors">
+          {([['easy', 'Easy'], ['intermediate', 'Medium'], ['advanced', 'Hard'], ['expert', 'Expert']] as const).map(([d, w]) => (
+            <span key={d}><DiffMark d={d} />{w}</span>
+          ))}
+        </div>
         {terrainAvailable && (
           <div class="menu-sep top">
             <Switch label="3D terrain" on={s.want3d} set={set3d} />
