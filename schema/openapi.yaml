@@ -1943,7 +1943,7 @@ components:
             rider is back on the ski area. Back inside the boundary, the rate
             returns to `fix_interval_ms` at the next fix. With low battery the
             slower of the two rates applies.
-        away_ping_interval_ms: { type: integer, default: 240000, description: "Away (0.9.4): one coarse location and live ping this often after leaving the ski area. Platforms may stretch it (Android Doze, iOS)." }
+        away_ping_interval_ms: { type: integer, default: 30000, description: "Away (0.9.4): one coarse location and live ping this often after leaving the ski area. Platforms may stretch it (Android Doze, iOS)." }
         away_max_accuracy_m: { type: number, default: 2000, description: "Away (0.9.4): a coarser location is not sent." }
         away_still_m: { type: number, default: 400, description: "Away (0.9.4): staying within this distance of one spot..." }
         away_still_min: { type: integer, default: 30, description: "Away (0.9.4): ...for this long ends away pings." }

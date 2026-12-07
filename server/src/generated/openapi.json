@@ -3086,7 +3086,7 @@
           },
           "away_ping_interval_ms": {
             "type": "integer",
-            "default": 240000,
+            "default": 30000,
             "description": "Away (0.9.4): one coarse location and live ping this often after leaving the ski area. Platforms may stretch it (Android Doze, iOS)."
           },
           "away_max_accuracy_m": {

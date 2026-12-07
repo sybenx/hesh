@@ -1503,7 +1503,7 @@ export interface components {
             off_area_fix_interval_ms: number;
             /**
              * @description Away (0.9.4): one coarse location and live ping this often after leaving the ski area. Platforms may stretch it (Android Doze, iOS).
-             * @default 240000
+             * @default 30000
              */
             away_ping_interval_ms: number;
             /**
