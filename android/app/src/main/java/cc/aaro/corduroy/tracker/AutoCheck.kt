@@ -168,8 +168,9 @@ object AutoCheckRunner {
     private fun permissionNotice(c: Context, prefs: Prefs, allowedAtAll: Boolean) {
         val today = LocalDate.now().toString()
         if (!AutoCheckRules.noticeDue(prefs.permNoticeDate, today)) return
-        val title = if (allowedAtAll) "Hesh can't follow you on the mountain" else "Hesh can't see your location"
-        val text = "Tap Permissions, then Location, and choose Allow all the time."
+        val title = if (allowedAtAll) "Hesh needs location all the time" else "Hesh can't use your location"
+        val text = if (allowedAtAll) "Tap Permissions, then Location, then Allow all the time, so it records your day on its own."
+        else "Tap Permissions, then Location, then Allow all the time. Without it, your day won't be recorded."
         val settings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", c.packageName, null))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val tap = PendingIntent.getActivity(c, 51, settings, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
