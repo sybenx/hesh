@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { fitPoints, fitResort, hasTerrain, map } from '../map/map';
 import { follow } from '../map/follow';
+import { onWholeDay, setWholeDay, wholeDay } from '../map/tracks';
 import { riderNow } from '../replay';
 import { state, update } from '../store';
 import { unreadCount } from './Chat';
@@ -58,6 +59,18 @@ export function Controls() {
           {unread > 0 && !chatOpen && <span class="badge">{unread > 9 ? '9+' : unread}</span>}
         </button>
       </div>
+      {s.tracks.size > 0 && <WholeDay />}
     </div>
+  );
+}
+
+/** Every line at full strength, not just each person's last couple of runs. */
+function WholeDay() {
+  const [on, setOn] = useState(wholeDay());
+  useEffect(() => onWholeDay(() => setOn(wholeDay())), []);
+  return (
+    <button class={`day-pill glass${on ? ' on' : ''}`} aria-pressed={on} onClick={() => setWholeDay(!on)}>
+      Whole day
+    </button>
   );
 }

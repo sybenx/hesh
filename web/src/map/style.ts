@@ -248,7 +248,7 @@ export function baseStyle(glyphs: string): StyleSpecification {
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         filter: ['<=', ['get', 't1'], 1e15],
         // Each person's line: a see-through highlighter in their color; none under lifts.
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.42, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['case', ['==', ['get', 'kind'], 'lift'], 0, 5], 15, ['case', ['==', ['get', 'kind'], 'lift'], 0, 11], 17, ['case', ['==', ['get', 'kind'], 'lift'], 0, 16]] },
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.42, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['case', ['==', ['get', 'kind'], 'lift'], 0, 2], 13, ['case', ['==', ['get', 'kind'], 'lift'], 0, 3.5], 15, ['case', ['==', ['get', 'kind'], 'lift'], 0, 10], 17, ['case', ['==', ['get', 'kind'], 'lift'], 0, 16]] },
       },
       {
         id: 'tracks', type: 'line', source: 'tracks',
@@ -260,13 +260,13 @@ export function baseStyle(glyphs: string): StyleSpecification {
       {
         id: 'tracks-edge-casing', type: 'line', source: 'tracks-edge',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.42, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 5, 15, 11, 17, 16] },
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.42, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 13, 3.5, 15, 10, 17, 16] },
       },
       // Live points since the last full redraw, folded in every few minutes.
       {
         id: 'tracks-tail-casing', type: 'line', source: 'tracks-tail',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.42, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 5, 15, 11, 17, 16] },
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.42, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 13, 3.5, 15, 10, 17, 16] },
       },
       {
         id: 'tracks-tail', type: 'line', source: 'tracks-tail',

@@ -82,8 +82,10 @@ h2, p { margin: 0; }
   position: absolute;
   top: calc(var(--safe-t) + var(--gap));
   right: calc(var(--safe-r) + var(--gap));
-  display: flex; flex-direction: column; gap: 10px;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
 }
+.day-pill { height: 34px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 650; color: #2b3038; white-space: nowrap; }
+.day-pill.on { background: #1b1f26; color: #fff; }
 .ctl-group { display: flex; flex-direction: column; overflow: hidden; border-radius: 14px; }
 .ctl { width: 46px; height: 46px; display: grid; place-items: center; color: #2b3038; }
 .ctl + .ctl { border-top: 1px solid var(--line); }

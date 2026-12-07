@@ -25,6 +25,10 @@ const FOLD_MS = 3 * 60_000;
 type Kind = 'run' | 'lift' | 'idle' | 'none';
 
 /** Walks a rider's segments in time order alongside their fixes. */
+function runKey(g: Segment): string {
+  return g.osm_id ?? g.name ?? String(g.start);
+}
+
 function segmentWalker(segs: Segment[] | undefined) {
   const list = segs ?? [];
   let k = 0;
@@ -57,7 +61,15 @@ export function drawTracks() {
     const from = drawFrom(id);
     const i0 = from === -Infinity ? 0 : Math.max(0, idxAt(tr.t, from) + 1);
     if (i0 >= tr.t.length - 1) continue;
-    const segAt = segmentWalker(state.segments.get(id));
+    const segs = state.segments.get(id) ?? [];
+    const segAt = segmentWalker(segs);
+    // Where they've been: their last run and the one before it (from its start).
+    const runs = segs.filter((g) => g.type === 'run');
+    const recentFrom = runs.length ? runs[Math.max(0, runs.length - 2)].start : -Infinity;
+    // The same run done more than once draws once: only its latest lap counts.
+    const lastLap = new Map<string, number>();
+    for (const g of runs) lastLap.set(runKey(g), g.start);
+    let seg: Segment | null = null;
     let line: [number, number][] = [];
     let t0 = tr.t[i0];
     let tLast = t0;
@@ -66,25 +78,28 @@ export function drawTracks() {
       if (kind === 'idle' || line.length < 2) return;
       // A lift is a straight line from where it started to where it got to.
       const coordinates = kind === 'lift' ? [line[0], line[line.length - 1]] : line;
-      features.push({ type: 'Feature', properties: { rider: id, color: rider.color, kind, t0, t1: tLast }, geometry: { type: 'LineString', coordinates } });
+      const dup = seg?.type === 'run' && lastLap.get(runKey(seg)) !== seg.start ? 1 : 0;
+      const seg0 = seg ? seg.start : t0;
+      const seg1 = seg ? seg.end : Number.MAX_SAFE_INTEGER;
+      features.push({ type: 'Feature', properties: { rider: id, color: rider.color, kind, t0, t1: tLast, seg0, seg1, dup, recent: tLast >= recentFrom ? 1 : 0 }, geometry: { type: 'LineString', coordinates } });
     };
     const n = tr.t.length;
     for (let i = i0; i < n; i++) {
       const t = tr.t[i];
       const p: [number, number] = [tr.lon[i], tr.lat[i]];
-      const seg = segAt(t);
-      const k: Kind = seg ? seg.type as Kind : 'none';
+      const g = segAt(t);
+      const k: Kind = g ? g.type as Kind : 'none';
       if (i > i0 && t - tr.t[i - 1] > GAP_MS) {
         flush();
-        line = [p]; t0 = t; tLast = t; kind = k;
+        line = [p]; t0 = t; tLast = t; kind = k; seg = g;
         continue;
       }
-      if (i === i0) kind = k;
-      if (k !== kind) {
+      if (i === i0) { kind = k; seg = g; }
+      if (k !== kind || g !== seg) {
         // A new stretch starts where the last one ended, so the line stays joined.
         flush();
         line = kind === 'idle' || k === 'idle' ? [p] : [line[line.length - 1] ?? p, p];
-        t0 = t; tLast = t; kind = k;
+        t0 = t; tLast = t; kind = k; seg = g;
         continue;
       }
       const prev = line[line.length - 1];
@@ -143,7 +158,47 @@ function applyFilters(T: number) {
   map.setFilter('tracks', ['<=', ['get', 't1'], T] as FilterSpecification);
   map.setFilter('tracks-casing', ['<=', ['get', 't1'], T] as FilterSpecification);
   map.setFilter('tracks-future', ['>', ['get', 't1'], T] as FilterSpecification);
+  paintStrength(T);
   filterAt = performance.now();
+}
+
+/** Which lines are strong. Everything else is a faint shadow of the day.
+ *  - Live: each person's last run and the one before it.
+ *  - Someone tapped: their whole day; everyone else faint.
+ *  - Rewatching: the run (or lift) being played.
+ *  - Whole day on: everything.
+ *  A run done more than once is strong only on its latest lap, so it draws once. */
+function paintStrength(T: number) {
+  const live = T >= 1e15;
+  const sel = state.selected;
+  const rider = sel ? ['==', ['get', 'rider'], sel] : true;
+  const once = ['==', ['get', 'dup'], 0];
+  const strong = (whole
+    ? ['all', once, rider]
+    : live
+      ? (sel ? ['all', rider, once] : ['all', ['==', ['get', 'recent'], 1], once])
+      : ['all', rider, ['<=', ['get', 'seg0'], T], ['>', ['get', 'seg1'], T]]) as ExpressionSpecification;
+  map.setPaintProperty('tracks-casing', 'line-opacity', ['case', strong, HL, SHADOW_HL] as ExpressionSpecification);
+  map.setPaintProperty('tracks', 'line-opacity', ['case', strong, 0.5, 0.15] as ExpressionSpecification);
+}
+
+let whole = false;
+const wholeListeners = new Set<() => void>();
+
+/** Every line at full strength, or back to just the recent ones. */
+export function setWholeDay(on: boolean) {
+  whole = on;
+  if (map?.getLayer('tracks')) paintStrength(Number.isFinite(lastT) ? lastT : 1e15);
+  for (const f of wholeListeners) f();
+}
+
+export function wholeDay(): boolean {
+  return whole;
+}
+
+export function onWholeDay(f: () => void): () => void {
+  wholeListeners.add(f);
+  return () => wholeListeners.delete(f);
 }
 
 /** Show tracks up to the map's time; the rest faint. */
@@ -185,8 +240,7 @@ export function updateTrackTime() {
     }
     (map.getSource('tracks-edge') as GeoJSONSource).setData({ type: 'FeatureCollection', features: edge });
   }
-  // No fading with age: the day stays at full strength. Only a tapped rider
-  // (others step back) and replay (what hasn't happened yet) fade.
+  // Strength by run, not by age (see paintStrength).
   if (state.selected !== lastSel) {
     lastSel = state.selected;
     const op = (on: number, off: number) => (state.selected
@@ -194,8 +248,7 @@ export function updateTrackTime() {
       : on) as ExpressionSpecification;
     for (const id of ['tracks-edge', 'tracks-tail']) map.setPaintProperty(id, 'line-opacity', op(0.95, 0.25));
     for (const id of ['tracks-edge-casing', 'tracks-tail-casing']) map.setPaintProperty(id, 'line-opacity', op(HL, 0.1));
-    map.setPaintProperty('tracks', 'line-opacity', liftsFainter(op(0.95, 0.25)));
-    map.setPaintProperty('tracks-casing', 'line-opacity', op(HL, 0.1));
+    paintStrength(T);
     map.setPaintProperty('tracks-future', 'line-opacity', op(0.25, 0.08));
     // Selected rider's pieces on top.
     map.setLayoutProperty('tracks', 'line-sort-key', state.selected ? ['case', ['==', ['get', 'rider'], state.selected], 1, 0] : 0);
@@ -205,8 +258,6 @@ export function updateTrackTime() {
 /** How strong the see-through highlighter under a run is. */
 const HL = 0.42;
 
-/** Lift lines sit further back than runs. */
-function liftsFainter(e: ExpressionSpecification): ExpressionSpecification {
-  return ['*', ['case', ['==', ['get', 'kind'], 'lift'], 0.55, 1], e] as ExpressionSpecification;
-}
+/** The day behind the strong lines. */
+const SHADOW_HL = 0.12;
 
