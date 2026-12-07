@@ -522,6 +522,19 @@ function readRaw(req) {
 const AVATARS = new Map();
 let avatarN = 0;
 const FIT_SEEN = new Map();
+// Bookmarks (contract 0.9.13): sent ones, plus two of Maya's and one of Theo's each day.
+const BOOKMARKS = [];
+function seededBookmarks(segs) {
+  const out = [];
+  for (const [rid, picks] of [[RIDERS[0].id, [1, 4]], [RIDERS[1].id, [2]]]) {
+    const runs = segs.filter((g) => g.rider_id === rid && g.type === 'run');
+    for (const k of picks) {
+      const g = runs[k];
+      if (g) out.push({ id: `b0000000-0000-4000-8000-${String(g.start).slice(-12)}`, rider_id: rid, t: Math.round((g.start + g.end) / 2), type: 'bookmark' });
+    }
+  }
+  return out;
+}
 
 function readBody(req) {
   return new Promise((resolve) => {
@@ -541,6 +554,7 @@ function day(date, since, req) {
   const tracks = win ? simulated().map((r) => trackFor(r.id, Math.max(from + 1, win[0]), win[1])).filter((tr) => tr.t.length) : [];
   const segs = win ? simulated().flatMap((r) => segmentsFor(r.id, win[0], win[1])) : [];
   const events = win ? simulated().flatMap((r) => eventsFor(r.id, segs.filter((s) => s.rider_id === r.id))) : [];
+  if (win) events.push(...seededBookmarks(segs).filter((e) => e.t <= now), ...BOOKMARKS.filter((e) => localDate(e.t) === date && (!since || e.t > Number(since))));
   const stats = win ? simulated().map((r) => statsFor(r.id, segs.filter((s) => s.rider_id === r.id), events.filter((e) => e.rider_id === r.id))) : [];
   const compare = win ? simulated().map((r) => compareFor(r.id, segs.filter((s) => s.rider_id === r.id))).filter(Boolean) : [];
   const inDay = (ms) => localDate(ms) === date;
@@ -859,6 +873,22 @@ const server = createServer(async (req, res) => {
       const before = Number(url.searchParams.get('before') || Infinity);
       const limit = Math.min(200, Number(url.searchParams.get('limit') || 50));
       return json(res, 200, { messages: MESSAGES.filter((x) => x.t < before).sort((a, b) => b.t - a.t).slice(0, limit) });
+    }
+    if (p === '/api/events' && req.method === 'POST') {
+      const who = riderFor(req);
+      if (!who) return err(res, 401, 'unauthorized', 'no token');
+      const body = await readBody(req);
+      let accepted = 0, duplicates = 0, rejected = 0;
+      for (const e of body?.events ?? []) {
+        if (!e?.id || typeof e.t !== 'number' || !['jump', 'state', 'bookmark'].includes(e.type)) { rejected++; continue; }
+        if (e.type !== 'bookmark') { accepted++; continue; }
+        if (BOOKMARKS.some((x) => x.id === e.id)) { duplicates++; continue; }
+        const ev = { id: e.id, rider_id: who, t: e.t, type: 'bookmark' };
+        BOOKMARKS.push(ev);
+        accepted++;
+        for (const c of clients) send(c, 'event', { event: ev });
+      }
+      return json(res, 200, { accepted, duplicates, dropped: 0, rejected });
     }
     if (p === '/api/messages' && req.method === 'POST') {
       const who = riderFor(req);

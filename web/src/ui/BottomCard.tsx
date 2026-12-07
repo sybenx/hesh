@@ -9,6 +9,7 @@ import { HighlightsCard } from './Highlights';
 import { IconDownload } from './icons';
 import { AutoStoppedCard, recordingBottom, SkiAreaCard, StartCard, WaitingCard } from './RecordCards';
 import { RiderStrip } from './RiderStrip';
+import { ChatRow } from './Chat';
 import { ReplayActions, Timeline, TimelineMini } from './Timeline';
 
 function SaveMapButton() {
@@ -81,6 +82,7 @@ export function BottomCard() {
         </div>
         <TimelineMini />
         <RiderStrip />
+        <ChatRow />
       </section>
     );
   }
@@ -92,9 +94,10 @@ export function BottomCard() {
   // Looking back: the day so far and its photos instead of the live speeds.
   const replayActions = !showLive && (!!s.me || (s.media.size > 0 && !!s.mediaZipUrl));
   return (
-    <section class="card glass" aria-label="Timeline">
+    <section class={`card glass${showLive ? ' is-live' : ' is-back'}`} aria-label={showLive ? 'Live' : 'Replay'}>
       <Timeline rows={!showLive} />
       {replayActions ? <ReplayActions /> : <RiderStrip />}
+      {showLive && <ChatRow />}
     </section>
   );
 }

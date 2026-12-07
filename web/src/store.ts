@@ -25,7 +25,9 @@ export type Phase = 'loading' | 'ready' | 'no-trip' | 'error';
 export type Panel = null | 'chat' | 'menu' | 'status' | 'trail' | 'stop'
   | 'join' | 'you' | 'group' | 'days'
   // entry screens (ui/EntryScreens.tsx)
-  | 'invite' | 'watch-menu' | 'garmin' | 'summary' | 'compare' | 'scan' | 'numbers';
+  | 'invite' | 'watch-menu' | 'garmin' | 'summary' | 'compare' | 'scan' | 'numbers'
+  // You's settings (the gear in You), and Play on a TV's two choices
+  | 'settings' | 'tv-pick';
 
 /** A run or lift tapped on the map (TrailCard). */
 export interface TrailPick {
@@ -112,6 +114,8 @@ export interface State {
   autoCamera: boolean;
   /** TV view: full screen, no controls, the day plays by itself (tv.ts). */
   tv: boolean;
+  /** What the TV shows: whoever is riding and the highlights when nobody is ('live'), or only the highlights. */
+  tvMode: 'live' | 'highlights';
   panel: Panel;
   viewer: string | null;
   toast: string | null;
@@ -185,6 +189,7 @@ export const state: State = {
   viewTime: null,
   selected: null,
   tv: false,
+  tvMode: 'live',
   autoCamera: (() => { try { return localStorage.getItem('corduroy.autoCamera') === '1'; } catch { return false; } })(),
   following: false,
   panel: null,

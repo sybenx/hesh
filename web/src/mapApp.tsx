@@ -9,13 +9,14 @@ import { drawRiders, watchCamera } from './map/riders';
 import { applyFollow, autoFollow, keepSelectedInView, watchFollowZoom } from './map/follow';
 import { setHideClosed, setStatusShown } from './map/status';
 import { drawMedia } from './map/media';
+import { drawBookmarks } from './bookmarks';
 import { serverNow, state, subscribe, update } from './store';
 import { startLive } from './live';
 import { App } from './ui/App';
 
-/** Today (or no day picked): the runs and lifts show today's status. */
+/** Today live (or no day picked): the runs and lifts show today's status. Looking back, even earlier today, they show plain. */
 function isToday(): boolean {
-  return !state.date || !state.today || state.date === state.today;
+  return (!state.date || !state.today || state.date === state.today) && state.viewTime === null;
 }
 
 export function startMap() {
@@ -38,6 +39,7 @@ export function startMap() {
     updateTrackTime();
     drawRiders();
     drawMedia();
+    drawBookmarks();
     autoFollow();
     applyFollow();
     drawLiveEdge();

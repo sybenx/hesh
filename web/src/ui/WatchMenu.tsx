@@ -13,6 +13,9 @@ export function TopBarActions() {
   const s = useStore();
   return (
     <>
+      {!s.me && (
+        <button type="button" class="en-round" aria-label="Share the map" onClick={() => update({ panel: 'invite' })}><IcShare /></button>
+      )}
       {s.me ? (
         <button type="button" class="en-me" aria-label={`You (${s.me.rider.name})`} onClick={() => update({ panel: 'you' })}>
           <Avatar r={s.me.rider} size={30} />
@@ -47,9 +50,6 @@ export function WatchMenu() {
             <IcDownload /><span><b>Get the app</b><small>Faster, and it works with no signal</small></span>
           </a>
         )}
-        <button type="button" role="menuitem" class="en-menu-item" onClick={() => update({ panel: 'invite' })}>
-          <IcShare /><span><b>Share the map</b></span>
-        </button>
         <button type="button" role="menuitem" class="en-menu-foot" onClick={() => update({ panel: 'join' })}>
           Skiing with them? <b>Join your group</b>
         </button>

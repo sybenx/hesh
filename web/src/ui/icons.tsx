@@ -59,3 +59,10 @@ export const IconPlay = () => (
 export const IconPause = () => (
   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="2.5" width="3" height="11" rx="1" fill="currentColor" /><rect x="9.5" y="2.5" width="3" height="11" rx="1" fill="currentColor" /></svg>
 );
+/** A bookmark ribbon; filled for a pin on the map. */
+export const IconBookmark = (p: { size?: number; fill?: boolean }) => (
+  <svg width={p.size ?? 20} height={p.size ?? 20} viewBox="0 0 24 24" fill={p.fill ? 'currentColor' : 'none'} stroke="currentColor"
+    stroke-width={p.fill ? 2.4 : 2.2} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h12v17l-6-4.2-6 4.2z" /></svg>
+);
+export const IconTv = (p: { size?: number }) => <S {...p} d="M3.5 5.5h17v11h-17Z M8.5 20h7" />;
+export const IconSliders = (p: { size?: number }) => <S {...p} d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4" />;

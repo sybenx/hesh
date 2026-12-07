@@ -33,7 +33,7 @@ export function CompareAsk() {
   const [done, setDone] = useState(false);
   const meId = s.me?.rider.id;
   if (done || !meId || myCompare() !== null) return null;
-  if (s.panel !== null && s.panel !== 'summary') return null;
+  if (s.panel !== null && s.panel !== 'summary' && s.panel !== 'you') return null;
   if (s.highlights || s.selected) return null;
   // Something to compare: my runs and someone else's on the shown day.
   const runs = (id: string) => (s.stats.get(id)?.run_count ?? 0) > 0;

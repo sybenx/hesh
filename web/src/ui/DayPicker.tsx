@@ -71,8 +71,8 @@ export function DayPicker() {
               )}
               {shown && s.date && (
                 <div class="en-trip-actions">
-                  <button type="button" class="en-day-action" onClick={() => update({ panel: 'summary' })}>
-                    <IcStats size={18} />{s.me ? 'Your day summary' : 'Day summary'}
+                  <button type="button" class="en-day-action" onClick={() => update({ panel: s.me ? 'you' : 'summary' })}>
+                    <IcStats size={18} />{s.me ? 'Your day' : 'Day summary'}
                   </button>
                   {zip && count > 0 && (
                     <a class="en-day-action" href={zip} download>

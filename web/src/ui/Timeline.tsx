@@ -16,12 +16,19 @@ import { dayName } from '../time';
 import { useStore } from './common';
 import { showFollowRiders } from './Controls';
 import { momentMarks } from './MomentCard';
+import { bookmarksOf } from '../bookmarks';
+import type { StripMark } from './Everyone';
 import { closeRider } from './RiderSheet';
 import { Everyone, stripRiders } from './Everyone';
 import { fmt } from './format';
 import { IconChevron, IconDownload, IconPause, IconPlay } from './icons';
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
+
+/** Everyone's bookmarks on their rows. */
+function bookmarkMarks(): StripMark[] {
+  return bookmarksOf().map((e) => ({ key: 'b' + e.id, riderId: e.rider_id, t: e.t, label: `Bookmark at ${fmt.clock(e.t)}`, kind: 'bookmark' }));
+}
 
 /** Today or a trip day someone can go live from. */
 function canGoLive() {
@@ -88,14 +95,6 @@ function stepTarget(dir: 1 | -1, win: Win, lo: number, hi: number): number | nul
   }
   if (dir > 0) return win.b < hi || state.date === state.today ? win.b : null;
   return win.a > lo ? Math.max(lo, win.a - WINDOW_MS) : null;
-}
-
-/** What the slider covers, under it: the run or lift (who is on the map's
- *  follow chip; when, on the clock above and the band on the rows). */
-function winWhat(win: Win) {
-  const g = win.seg;
-  if (!win.who || !g) return null;
-  return g.type === 'run' ? g.name ?? 'Run' : g.type === 'lift' ? g.name ?? 'Lift' : g.type === 'idle' ? 'Stopped' : 'Walking';
 }
 
 /** Play the replay forward until the end of the day (or live). */
@@ -170,7 +169,6 @@ export function usePlayer() {
 }
 
 function Slider({ lo, hi, live, win = null }: { lo: number; hi: number; live: boolean; win?: Win | null }) {
-  const s = state;
   const ref = useRef<HTMLDivElement>(null);
   // What a drag moves through, fixed when it starts: one begun live covers the whole day.
   const [drag, setDrag] = useState<null | 'day' | 'win'>(null);
@@ -226,16 +224,6 @@ function Slider({ lo, hi, live, win = null }: { lo: number; hi: number; live: bo
     e.preventDefault();
   };
 
-  const marks: { left: number; kind: 'msg' | 'media'; color: string; key: string }[] = [];
-  for (const m of s.messages.values()) {
-    if (m.t < a || m.t > b) continue;
-    marks.push({ left: (m.t - a) / (b - a), kind: 'msg', color: s.riders.get(m.rider_id)?.color ?? '#687080', key: 'm' + m.id });
-  }
-  for (const m of s.media.values()) {
-    if (m.taken_at < a || m.taken_at > b) continue;
-    marks.push({ left: (m.taken_at - a) / (b - a), kind: 'media', color: s.riders.get(m.rider_id)?.color ?? '#687080', key: 'p' + m.id });
-  }
-
   return (
     <div
       class={`slider${drag ? ' is-drag' : ''}${live ? ' is-live' : ''}`}
@@ -253,16 +241,6 @@ function Slider({ lo, hi, live, win = null }: { lo: number; hi: number; live: bo
       onPointerUp={onUp}
       onPointerCancel={onUp}
     >
-      <div class="slider-marks" aria-hidden="true">
-        {marks.map((m) => (
-          <svg key={m.key} class={`mark mark-${m.kind}`} viewBox="-2 -2 16 16" style={{ left: `${m.left * 100}%`, '--c': m.color } as never}>
-            <circle cx="6" cy="6" r="7.6" fill="#fff" />
-            {m.kind === 'msg'
-              ? <path d="M2 2.5h8a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5.5L3 10.5V8.5H2a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Z" />
-              : <path d="M1.5 4a1 1 0 0 1 1-1h1.6l.9-1.3h2l.9 1.3h1.6a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1Zm4.5 4.6a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8Z" fill-rule="evenodd" />}
-          </svg>
-        ))}
-      </div>
       <div class="slider-track"><div class="slider-fill" style={{ width: `${frac * 100}%` }} /></div>
       <div class="slider-thumb" style={{ left: `${frac * 100}%` }}>
         {!live && <span class="slider-bubble">{span ? fmt.clockSec(T) : fmt.clock(T)}</span>}
@@ -309,7 +287,8 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
   // One rider followed by choice (the chip at the top names them, its X ends it)
   // or picked: Follow riders waits till then, so the two never sit side by side.
   const chosen = (s.following && !s.followAuto && s.followIds.length > 0) || (!live && !!s.selected);
-  const followBtn = showFollowRiders(s.autoCamera) && !!s.pkg && !(s.highlights && !s.highlights.done) && !chosen;
+  // Live, a rider has Follow me on the map; Follow riders is for people watching.
+  const followBtn = showFollowRiders(s.autoCamera) && !!s.pkg && !(s.highlights && !s.highlights.done) && !chosen && !(live && s.me && !s.autoCamera);
   const win = !live && strip ? barWindow(T, lo, hi) : null;
   const back = win ? stepTarget(-1, win, lo, hi) : null;
   const on = win ? stepTarget(1, win, lo, hi) : null;
@@ -341,18 +320,22 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
           {followBtn && <FollowRiders on={s.autoCamera} />}
         </div>
       )}
-      {/* The slider keeps its place among these, so a drag begun live carries on when the card turns. */}
-      <div class="tl-bar">
-        {win && <button class="round tl-step" aria-label={win.who ? 'Previous run' : '20 minutes earlier'} disabled={back === null} onClick={() => go(back)}><IconChevron dir="left" /></button>}
-        <Slider lo={lo} hi={hi} live={live} win={win} />
-        {win && <button class="round tl-step" aria-label={win.who ? 'Next run' : '20 minutes later'} disabled={on === null} onClick={() => go(on)}><IconChevron dir="right" /></button>}
-      </div>
-      {win?.who && <div class="tl-win-what">{winWhat(win)}</div>}
+      {/* Looking back: the slider covers one stretch (a run), the rows under it the whole day. */}
+      {!live && (
+        <div class="tl-bar">
+          {win && <button class="round tl-step" aria-label={win.who ? 'Previous run' : '20 minutes earlier'} disabled={back === null} onClick={() => go(back)}><IconChevron dir="left" /></button>}
+          <div class="tl-zoom">
+            <Slider lo={lo} hi={hi} live={live} win={win} />
+            {win && <div class="tl-zoom-ends" aria-hidden="true"><span>{fmt.clock(win.a)}</span><span>{fmt.clock(win.b)}</span></div>}
+          </div>
+          {win && <button class="round tl-step" aria-label={win.who ? 'Next run' : '20 minutes later'} disabled={on === null} onClick={() => go(on)}><IconChevron dir="right" /></button>}
+        </div>
+      )}
       {strip
-        ? <Everyone lo={lo} hi={hi} T={live ? null : T} marks={momentMarks()} win={win ? [win.a, win.b] : null}
+        ? <Everyone lo={lo} hi={hi} T={live ? null : T} marks={[...momentMarks(), ...bookmarkMarks()]} win={win ? [win.a, win.b] : null}
           focus={win?.who ?? null} onPick={pickRider}
           onScrub={(t) => { update({ playing: false }); setViewTime(t, true); }} />
-        : <div class="tl-ends"><span>{fmt.clock(lo)}</span><span>{today ? 'Now' : fmt.clock(hi)}</span></div>}
+        : !live && <div class="tl-ends"><span>{fmt.clock(lo)}</span><span>{today ? 'Now' : fmt.clock(hi)}</span></div>}
     </div>
   );
 }
@@ -386,7 +369,7 @@ export function ReplayActions() {
   return (
     <div class="card-actions">
       {s.me && (
-        <button class="btn" onClick={() => update({ panel: 'summary' })}>
+        <button class="btn" onClick={() => update({ panel: 'you' })}>
           {today ? 'Your day so far' : 'Your day'}
         </button>
       )}

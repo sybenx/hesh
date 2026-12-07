@@ -141,7 +141,7 @@ function SplitRow({ s }: { s: Split }) {
 export function ComparePanel() {
   const s = useStore();
   const open = s.panel === 'compare';
-  const close = () => update({ panel: backTo === 'garmin' || backTo === 'summary' || backTo === 'numbers' ? backTo : null });
+  const close = () => update({ panel: backTo === 'garmin' || backTo === 'summary' || backTo === 'numbers' || backTo === 'you' ? backTo : null });
   useEscape(close, open);
   if (!open) return null;
 

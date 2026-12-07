@@ -109,7 +109,7 @@ export function AutoStoppedCard() {
           </span>
         </div>
         <div class="card-actions bare">
-          <button class="btn primary" onClick={() => { dismiss(`auto:${t.stopped_at_ms}`); update({ panel: 'summary' }); }}>See your day</button>
+          <button class="btn primary" onClick={() => { dismiss(`auto:${t.stopped_at_ms}`); update({ panel: 'you' }); }}>See your day</button>
           <button class="btn" onClick={() => dismiss(`auto:${t.stopped_at_ms}`)}>OK</button>
         </div>
       </div>
@@ -130,7 +130,7 @@ export function AutoStoppedCard() {
         </span>
       </div>
       <div class="card-actions bare">
-        <button class="btn primary" onClick={() => { dismiss(`auto:${t.stopped_at_ms}`); update({ panel: 'summary' }); }}>See your day</button>
+        <button class="btn primary" onClick={() => { dismiss(`auto:${t.stopped_at_ms}`); update({ panel: 'you' }); }}>See your day</button>
         {auto ? <button class="btn" onClick={() => dismiss(`auto:${t.stopped_at_ms}`)}>OK</button> : <button class="btn" onClick={tapStart}>Start again</button>}
       </div>
     </div>

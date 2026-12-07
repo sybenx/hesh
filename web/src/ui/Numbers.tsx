@@ -27,6 +27,8 @@ let backTo: Panel = null;
 
 /** Open someone's numbers (your own included); `from` is where Back goes. */
 export function openNumbers(riderId: string, from: Panel = null) {
+  // Your own numbers live in You.
+  if (riderId === state.me?.rider.id) { update({ panel: 'you' }); return; }
   whose = riderId;
   backTo = from;
   update({ panel: 'numbers' });
@@ -34,7 +36,7 @@ export function openNumbers(riderId: string, from: Panel = null) {
 
 /** "All of DUNK's numbers", "All your numbers". */
 export function numbersLabel(riderId: string): string {
-  if (riderId === state.me?.rider.id) return 'All your numbers';
+  if (riderId === state.me?.rider.id) return 'Your day';
   return `All of ${state.riders.get(riderId)?.name ?? 'their'}'s numbers`;
 }
 
@@ -74,10 +76,10 @@ function onSnow(ms: number): string {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
-function Tiles({ st, id }: { st: DayStats; id: string }) {
+export function Tiles({ st, id }: { st: DayStats; id: string }) {
   const tiles: [string, string][] = [
     [String(st.run_count), st.run_count === 1 ? 'Run' : 'Runs'],
-    [fmt.height(st.vertical_m), 'Drop'],
+    [fmt.height(st.vertical_m), 'Downhill'],
     [fmt.speed(st.top_speed_mps), 'Top speed'],
     [fmt.height(highestOf(id)), 'Highest'],
     [fmt.distance(st.distance_m), 'Distance skied'],
@@ -87,7 +89,7 @@ function Tiles({ st, id }: { st: DayStats; id: string }) {
 }
 
 /** Height through the day, from the track. */
-function Elevation({ id, color }: { id: string; color: string }) {
+export function Elevation({ id, color }: { id: string; color: string }) {
   const s = useStore();
   const g = useMemo(() => {
     const tr = state.tracks.get(id);
@@ -120,7 +122,7 @@ function Elevation({ id, color }: { id: string; color: string }) {
   );
 }
 
-function Runs({ id }: { id: string }) {
+export function Runs({ id }: { id: string }) {
   const s = useStore();
   const runs = namedRuns(s.segments.get(id) ?? []).reverse();
   if (!runs.length) return null;
@@ -180,7 +182,7 @@ function SideBySide({ id, name }: { id: string; name: string }) {
   );
 }
 
-function OtherDays({ days, title }: { days: RiderDay[]; title: string }) {
+export function OtherDays({ days, title }: { days: RiderDay[]; title: string }) {
   const s = useStore();
   if (days.length < 2) return null;
   const shownResort = s.trip?.resort.name;
@@ -208,7 +210,7 @@ function OtherDays({ days, title }: { days: RiderDay[]; title: string }) {
   );
 }
 
-function Bests({ days, title }: { days: RiderDay[]; title: string }) {
+export function Bests({ days, title }: { days: RiderDay[]; title: string }) {
   const s = useStore();
   if (!days.length) return null;
   const best = (f: (st: DayStats) => number) => days.reduce((a, d) => (f(d.stats) > f(a.stats) ? d : a), days[0]);
@@ -230,7 +232,7 @@ function Bests({ days, title }: { days: RiderDay[]; title: string }) {
   );
 }
 
-function Watch({ st, id, title }: { st: DayStats; id: string; title: string }) {
+export function Watch({ st, id, title }: { st: DayStats; id: string; title: string }) {
   const s = useStore();
   const tiles: [string, string][] = [];
   if (st.heart_rate_avg_bpm != null) tiles.push([`${st.heart_rate_avg_bpm} bpm`, 'Average heart rate']);

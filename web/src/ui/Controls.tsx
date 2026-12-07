@@ -1,14 +1,17 @@
-// Map buttons down the right edge: the map menu, and the compass only while
-// the map is turned; Follow me (or Show everyone) and chat. Follow riders
-// sits in the timeline (Timeline.tsx), Show every run in the map menu.
+// Map buttons down the right edge: the map menu (Map look), and the compass
+// only while the map is turned; Follow me for a rider. Bookmark sits big at
+// the bottom right, over the card, while your dot is live on the map. Chat
+// lives in the bottom card, Follow riders in the timeline (Timeline.tsx),
+// Show every run in the map menu.
 import { useEffect, useState } from 'preact/hooks';
+import { addBookmark } from '../bookmarks';
+import { showingLive } from '../derive';
 import { fitPoints, fitResort, hasTerrain, map } from '../map/map';
 import { follow } from '../map/follow';
 import { riderNow } from '../replay';
 import { isLive, state, update } from '../store';
-import { unreadCount } from './Chat';
 import { useStore } from './common';
-import { IconChat, IconCompass, IconFollow, IconMountain } from './icons';
+import { IconBookmark, IconCompass, IconFollow, IconMountain } from './icons';
 
 /** Everyone in view (or the whole mountain when nobody is out). */
 export function showEveryone() {
@@ -31,6 +34,26 @@ export function showFollowRiders(on: boolean): boolean {
   return false;
 }
 
+/** Bookmark this moment: a pin drops on your dot. */
+function BookmarkButton() {
+  const s = useStore();
+  const [just, setJust] = useState(false);
+  useEffect(() => {
+    if (!just) return;
+    const t = setTimeout(() => setJust(false), 1400);
+    return () => clearTimeout(t);
+  }, [just]);
+  const me = s.me?.rider;
+  if (!me || !showingLive() || s.panel === 'chat' || s.selected || s.panel === 'trail' || s.highlights) return null;
+  if (!riderNow(me.id).pos) return null;
+  return (
+    <button type="button" class={`bm-btn${just ? ' is-just' : ''}`} style={{ '--c': me.color } as never} aria-label="Bookmark this spot"
+      onClick={() => { if (addBookmark()) setJust(true); }}>
+      <IconBookmark size={28} fill={just} />
+    </button>
+  );
+}
+
 export function Controls() {
   const s = useStore();
   // The compass turns with the map: redrawn only when it turns a whole degree,
@@ -44,33 +67,31 @@ export function Controls() {
   const meId = s.me?.rider.id;
   const mePos = meId ? riderNow(meId).pos : null;
   const followingMe = !!meId && s.following && s.followIds.length === 1 && s.followIds[0] === meId;
-  const unread = unreadCount();
-  const chatOpen = s.panel === 'chat';
   return (
-    <div class="controls">
-      <div class="ctl-group glass">
-        <button class={`ctl${s.panel === 'menu' ? ' on' : ''}`} title="Map" aria-label="Map look, offline and runs" aria-expanded={s.panel === 'menu'}
-          onClick={() => update({ panel: s.panel === 'menu' ? null : 'menu' })}><IconMountain /></button>
-        {bearing !== 0 && (
-          <button class="ctl" aria-label="Face north"
-            onClick={() => map.easeTo({ bearing: 0, pitch: hasTerrain ? map.getPitch() : 0, duration: 500, freezeElevation: true })}>
-            <IconCompass bearing={bearing} />
-          </button>
+    <>
+      <div class={`controls${s.panel === 'chat' ? ' is-hidden' : ''}`}>
+        <div class="ctl-group glass">
+          <button class={`ctl${s.panel === 'menu' ? ' on' : ''}`} title="Map" aria-label="Map look, offline and runs" aria-expanded={s.panel === 'menu'}
+            onClick={() => update({ panel: s.panel === 'menu' ? null : 'menu' })}><IconMountain /></button>
+          {bearing !== 0 && (
+            <button class="ctl" aria-label="Face north"
+              onClick={() => map.easeTo({ bearing: 0, pitch: hasTerrain ? map.getPitch() : 0, duration: 500, freezeElevation: true })}>
+              <IconCompass bearing={bearing} />
+            </button>
+          )}
+        </div>
+        {meId && (
+          <div class="ctl-group glass">
+            {mePos ? (
+              <button class={`ctl${followingMe ? ' on' : ''}`} aria-label="Follow me" aria-pressed={followingMe}
+                onClick={() => (followingMe ? update({ following: false, followIds: [] }) : follow([meId!]))}><IconFollow /></button>
+            ) : (
+              <button class="ctl" aria-label="Show everyone" onClick={showEveryone}><IconFollow /></button>
+            )}
+          </div>
         )}
       </div>
-      <div class="ctl-group glass">
-        {mePos ? (
-          <button class={`ctl${followingMe ? ' on' : ''}`} aria-label="Follow me" aria-pressed={followingMe}
-            onClick={() => (followingMe ? update({ following: false, followIds: [] }) : follow([meId!]))}><IconFollow /></button>
-        ) : (
-          <button class="ctl" aria-label="Show everyone" onClick={showEveryone}><IconFollow /></button>
-        )}
-        <button class={`ctl${chatOpen ? ' on' : ''}`} aria-label={unread ? `Chat, ${unread} new` : 'Chat'}
-          onClick={() => update({ panel: chatOpen ? null : 'chat', selected: null })}>
-          <IconChat />
-          {unread > 0 && !chatOpen && <span class="badge">{unread > 9 ? '9+' : unread}</span>}
-        </button>
-      </div>
-    </div>
+      <BookmarkButton />
+    </>
   );
 }

@@ -20,6 +20,8 @@ export interface StripMark {
   t: number;
   /** what a screen reader says for it */
   label: string;
+  /** a bookmark shows as a small flag; moments as a dot */
+  kind?: 'moment' | 'bookmark';
 }
 
 /** Stops shorter than this keep the line going (a lift line, a breather); longer ones show as a gap. */
@@ -198,9 +200,13 @@ export function Everyone({ lo, hi, T, only, marks = [], onPlay, win = null, onSc
                       onClick={(e) => { e.stopPropagation(); play(row.id, g); }} />
                   );
                 })}
-                {/* Moments go here (step 8): small marks above the blocks. */}
+                {/* Moments and bookmarks: small marks above the blocks. */}
                 {marks.filter((m) => m.riderId === row.id && m.t >= lo && m.t <= hi).map((m) => (
-                  <span key={m.key} class="ev-mark" style={{ left: pct(m.t) }} role="img" aria-label={m.label} />
+                  m.kind === 'bookmark'
+                    ? <span key={m.key} class="ev-flag" style={{ left: pct(m.t) }} role="img" aria-label={m.label}>
+                      <svg width="11" height="12" viewBox="0 0 24 26" aria-hidden="true"><path d="M5 2h14v21l-7-5-7 5z" fill="currentColor" /></svg>
+                    </span>
+                    : <span key={m.key} class="ev-mark" style={{ left: pct(m.t) }} role="img" aria-label={m.label} />
                 ))}
               </div>
             </div>

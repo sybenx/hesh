@@ -1,15 +1,16 @@
 // Chat floats over the map, Twitch-style: the last few messages drift over
-// the bottom left and fade; there is no chat panel. Tapping a message or the
-// chat button shows more of the day's chat (photos too) with a box to write.
-// In replay it shows the chat as it was at the slider's time.
+// the bottom left and fade. Under the riders in the bottom card, "Say
+// something" (and a photo button) opens the day's whole chat as a sheet over
+// the map, photos too, with a box to write; its chevron closes it. In replay
+// it shows the chat as it was at the slider's time.
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Media } from '../api';
 import { sendMessage } from '../live';
 import { isLive, markChatRead, serverNow, state, update, viewT, type ChatItem } from '../store';
-import { localDate } from '../time';
+import { dayName, localDate } from '../time';
 import { canSharePhotos, sharePhoto } from '../upload';
 import { Avatar, useEscape, useStore } from './common';
-import { IconCamera, IconSend } from './icons';
+import { IconCamera, IconChevron, IconSend } from './icons';
 
 /** Messages this recent float over the map (before the map's time). */
 const FLOAT_MS = 3 * 60_000;
@@ -66,12 +67,43 @@ function linesUpTo(T: number, withPhotos: boolean): Line[] {
   return out.sort((a, b) => a.t - b.t);
 }
 
+/** The photo button: pick a photo and it goes to the chat (and the map, where it was taken). */
+function PhotoButton() {
+  const file = useRef<HTMLInputElement>(null);
+  if (!canSharePhotos()) return null;
+  return (
+    <>
+      <button type="button" class="round chat-photo" aria-label="Add a photo" onClick={() => file.current?.click()}><IconCamera size={20} /></button>
+      <input ref={file} type="file" accept="image/*" hidden onChange={(e) => {
+        const f = (e.currentTarget as HTMLInputElement).files?.[0];
+        (e.currentTarget as HTMLInputElement).value = '';
+        if (f) void sharePhoto(f);
+      }} />
+    </>
+  );
+}
+
+/** In the bottom card, under the riders: a photo, and Say something (opens the chat), with how many are new. */
+export function ChatRow() {
+  const s = useStore();
+  if (!s.me) return null;
+  const n = unreadCount();
+  return (
+    <div class="chat-row">
+      <PhotoButton />
+      <button type="button" class="chat-say" aria-label={n ? `Chat, ${n} new` : 'Chat'} onClick={() => update({ panel: 'chat', selected: null })}>
+        <span>Say something</span>
+        {n > 0 && <b class="chat-new">{n > 9 ? '9+' : n} new</b>}
+      </button>
+    </div>
+  );
+}
+
 export function Chat() {
   const s = useStore();
   const open = s.panel === 'chat';
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const file = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
   const [, tick] = useState(0);
   useEscape(() => update({ panel: null }), open);
@@ -103,6 +135,7 @@ export function Chat() {
   }
 
   const lines = linesUpTo(live ? Infinity : T, true);
+  const dayWord = s.date && s.today ? (s.date === s.today ? 'Today' : dayName(s.date, s.today, 'long')) : null;
   const submit = (e: Event) => {
     e.preventDefault();
     if (!text.trim()) return;
@@ -111,23 +144,16 @@ export function Chat() {
   };
   return (
     <>
-      <div class="chat-close" aria-label="Close chat" role="button" onClick={close} />
+      <div class="chat-sheet-bg" aria-hidden="true" onClick={close} />
+      <button type="button" class="chat-hide glass" aria-label="Close chat" onClick={close}><IconChevron dir="down" size={20} /></button>
       <div class="chat-float open" ref={list} aria-label="Chat">
+        {dayWord && lines.length > 0 && <p class="chat-day">{dayWord}</p>}
         {!lines.length && <p class="chat-empty glass">{s.me ? 'No messages yet. Say hi.' : 'No messages yet.'}</p>}
         {lines.map((l) => <Bubble key={l.kind === 'msg' ? l.m.id : l.p.id} line={l} />)}
       </div>
       {s.me ? (
         <form class="composer glass" onSubmit={submit}>
-          {canSharePhotos() && (
-            <>
-              <button type="button" class="round" aria-label="Add a photo" onClick={() => file.current?.click()}><IconCamera size={20} /></button>
-              <input ref={file} type="file" accept="image/*" hidden onChange={(e) => {
-                const f = (e.currentTarget as HTMLInputElement).files?.[0];
-                (e.currentTarget as HTMLInputElement).value = '';
-                if (f) void sharePhoto(f);
-              }} />
-            </>
-          )}
+          <PhotoButton />
           <input ref={input} class="composer-input" value={text} placeholder="Say something" aria-label="Message" maxLength={2000} enterKeyHint="send"
             onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)} />
           <button class="send" type="submit" disabled={!text.trim()} aria-label="Send"><IconSend size={18} /></button>

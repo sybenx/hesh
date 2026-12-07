@@ -359,3 +359,22 @@ button.en-row:active, a.en-row:active { opacity: 0.7; }
 .en-tile.flat { box-shadow: none; background: var(--press, rgba(20, 26, 36, 0.05)); }
 .nb-note { margin: 2px 0 0; font-size: var(--fs-secondary); color: var(--muted); }
 button.en-group-who { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+
+/* You (2026-12-07): your picture, the day, the gear; bookmarks; Settings' title. */
+.yb-who { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.yb-who > b { font-size: var(--fs-display, 26px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.yb-day { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-secondary); color: var(--muted); padding: 2px 0; text-align: left; }
+.yb-day:disabled { cursor: default; }
+.yb-gear { align-self: flex-start; margin-top: 2px; color: var(--text); border-radius: 12px; width: 42px; height: 42px; }
+.yb-card { padding-bottom: 6px; }
+.yb-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.yb-list li { display: flex; align-items: center; gap: 12px; padding: 9px 0; }
+.yb-list li + li { border-top: 1px solid var(--line); }
+.yb-ico { flex: none; color: var(--red); }
+.yb-what { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.yb-what b { font-size: var(--fs-body); font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yb-what small { font-size: var(--fs-secondary); color: var(--muted); }
+.yb-play { display: inline-flex; align-items: center; gap: 6px; }
+.yb-play svg { width: 12px; height: 12px; }
+.yb-save { flex: none; height: 46px; justify-content: center; text-decoration: none; color: var(--text); }
+.en-settings-title { margin: 4px 0 6px; }

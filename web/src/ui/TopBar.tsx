@@ -34,7 +34,8 @@ export function TopBar() {
   const st = s.resortStatus && s.resortStatus.resort_id === pkg?.resort.id ? s.resortStatus : null;
   const url = pkg ? statusUrl() : null;
   let counts: string[] | null = null;
-  if (st && (st.runs.length || st.lifts.length)) {
+  // Looking back (earlier today too) the counts would read as then: they show only live.
+  if (st && (st.runs.length || st.lifts.length) && s.viewTime === null) {
     const runs = st.runs.filter((r) => r.open).length;
     const lifts = st.lifts.filter((l) => l.status === 'open').length;
     counts = [];

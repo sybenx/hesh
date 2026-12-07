@@ -912,3 +912,62 @@ button.ev-who:active, button.ev-who.is-picked { background: var(--press); }
 .tv-leave { position: absolute; right: 4vw; top: 4vh; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 24px 0 20px; border-radius: 999px; background: rgba(15, 20, 28, 0.78); color: #fff; font: 650 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; cursor: pointer; }
 .tv-mode .rdot-label, .tv-mode .rgroup-tag { font-size: var(--fs-title); }
 .menu-row.tv-row { display: flex; align-items: center; gap: 10px; color: var(--text); }
+
+/* ---------------------------------------------------------------- one map, no tab bar (2026-12-07) */
+/* Bookmark: big and round at the bottom right, over the card, while your dot is live. */
+.bm-btn {
+  position: absolute; z-index: 3; right: calc(var(--safe-r) + var(--gap)); bottom: calc(var(--ui-bottom, 160px) + 12px);
+  width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; color: var(--text);
+  background: var(--surface); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08), 0 8px 24px rgba(16, 24, 40, 0.18);
+  transition: background 0.2s, color 0.2s, transform 0.12s;
+}
+.bm-btn:active { transform: scale(0.94); }
+.bm-btn.is-just { background: var(--c); color: #fff; }
+/* A bookmark on the map: the rider's color, a ribbon, a point at the spot. */
+.bpin { width: 28px; height: 36px; padding: 0; display: flex; flex-direction: column; align-items: center; cursor: pointer; }
+.bpin > span { width: 28px; height: 28px; border-radius: 9px; background: var(--c); border: 2px solid #fff; color: #fff; display: grid; place-items: center; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); }
+.bpin > i { width: 0; height: 0; margin-top: -1px; border: 6px solid transparent; border-top: 8px solid var(--c); border-bottom: 0; }
+.bpin.is-new { animation: bpin-drop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3); }
+@keyframes bpin-drop { 0% { transform: translateY(-26px) scale(0.6); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.ev-flag { position: absolute; top: -3px; margin-left: -5px; color: var(--text); pointer-events: none; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
+
+/* The bottom card live: no slider; the riders, then Say something. */
+.card.is-live .tl { border-bottom: 0; padding-bottom: 4px; }
+.chat-row { display: flex; align-items: center; gap: 8px; padding: 6px 12px 12px; }
+.chat-row .chat-photo { width: 40px; height: 40px; border-radius: 12px; color: var(--text); }
+.chat-say {
+  flex: 1; min-width: 0; height: 40px; border-radius: 999px; border: 1px solid var(--field-border); background: #fff;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 6px 0 14px; text-align: left;
+  font-size: var(--fs-input); color: var(--faint);
+}
+.chat-say > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-new { flex: none; background: var(--red); color: #fff; font-size: var(--fs-caption); font-weight: 700; padding: 2px 8px; border-radius: 9px; }
+
+/* The chat open: a light sheet over the map from under the top bar, the day's messages and photos, the box to write. */
+.chat-sheet-bg {
+  position: absolute; z-index: 5; inset: 0; pointer-events: auto; animation: fade 0.18s;
+  background: linear-gradient(to bottom, rgba(244, 245, 247, 0) 0, rgba(244, 245, 247, 0.85) calc(var(--ui-top, 70px) + 80px), rgba(244, 245, 247, 0.96) 100%);
+}
+.chat-hide { position: absolute; z-index: 7; top: calc(var(--ui-top, 70px) + 12px); right: calc(var(--safe-r) + var(--gap)); width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: var(--text); }
+.chat-float.open {
+  max-height: calc(var(--app-h, 700px) - var(--ui-top, 70px) - 140px - var(--safe-b));
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 60px); mask-image: linear-gradient(to bottom, transparent 0, #000 60px);
+}
+.chat-day { align-self: center; font-size: var(--fs-caption); color: var(--muted); margin: 6px 0 2px; }
+.chat-float.open .cmsg-photo { width: 184px; height: 124px; border-radius: 10px; margin-top: 6px; }
+.chat-float.open .cmsg { max-width: 300px; }
+@media (min-width: 900px) {
+  .chat-sheet-bg { right: auto; width: 420px; }
+}
+
+/* Looking back: the slider is one stretch, with its own start and end under it. */
+.tl-zoom { flex: 1; min-width: 0; }
+.tl-zoom .slider-track { background: rgba(20, 26, 36, 0.13); }
+.tl-zoom-ends { display: flex; justify-content: space-between; margin: -6px 0 2px; font-size: var(--fs-caption); color: var(--faint); font-variant-numeric: tabular-nums; }
+.controls.is-hidden { display: none; }
+.follow-banner { padding: 6px 6px 6px 14px; }
+.follow-text { color: var(--text); font-weight: 650; }
+.follow-banner .icon-btn.small { background: var(--press); border-radius: 50%; }
+/* A long resort name wraps to two lines instead of cutting off. */
+.topbar-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 20px; }

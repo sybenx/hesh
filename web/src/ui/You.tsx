@@ -1,20 +1,30 @@
-// You: a joined rider's own page. Recording status (it starts and stops on its own),
-// picture, name, color, photo switches, the group code with Copy, adding a
-// Garmin watch day, the server, and "Join as someone else". Opened from your
-// avatar in the top bar or your chip in the rider strip.
+// You: a joined rider's own page, opened from your picture in the top bar.
+// Your picture and name, the day shown (tap for another), whether it's
+// recording, then the day: elevation, your bookmarks, the day's photos, your
+// numbers and every run, other days and personal bests. The gear opens
+// Settings: picture, name, color, the switches, the group code with Copy,
+// adding a Garmin watch day, the server, "Join as someone else" and leaving.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, HttpError, type Rider } from '../api';
 import { setToken } from '../auth';
 import { afterGroupChange } from '../live';
 import { enablePush, isHomeScreenApp, isIphone, pushState, pushSupported } from '../push';
-import { avatarOf, state, toast, update } from '../store';
+import { avatarOf, serverNow, state, toast, update } from '../store';
 import { Avatar, useEscape, useStore } from './common';
 import { fmt } from './format';
+import { bookmarkPlace, bookmarksOf, replayBookmark } from '../bookmarks';
+import { Bests, Elevation, OtherDays, Runs, Tiles, Watch } from './Numbers';
+import { PhoneVsWatch } from './Compare';
+import { compareFor } from './compareData';
+import { dayName, localDate } from '../time';
+import type { DayStats } from '../api';
+import { IconPlay, IconSliders } from './icons';
+import type { components } from '../generated/api';
 import {
   appAllowPhotos, appChangeServer, appInfo, appInstallUpdate, appOpenSetup, appSetAutoTrack, appSetCellUpload, appShareLog, appSignOut,
   canChangeServer, inApp, onTrackerState, type AppInfo, type TrackerUiState,
 } from './entryBridge';
-import { copyText, IcBack, IcBell, IcCamera, IcDownload, IcNext, IcPeople, IcPin, IcShare, riderError, Row, shrink, Swatches, Switch } from './entryParts';
+import { copyText, IcBack, IcBell, IcCamera, IcChevronDown, IcDownload, IcNext, IcPeople, IcPin, IcShare, riderError, Row, shrink, Swatches, Switch } from './entryParts';
 import './entry.css';
 
 // The server's default palette, for a group whose palette did not come with Me.
@@ -102,9 +112,9 @@ function PushRow() {
   );
 }
 
-export function You() {
+export function Settings() {
   const s = useStore();
-  const open = s.panel === 'you' && !!s.me;
+  const open = s.panel === 'settings' && !!s.me;
   const me = s.me?.rider;
   const tracker = useTracker();
   const [info, setInfo] = useState<AppInfo | null>(null);
@@ -117,7 +127,7 @@ export function You() {
   const [picMenu, setPicMenu] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const pic = useRef<HTMLInputElement>(null);
-  const close = () => update({ panel: null });
+  const close = () => update({ panel: 'you' });
   useEscape(close, open && !leaving);
 
   useEffect(() => {
@@ -215,13 +225,13 @@ export function You() {
   const app = inApp();
   const nameChanged = !!name.trim() && name.trim() !== me.name;
   return (
-    <section class="en-overlay" role="dialog" aria-label="You">
+    <section class="en-overlay" role="dialog" aria-label="Settings">
       <div class="en-scroll">
         <div class="en-body top you">
           <div class="en-you-top">
-            <button type="button" class="en-back" onClick={close}><IcBack />Map</button>
-            <button type="button" class="en-pill-btn" onClick={() => update({ panel: 'invite' })}><IcShare size={16} />Share</button>
+            <button type="button" class="en-back" onClick={close}><IcBack />You</button>
           </div>
+          <h1 class="en-h1 en-settings-title">Settings</h1>
 
           <div class="en-you-head">
             <button type="button" class="en-you-pic" aria-label={avatarOf(me) ? 'Change or remove your picture' : 'Add a picture'}
@@ -250,11 +260,6 @@ export function You() {
               <button type="button" class="en-chip-btn" onClick={removePicture}>Remove picture</button>
             </div>
           )}
-
-          {app ? (tracker && <Recording t={tracker} />) : (() => {
-            const t = fromLastSeen(me.id);
-            return t && <Recording t={t} />;
-          })()}
 
           <div class="en-field">
             <span>Your color</span>
@@ -360,4 +365,98 @@ export function You() {
 export function openYou() {
   if (state.me) update({ panel: 'you' });
   else toast('Join the group first.');
+}
+
+type RiderDay = components['schemas']['RiderDay'];
+
+/** Your bookmarks on the shown day: where and when, and Replay. */
+function Bookmarks({ id }: { id: string }) {
+  useStore();
+  const list = bookmarksOf(id);
+  if (!list.length) return null;
+  return (
+    <div class="en-group-card yb-card">
+      <h3 class="en-label">Bookmarks</h3>
+      <ol class="yb-list">
+        {list.map((e) => (
+          <li key={e.id}>
+            <svg class="yb-ico" style={{ color: state.riders.get(id)?.color }} width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-6-4.2-6 4.2z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /></svg>
+            <span class="yb-what"><b>{bookmarkPlace(e) ?? 'Bookmark'}</b><small>{fmt.clock(e.t)}</small></span>
+            <button type="button" class="en-chip-btn grey yb-play" onClick={() => replayBookmark(e)}><IconPlay />Replay</button>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/** Save the shown day's photos, when there are any. */
+function SavePhotos() {
+  const s = useStore();
+  const info = s.trip?.day_info?.find((d) => d.date === s.date);
+  const zip = info ? info.media_zip_url : s.mediaZipUrl;
+  const count = info ? info.media_count : s.media.size;
+  if (!zip || !count) return null;
+  return <a class="en-mid yb-save" href={zip} download><IcDownload size={18} />Save {count === 1 ? 'the photo' : `${count} photos`}</a>;
+}
+
+/** You: your picture, the day, recording, and the day's numbers. */
+export function You() {
+  const s = useStore();
+  const open = s.panel === 'you' && !!s.me;
+  const me = s.me?.rider;
+  const tracker = useTracker();
+  const [days, setDays] = useState<{ id: string; list: RiderDay[] } | null>(null);
+  const close = () => update({ panel: null });
+  useEscape(close, open);
+  useEffect(() => {
+    if (!open || !me) return;
+    let live = true;
+    api.riderDays(me.id).then((r) => live && setDays({ id: me.id, list: r.days }), () => live && setDays({ id: me.id, list: [] }));
+    return () => { live = false; };
+  }, [open, me?.id, s.date, s.trip?.id]);
+  if (!open || !me) return null;
+  const id = me.id;
+  const st: DayStats | undefined = s.stats.get(id);
+  const list = days?.id === id ? days.list : [];
+  const vs = compareFor(id);
+  const today = s.trip ? localDate(serverNow(), s.trip.resort.timezone) : s.today;
+  const sub = s.trip && s.date ? `${dayName(s.date, today, 'short')} · ${s.trip.resort.name}` : s.me?.group.name ?? '';
+  const t = inApp() ? tracker : fromLastSeen(id);
+  return (
+    <section class="en-overlay" role="dialog" aria-label="You">
+      <div class="en-scroll">
+        <div class="en-body top you">
+          <div class="en-you-top">
+            <button type="button" class="en-back" onClick={close}><IcBack />Map</button>
+            <button type="button" class="en-pill-btn" onClick={() => update({ panel: 'invite' })}><IcShare size={16} />Share</button>
+          </div>
+          <div class="en-you-head">
+            <Avatar r={me} size={64} />
+            <div class="yb-who">
+              <b>{me.name}</b>
+              <button type="button" class="yb-day" disabled={!s.trips.length} onClick={() => update({ panel: 'days' })}>
+                <span>{sub}</span>{s.trips.length > 0 && <IcChevronDown />}
+              </button>
+            </div>
+            <button type="button" class="en-icon-btn big yb-gear" aria-label="Settings" onClick={() => update({ panel: 'settings' })}><IconSliders size={20} /></button>
+          </div>
+          {t && <Recording t={t} />}
+          {st && st.run_count > 0 && <Elevation id={id} color={me.color} />}
+          <Bookmarks id={id} />
+          <SavePhotos />
+          {st && st.run_count > 0 ? (
+            <>
+              <Tiles st={st} id={id} />
+              <Runs id={id} />
+            </>
+          ) : s.trip && s.date ? <p class="en-text">No runs this day.</p> : null}
+          {vs && <PhoneVsWatch c={vs} from="you" />}
+          <OtherDays days={list} title="Your other days" />
+          <Bests days={list} title="Your personal bests" />
+          {st && <Watch st={st} id={id} title="From your watch" />}
+        </div>
+      </div>
+    </section>
+  );
 }

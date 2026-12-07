@@ -1,7 +1,8 @@
 // Every entry screen that sits over the map, mounted once by App.tsx. Each
 // shows itself when state.panel names it:
 //   'join'       JoinOverlay (group code, then name, color and picture)
-//   'you'        You
+//   'you'        You (your day: recording, bookmarks, photos, numbers)
+//   'settings'   Settings (the gear in You)
 //   'garmin'     Garmin (from You)
 //   'invite'     Invite (Share the mountain)
 //   'watch-menu' WatchMenu (a watcher's More menu)
@@ -21,7 +22,7 @@ import { Invite } from './Invite';
 import { JoinOverlay } from './JoinFlow';
 import { ScanSheet } from './ScanSignIn';
 import { WatchMenu } from './WatchMenu';
-import { You } from './You';
+import { Settings, You } from './You';
 import './entry.css';
 
 export function EntryScreens() {
@@ -32,6 +33,7 @@ export function EntryScreens() {
       <Invite />
       <DaySummary />
       <You />
+      <Settings />
       <Garmin />
       <ComparePanel />
       <NumbersPanel />

@@ -2,8 +2,8 @@
 // a group (or one rider), with a way to stop.
 import { stopFollowing } from '../map/follow';
 import { listNames } from '../map/riders';
-import { Avatar, useStore } from './common';
-import { IconClose, IconFollow } from './icons';
+import { useStore } from './common';
+import { IconClose } from './icons';
 
 export function FollowBanner() {
   const s = useStore();
@@ -16,8 +16,7 @@ export function FollowBanner() {
   const text = `Keeping ${listNames(names)} in view`;
   return (
     <div class="follow-banner glass" role="status">
-      <span class="faces">{riders.slice(0, 4).map((r) => <span key={r.id} class="face"><Avatar r={r} size={26} /></span>)}</span>
-      <span class="follow-text"><IconFollow size={16} />{text}</span>
+      <span class="follow-text">{text}</span>
       <button class="icon-btn small" aria-label="Stop moving the map" onClick={stopFollowing}><IconClose size={15} /></button>
     </div>
   );

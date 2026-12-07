@@ -8,7 +8,7 @@ import type { Segment } from '../api';
 import { highestOf, onFootAt, onFootWord, placeOf, showingLive } from '../derive';
 import { follow } from '../map/follow';
 import { riderNow } from '../replay';
-import { state, update } from '../store';
+import { state, update, viewT } from '../store';
 import { dayName } from '../time';
 import { Avatar, useStore } from './common';
 import { fmt, statusLine } from './format';
@@ -23,9 +23,10 @@ function showSegment(riderId: string, seg: Segment) {
 }
 
 /** The day's runs, walks and hops, newest first. Lifts and standing around aren't what anyone looks back at. */
-function DayList({ riderId }: { riderId: string }) {
+function DayList({ riderId, until }: { riderId: string; until: number | null }) {
   const [open, setOpen] = useState(false);
-  const segs = (state.segments.get(riderId) ?? []).filter((x) => x.type === 'run' || x.type === 'walk' || x.type === 'hop');
+  // Looking back, only what they had done by the time shown.
+  const segs = (state.segments.get(riderId) ?? []).filter((x) => (x.type === 'run' || x.type === 'walk' || x.type === 'hop') && (until === null || x.start <= until));
   if (!segs.length) return null;
   const shown = open ? segs : segs.slice(-4);
   return (
@@ -46,6 +47,21 @@ function DayList({ riderId }: { riderId: string }) {
           </li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+/** Looking back: their runs, downhill and top speed by the time shown, from the runs they had finished. */
+function SoFar({ id, T }: { id: string; T: number }) {
+  const runs = (state.segments.get(id) ?? []).filter((g) => g.type === 'run' && g.end <= T);
+  if (!runs.length) return null;
+  const down = runs.reduce((a, g) => a + g.vertical_m, 0);
+  const top = runs.reduce((a, g) => Math.max(a, g.top_speed_mps), 0);
+  return (
+    <div class="stats">
+      <div><b>{runs.length}</b><small>{runs.length === 1 ? 'Run' : 'Runs'}</small></div>
+      <div><b>{fmt.heightShort(down)}</b><small>Downhill</small></div>
+      <div><b>{fmt.speed(top)}</b><small>Top speed</small></div>
     </div>
   );
 }
@@ -118,25 +134,23 @@ export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
               <div class="metric"><div class="metric-v">{fmt.speed(now.spd)}</div><div class="metric-l">Speed</div></div>
             )}
             <div class="metric"><div class="metric-v">{fmt.height(now.alt)}</div><div class="metric-l">{live ? 'Elevation now' : 'Elevation'}</div></div>
-            {live ? (
+            {live && (
               <div class="metric">
                 <div class="metric-v">{ls?.batt != null ? <span class={`batt${ls.batt <= (s.tunables?.battery_low_pct ?? 20) ? ' low' : ''}`}><IconBattery pct={ls.batt} /> {ls.batt}%</span> : '–'}</div>
                 <div class="metric-l">Battery</div>
               </div>
-            ) : (
-              <div class="metric"><div class="metric-v">{now.t ? fmt.clock(now.t) : '–'}</div><div class="metric-l">At</div></div>
             )}
           </div>
         )}
-        {st && st.run_count > 0 && (
+        {live ? (st && st.run_count > 0 && (
           <div class="stats">
             <div><b>{st.run_count}</b><small>{st.run_count === 1 ? 'Run' : 'Runs'}</small></div>
             <div><b>{fmt.heightShort(st.vertical_m)}</b><small>Downhill</small></div>
             <div><b>{fmt.speed(st.top_speed_mps)}</b><small>Top speed</small></div>
             <div><b>{fmt.height(highestOf(id))}</b><small>Highest</small></div>
           </div>
-        )}
-        <DayList riderId={id} />
+        )) : <SoFar id={id} T={viewT()} />}
+        <DayList riderId={id} until={live ? null : viewT()} />
         {s.me && (st?.run_count ?? 0) > 0 && (
           <button type="button" class="link sheet-more" onClick={() => openNumbers(id)}>{numbersLabel(id)}</button>
         )}
