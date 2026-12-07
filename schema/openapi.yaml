@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.9.13
+  version: 0.9.14
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -1250,6 +1250,34 @@ paths:
         "413": { $ref: "#/components/responses/TooLarge" }
         "422": { $ref: "#/components/responses/Invalid" }
 
+  /api/device/frames:
+    post:
+      tags: [tracking]
+      operationId: sendFrameReport
+      summary: How smoothly the map drew on this device, by view (0.9.14).
+      description: |
+        The map counts how long each frame took while it was drawing (moving,
+        zooming, playing back, following) and sums that up per view: the map
+        look, 3D, live or replay, the open panel, zoom. It sends the totals
+        every few minutes while open and when it is put away, then starts
+        counting again. Only for a signed-in rider.
+
+        The server appends each report as one JSON line to a file in its data
+        folder (`logs/frames-<rider name>.jsonl`), keeping the newest 1 MiB.
+        Nothing is stored in the database and nothing is shown in the apps or
+        the map.
+      security: [{ riderToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FrameReport" }
+      responses:
+        "204": { description: "Saved." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
 components:
   securitySchemes:
     riderToken:
@@ -1347,6 +1375,49 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    FrameReport:
+      type: object
+      description: One device's frame times since its last report (0.9.14).
+      required: [since, until, app, screen, views]
+      properties:
+        since: { type: integer, description: "UTC ms when this report's counting began." }
+        until: { type: integer, description: "UTC ms when it ended." }
+        app:
+          type: string
+          maxLength: 120
+          description: The web build, plus the app and its version when the map runs inside the phone app.
+        ua: { type: string, maxLength: 400, description: "The browser's user agent." }
+        gpu: { type: [string, "null"], maxLength: 200, description: "The graphics chip the browser reports, if any." }
+        screen:
+          type: object
+          required: [w, h, dpr]
+          properties:
+            w: { type: integer, description: "CSS pixels." }
+            h: { type: integer, description: "CSS pixels." }
+            dpr: { type: number, description: "Device pixels per CSS pixel." }
+        views:
+          type: array
+          maxItems: 200
+          items: { $ref: "#/components/schemas/FrameView" }
+    FrameView:
+      type: object
+      description: Frame times while the map drew in one view.
+      required: [view, frames, drawing_s, buckets, worst_ms, long_tasks]
+      properties:
+        view:
+          type: string
+          maxLength: 200
+          description: "What was on screen, as `key=value` pairs joined by spaces, e.g. `look=snow 3d=tilted mode=replay panel=none z=15`."
+        frames: { type: integer, minimum: 0, description: "Frames drawn while the map was busy." }
+        drawing_s: { type: number, minimum: 0, description: "Seconds the map spent busy drawing." }
+        buckets:
+          type: array
+          items: { type: integer, minimum: 0 }
+          minItems: 6
+          maxItems: 6
+          description: "Frame counts by time to draw: up to 20 ms, 34, 50, 100, 250, longer."
+        worst_ms: { type: number, minimum: 0, description: "The longest frame." }
+        long_tasks: { type: integer, minimum: 0, description: "Times the page was blocked for 50 ms or more." }
     # ------------------------------------------------------------ primitives
 
     Id:

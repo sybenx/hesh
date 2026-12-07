@@ -924,10 +924,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/device/frames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * How smoothly the map drew on this device, by view (0.9.14).
+         * @description The map counts how long each frame took while it was drawing (moving,
+         *     zooming, playing back, following) and sums that up per view: the map
+         *     look, 3D, live or replay, the open panel, zoom. It sends the totals
+         *     every few minutes while open and when it is put away, then starts
+         *     counting again. Only for a signed-in rider.
+         *
+         *     The server appends each report as one JSON line to a file in its data
+         *     folder (`logs/frames-<rider name>.jsonl`), keeping the newest 1 MiB.
+         *     Nothing is stored in the database and nothing is shown in the apps or
+         *     the map.
+         */
+        post: operations["sendFrameReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description One device's frame times since its last report (0.9.14). */
+        FrameReport: {
+            /** @description UTC ms when this report's counting began. */
+            since: number;
+            /** @description UTC ms when it ended. */
+            until: number;
+            /** @description The web build, plus the app and its version when the map runs inside the phone app. */
+            app: string;
+            /** @description The browser's user agent. */
+            ua?: string;
+            /** @description The graphics chip the browser reports, if any. */
+            gpu?: string | null;
+            screen: {
+                /** @description CSS pixels. */
+                w: number;
+                /** @description CSS pixels. */
+                h: number;
+                /** @description Device pixels per CSS pixel. */
+                dpr: number;
+            };
+            views: components["schemas"]["FrameView"][];
+        };
+        /** @description Frame times while the map drew in one view. */
+        FrameView: {
+            /** @description What was on screen, as `key=value` pairs joined by spaces, e.g. `look=snow 3d=tilted mode=replay panel=none z=15`. */
+            view: string;
+            /** @description Frames drawn while the map was busy. */
+            frames: number;
+            /** @description Seconds the map spent busy drawing. */
+            drawing_s: number;
+            /** @description Frame counts by time to draw: up to 20 ms, 34, 50, 100, 250, longer. */
+            buckets: number[];
+            /** @description The longest frame. */
+            worst_ms: number;
+            /** @description Times the page was blocked for 50 ms or more. */
+            long_tasks: number;
+        };
         /** Format: uuid */
         Id: string;
         /**
@@ -4002,6 +4068,31 @@ export interface operations {
         requestBody: {
             content: {
                 "text/plain": string;
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["Invalid"];
+        };
+    };
+    sendFrameReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FrameReport"];
             };
         };
         responses: {
