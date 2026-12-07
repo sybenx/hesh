@@ -13,6 +13,7 @@ import { compareFor, rankingFor } from './compareData';
 import { bestBits } from './bestBits';
 import { PhoneVsWatch } from './Compare';
 import { Everyone, stripRange } from './Everyone';
+import { momentMarks } from './MomentCard';
 import './entry.css';
 
 /** "22.4k ft" for big imperial numbers, as the summary tiles have little room. */
@@ -103,7 +104,7 @@ function DayStrip({ only }: { only: string | null }) {
   const range = stripRange(only);
   if (!range) return null;
   const [lo, hi] = range;
-  return <div class="en-strip-card"><Everyone lo={lo} hi={hi} T={null} only={only} /></div>;
+  return <div class="en-strip-card"><Everyone lo={lo} hi={hi} T={null} only={only} marks={momentMarks()} /></div>;
 }
 
 export function DaySummary() {

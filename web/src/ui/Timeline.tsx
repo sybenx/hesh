@@ -11,6 +11,7 @@ import { dayRange, playFrom, playStep, ridingNowCount } from '../replay';
 import { isLive, serverNow, state, update, viewT } from '../store';
 import { dayName } from '../time';
 import { useStore } from './common';
+import { momentMarks } from './MomentCard';
 import { Everyone, stripRiders } from './Everyone';
 import { fmt } from './format';
 import { IconDownload, IconPause, IconPlay } from './icons';
@@ -204,7 +205,7 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
       </div>
       <Slider lo={lo} hi={hi} live={live} />
       {strip
-        ? <Everyone lo={lo} hi={hi} T={live ? null : T} />
+        ? <Everyone lo={lo} hi={hi} T={live ? null : T} marks={momentMarks()} />
         : <div class="tl-ends"><span>{fmt.clock(lo)}</span><span>{today ? 'Now' : fmt.clock(hi)}</span></div>}
     </div>
   );

@@ -8,6 +8,7 @@ import { isLive, state } from '../store';
 import { Avatar, useStore } from './common';
 import { fmt } from './format';
 import { IconPlay } from './icons';
+import type { StripMark } from './Everyone';
 
 /** "Ben", "Ben and DUNK", "Ben, DUNK and Sam" (you are "You"). */
 function names(ids: string[]): string {
@@ -45,6 +46,17 @@ export function momentText(m: Moment): { what: string; line: string | null } | n
     default:
       return null;
   }
+}
+
+/** The day's card-worthy moments as marks on each of their riders' timeline rows. */
+export function momentMarks(): StripMark[] {
+  const out: StripMark[] = [];
+  for (const m of state.moments) {
+    const text = m.feed ? momentText(m) : null;
+    if (!text) continue;
+    for (const id of m.rider_ids) out.push({ key: `${m.id}:${id}`, riderId: id, t: m.t, label: text.line ? `${text.what}, ${text.line}` : text.what });
+  }
+  return out;
 }
 
 export function MomentCard() {
