@@ -4,6 +4,7 @@ import type { Day, DayCompare, DayStats, Event, LastSeen, Segment, Track } from 
 import { eventView, lastSeenView, type EventRow, type Ingest, type LastSeenRow } from './ingest.js';
 import type { Filing } from './filing.js';
 import type { Store, TripRow } from './store.js';
+import { dayMoments } from './moments.js';
 import { localDate } from './time.js';
 
 interface PtRow { rider_id: string; src: number; t: number; lat: number; lon: number; alt: number | null; spd: number | null }
@@ -137,6 +138,10 @@ export function buildDay(db: DB, store: Store, trip: TripRow, date: string, curs
     compare,
     processed_until: processedUntil === Infinity ? 0 : processedUntil,
     media_zip_url: media.zipUrl,
+    // Always the whole list (0.9.8); only riders still in the group.
+    moments: dayMoments(db, trip.id, date)
+      .filter((m) => m.rider_ids.every((id) => riders.some((r) => r.id === id)))
+      .filter((m) => !riderFilter || m.rider_ids.includes(riderFilter)),
   };
   if (since !== null) day.removed_media = media.removed;
 

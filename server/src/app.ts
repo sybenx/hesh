@@ -15,6 +15,7 @@ import { Hub, type Client } from './hub.js';
 import { Ingest, SRC } from './ingest.js';
 import { packageDir, resortPackage } from './packages.js';
 import { Processor } from './processor.js';
+import { Moments } from './moments.js';
 import { Store, type Auth, type GroupRow, type TripRow } from './store.js';
 import { ApiError } from './errors.js';
 import { androidRelease } from './android-release.js';
@@ -143,6 +144,7 @@ export function createContext(cfg: Config, log: { error: (o: object, m: string) 
   const seq = new Seq(db);
   const hub = new Hub(cfg.keepaliveMs);
   const processor = new Processor(db, store, seq, hub, cfg.packagesDir, cfg.processDebounceMs, cfg.processMaxWaitMs, log);
+  processor.moments = new Moments(db, store, hub, log);
   const filing = new Filing(db, store);
   const ingest = new Ingest(db, store, seq, hub, processor, filing, new LiveMatcher(cfg.packagesDir));
   const secret = loadSecret(join(cfg.dataDir, 'secret.key'));

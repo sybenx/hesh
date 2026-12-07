@@ -28,6 +28,7 @@ export function recomputeTrip(db: DB, tripId: string, days: string[]): boolean {
     db.prepare('DELETE FROM segments WHERE trip_id = ?').run(tripId);
     db.prepare('DELETE FROM day_stats WHERE trip_id = ?').run(tripId);
     db.prepare('DELETE FROM source_days WHERE trip_id = ?').run(tripId);
+    db.prepare('DELETE FROM moments WHERE trip_id = ?').run(tripId);
     db.prepare('DELETE FROM trips WHERE id = ?').run(tripId);
     return true;
   }
@@ -43,7 +44,7 @@ export function removeTrip(db: DB, mediaDir: string, tripId: string): Record<str
   const out: Record<string, number> = {};
   db.transaction(() => {
     const media = db.prepare('SELECT id FROM media WHERE trip_id = ?').all(tripId) as Array<{ id: string }>;
-    for (const table of ['points', 'events', 'segments', 'day_stats', 'source_days', 'media', 'trip_days']) {
+    for (const table of ['points', 'events', 'segments', 'day_stats', 'source_days', 'moments', 'media', 'trip_days']) {
       out[table] = db.prepare(`DELETE FROM ${table} WHERE trip_id = ?`).run(tripId).changes;
     }
     out.messages_unfiled = db.prepare('UPDATE messages SET trip_id = NULL, day = NULL WHERE trip_id = ?').run(tripId).changes;

@@ -69,8 +69,9 @@ export interface ProcOptions {
  * Bump when a change here should redo days already processed: the server
  * reprocesses every stored day processed by an older version on startup.
  * 1: walks and hops (contract 0.9.4).
+ * 2: moments (contract 0.9.8): found for every day when it is processed.
  */
-export const PROCESSING_VERSION = 1;
+export const PROCESSING_VERSION = 2;
 
 export function processRiderDay(points: ProcPoint[], events: ProcEvent[], features: ResortFeatures | null, opts: ProcOptions = {}): ProcResult {
   return run(points, events, features, null, opts).result;

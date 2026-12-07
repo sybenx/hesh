@@ -168,6 +168,8 @@ export class Filing {
         this.db.prepare(`UPDATE OR IGNORE ${table} SET trip_id = ? WHERE trip_id = ?`).run(keep.id, drop.id);
         this.db.prepare(`DELETE FROM ${table} WHERE trip_id = ?`).run(drop.id);
       }
+      // The moved days are processed again, which finds their moments again.
+      this.db.prepare('DELETE FROM moments WHERE trip_id = ?').run(drop.id);
       const start = keep.start_date < drop.start_date ? keep.start_date : drop.start_date;
       const end = keep.end_date > drop.end_date ? keep.end_date : drop.end_date;
       this.db.prepare('UPDATE trips SET start_date = ?, end_date = ? WHERE id = ?').run(start, end, keep.id);

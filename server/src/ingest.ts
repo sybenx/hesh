@@ -427,6 +427,7 @@ export class Ingest {
         this.db.prepare('DELETE FROM segments WHERE trip_id = ? AND day = ?').run(d.trip_id, d.day);
         this.db.prepare('DELETE FROM day_stats WHERE trip_id = ? AND day = ?').run(d.trip_id, d.day);
         this.db.prepare('DELETE FROM source_days WHERE trip_id = ? AND day = ?').run(d.trip_id, d.day);
+        this.db.prepare('DELETE FROM moments WHERE trip_id = ? AND day = ?').run(d.trip_id, d.day);
         recomputeTrip(this.db, d.trip_id, [d.day]);
       }
     })();

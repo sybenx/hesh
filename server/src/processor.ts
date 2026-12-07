@@ -2,6 +2,7 @@
 // stores segments, stats and how far they reach.
 import type { DB, Seq } from './db.js';
 import type { Hub } from './hub.js';
+import type { Moments } from './moments.js';
 import { resortFeatures } from './packages.js';
 import { PROCESSING_VERSION, processRiderDay, type ProcEvent, type ProcOptions, type ProcPoint, type ProcSegment, type ProcStats, type Src } from './processing/index.js';
 import type { Store } from './store.js';
@@ -19,6 +20,8 @@ interface PointRow { src: number; t: number; lat: number; lon: number; alt: numb
 export class Processor {
   private pending = new Map<string, Pending>();
   private closed = false;
+  /** Finds the day's moments after each rider-day is processed (contract 0.9.8). */
+  moments: Moments | null = null;
 
   constructor(
     private db: DB,
@@ -78,6 +81,7 @@ export class Processor {
         this.db.prepare('DELETE FROM segments WHERE rider_id = ? AND trip_id = ? AND day = ?').run(key.riderId, key.tripId, key.day);
         this.db.prepare('DELETE FROM day_stats WHERE rider_id = ? AND trip_id = ? AND day = ?').run(key.riderId, key.tripId, key.day);
         this.db.prepare('DELETE FROM source_days WHERE rider_id = ? AND trip_id = ? AND day = ?').run(key.riderId, key.tripId, key.day);
+        this.moments?.refresh(key.tripId, key.day);
         return false;
       }
       const points: ProcPoint[] = rows.map((r) => {
@@ -151,6 +155,8 @@ export class Processor {
         for (const s of bySource) insSrc.run(key.riderId, key.tripId, key.day, s.src, JSON.stringify(s.stats), JSON.stringify(s.segments));
       })();
       this.log.info?.({ rider: key.riderId, day: key.day, points: rows.length, segments: result.segments.length, ms: took }, 'processed day');
+      // Before day_updated, so a map fetching the day gets the new moments with it.
+      this.moments?.refresh(key.tripId, key.day);
       this.hub.broadcast(key.groupId, { type: 'day_updated', trip_id: key.tripId, date: key.day, rider_id: key.riderId });
       return true;
     } catch (err) {

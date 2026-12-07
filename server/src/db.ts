@@ -365,6 +365,27 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (rider_id, received_at)
   ) WITHOUT ROWID;
   `,
+  // 16: contract 0.9.8. A day's moments (moments.ts), found again each
+  // time one of its riders is processed; rider_ids is a JSON array.
+  `
+  CREATE TABLE moments (
+    id TEXT PRIMARY KEY,
+    trip_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    t INTEGER NOT NULL,
+    start INTEGER NOT NULL,
+    "end" INTEGER NOT NULL,
+    rider_ids TEXT NOT NULL,
+    lat REAL,
+    lon REAL,
+    place TEXT,
+    what TEXT,
+    value REAL,
+    feed INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX moments_day ON moments(trip_id, day, t);
+  `,
 ];
 
 /** Opens the database and brings it up to date (`upTo`: stop at that version, for tests). */
