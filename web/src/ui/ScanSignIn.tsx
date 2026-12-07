@@ -71,9 +71,9 @@ export function ScanSheet() {
           <button type="button" class="en-icon-btn" aria-label="Close" onClick={close}><IcClose /></button>
         </header>
         <div class="en-sheet-body">
-          <p class="en-text">Point the camera of a phone that has Hesh at this code.</p>
+          <p class="en-text">Scan this code with the camera on a phone that has Hesh.</p>
           <div class="en-qr-card">{url ? <Qr text={url} /> : <div class="en-qr" />}</div>
-          {failed && <p class="en-foot">Can't get a code right now. Check the connection.</p>}
+          {failed && <p class="en-foot">Couldn't show a code. Check your internet.</p>}
         </div>
       </section>
     </>
@@ -108,12 +108,13 @@ export function LinkPage({ code }: { code: string }) {
     body = android && !inApp() ? (
       <>
         <h1 class="en-h1">Sign in on the other screen</h1>
-        <a class="en-big primary" href={`intent://link/${encodeURIComponent(code)}#Intent;scheme=hesh;package=cc.aaro.corduroy;end`}>Open in Hesh</a>
+        <p class="en-text">Open Hesh to finish.</p>
+        <a class="en-big primary" href={`intent://link/${encodeURIComponent(code)}#Intent;scheme=hesh;package=cc.aaro.corduroy;end`}>Open Hesh</a>
       </>
     ) : (
       <>
         <h1 class="en-h1">Open Hesh first</h1>
-        <p class="en-text">On this phone, open Hesh and tap Open the map. Then scan the code again.</p>
+        <p class="en-text">Open Hesh, tap Open the map, then scan the code again.</p>
       </>
     );
   } else if (st === 'ask' || st === 'busy') {
@@ -121,7 +122,7 @@ export function LinkPage({ code }: { code: string }) {
       <>
         {me && <div class="center"><Avatar r={me.rider} size={64} /></div>}
         <h1 class="en-h1">Sign in on the other screen?</h1>
-        <p class="en-text">It will show the map as {me?.rider.name ?? 'you'}, with everything your group sees.</p>
+        <p class="en-text">It will show the map as {me?.rider.name ?? 'you'}.</p>
         <button type="button" class="en-big primary" disabled={st === 'busy'} onClick={() => void approve()}>{st === 'busy' ? 'Signing in' : 'Sign in'}</button>
         <button type="button" class="en-big" onClick={toMap}>Not now</button>
       </>
@@ -145,7 +146,7 @@ export function LinkPage({ code }: { code: string }) {
     body = (
       <>
         <h1 class="en-h1">That didn't work</h1>
-        <p class="en-text">Check the connection, then scan the code again.</p>
+        <p class="en-text">Check your internet, then scan the code again.</p>
       </>
     );
   }

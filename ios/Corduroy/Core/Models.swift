@@ -177,7 +177,7 @@ enum TunableDefaults {
     static let jumpContactG = 0.6
     static let jumpMaxAirtimeMs = 4000
     static let offAreaFixIntervalMs = 30000
-    static let awayPingIntervalMs = 240000
+    static let awayPingIntervalMs = 10000
     static let awayMaxAccuracyM = 2000.0
     static let awayStillM = 400.0
     static let awayStillMin = 30
@@ -200,7 +200,7 @@ extension Tunables {
     var autoStartMargin: Double { max(0, autoStartMarginM ?? TunableDefaults.autoStartMarginM) }
     var autoStartFrom: Int { min(1439, max(0, autoStartFromMin ?? TunableDefaults.autoStartFromMin)) }
     /// iOS doesn't watch regions much smaller than 100 m reliably.
-    var awayPingInterval: Int { max(10_000, awayPingIntervalMs ?? TunableDefaults.awayPingIntervalMs) }
+    var awayPingInterval: Int { max(1000, awayPingIntervalMs ?? TunableDefaults.awayPingIntervalMs) }
     var awayMaxAccuracy: Double { awayMaxAccuracyM ?? TunableDefaults.awayMaxAccuracyM }
     var awayStill: Double { max(0, awayStillM ?? TunableDefaults.awayStillM) }
     var awayStillMinutes: Int { max(1, awayStillMin ?? TunableDefaults.awayStillMin) }
