@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.9.4
+  version: 0.9.5
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -1617,6 +1617,25 @@ components:
         right by it), or to a run reached from such a run. Runs no lift leads
         to are left out. Lift status comes from `ResortStatus` by `osm_ids`.
 
+        `town` (0.9.5): town.pmtiles, vector tiles (MVT, `minzoom` 11 to
+        `maxzoom` 15, overzoomed past it) of the streets, buildings and
+        places around the resort, out to the near zone (boundary plus buffer
+        plus `away_near_zone_km`), from the same OSM extract. Layers:
+        - `roads`: LineString. `class` (`motorway`, `primary`, `secondary`,
+          `tertiary`, `street`, `service`, `path`), `name`, `bridge`/`tunnel`
+          (true when so).
+        - `buildings`: Polygon. No properties.
+        - `water`: Polygon and LineString (lakes, rivers, creeks). `name`.
+        - `landuse`: Polygon. `class` (`park`, `grass`, `residential`,
+          `commercial`, `parking`).
+        - `pois`: Point (areas as their center). `class` (`food`, `cafe`,
+          `bar`, `shop`, `grocery`, `lodging`, `bus`, `parking`, `fuel`,
+          `pharmacy`, `medical`, `other`), `name`. Only named places, plus
+          bus stops and parking.
+        - `places`: Point. `class` (`town`, `village`, `hamlet`,
+          `neighbourhood`), `name`.
+        Optional; the map draws it under the mountain layers.
+
         `terrain`: Terrain-RGB elevation tiles, PMTiles. `imagery`: raster
         imagery tiles, PMTiles. Both carry `tile_size`, `minzoom`, `maxzoom`.
         `terrain` and `imagery` are absent when the package has none (a quick
@@ -1637,6 +1656,7 @@ components:
         access: { $ref: "#/components/schemas/PackageFile" }
         terrain: { $ref: "#/components/schemas/PackageFile" }
         imagery: { $ref: "#/components/schemas/PackageFile" }
+        town: { $ref: "#/components/schemas/PackageFile" }
 
     ResortPackage:
       type: object
