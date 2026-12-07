@@ -61,9 +61,11 @@ export async function defaultTransport(vapid: VapidKeys, subject: string, servic
         try {
           await messaging.send({
             token,
-            notification: { title: note.title, body: note.body },
+            // Data only, so the app always draws the alert itself (ChatPushService): its tap opens the
+            // map at note.url (a moment plays, a chat opens). With a notification block Android drew it
+            // instead while the app was closed, and a tap only opened the app.
             data: { title: note.title, body: note.body, tag: note.tag, url: note.url, message_id: note.message_id },
-            android: { priority: 'high', collapseKey: note.tag, notification: { tag: note.tag } },
+            android: { priority: 'high', collapseKey: note.tag },
           });
         } catch (err) {
           const code = (err as { code?: string }).code ?? '';
