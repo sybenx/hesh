@@ -7,11 +7,16 @@ import { GLIDE_FOR_MS } from './glide';
 import { riderNow } from './replay';
 import { drawRiders, watchCamera } from './map/riders';
 import { applyFollow, autoFollow, keepSelectedInView, watchFollowZoom } from './map/follow';
-import { setHideClosed } from './map/status';
+import { setHideClosed, setStatusShown } from './map/status';
 import { drawMedia } from './map/media';
 import { serverNow, state, subscribe, update } from './store';
 import { startLive } from './live';
 import { App } from './ui/App';
+
+/** Today (or no day picked): the runs and lifts show today's status. */
+function isToday(): boolean {
+  return !state.date || !state.today || state.date === state.today;
+}
 
 export function startMap() {
   const map = createMap(document.getElementById('map')!);
@@ -21,6 +26,7 @@ export function startMap() {
   let lastTv = state.tv;
   subscribe(() => {
     if (state.tv !== lastTv) { lastTv = state.tv; measure(); }
+    setStatusShown(map, isToday());
     if (state.tracksRev !== lastRev) {
       lastRev = state.tracksRev;
       lastTail = state.tailRev;
@@ -70,6 +76,7 @@ export function startMap() {
   watchCamera();
   watchFollowZoom();
   setHideClosed(map, state.hideClosed);
+  setStatusShown(map, isToday());
 
   render(<App />, document.getElementById('ui')!);
   // Handy for debugging and the headless checks.

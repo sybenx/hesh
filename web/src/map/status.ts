@@ -13,6 +13,8 @@ let baseResort: string | null = null;
 let current: { resortId: string; status: ResortStatus | null } | null = null;
 /** "Hide closed runs" in the map menu: closed runs are left off the map. */
 let hideClosed = false;
+/** The status is today's: a past day shows its runs and lifts plain, with no "opens later" or "Closed". */
+let showStatus = true;
 
 /** Called whenever the lifts are drawn again with new status (the 3D cables follow). */
 let liftsRedrawn: (() => void) | null = null;
@@ -22,6 +24,13 @@ export function onLiftsRedrawn(fn: () => void) { liftsRedrawn = fn; }
 export function setHideClosed(map: MLMap, on: boolean) {
   if (hideClosed === on) return;
   hideClosed = on;
+  if (current && baseResort === current.resortId) applyStatus(map, current.resortId, current.status);
+}
+
+/** Show today's status on the map (and on cards) only while today is shown. */
+export function setStatusShown(map: MLMap, on: boolean) {
+  if (showStatus === on) return;
+  showStatus = on;
   if (current && baseResort === current.resortId) applyStatus(map, current.resortId, current.status);
 }
 
@@ -66,7 +75,7 @@ export function statusByFeature(status: ResortStatus): { runs: Map<string, { ope
 
 let byFeature: { status: ResortStatus; map: ReturnType<typeof statusByFeature> } | null = null;
 function currentByFeature() {
-  const st = current?.status;
+  const st = showStatus ? current?.status : null;
   if (!st) return null;
   if (byFeature?.status !== st) byFeature = { status: st, map: statusByFeature(st) };
   return byFeature.map;
@@ -117,7 +126,7 @@ export function applyStatus(map: MLMap, resortId: string, status: ResortStatus |
 function decorate(status: ResortStatus | null): { runs: GeoJSON.FeatureCollection; lifts: GeoJSON.FeatureCollection } {
   const empty: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
   if (!baseRuns || !baseLifts) return { runs: empty, lifts: empty };
-  if (!status) return { runs: baseRuns, lifts: baseLifts };
+  if (!status || !showStatus) return { runs: baseRuns, lifts: baseLifts };
   const keep = (f: { properties?: { closed?: boolean } | null }) => !(hideClosed && f.properties?.closed);
   const { runs: runState, lifts: liftState } = statusByFeature(status);
   return {
