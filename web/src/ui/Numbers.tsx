@@ -67,23 +67,23 @@ function namedRuns(segs: Segment[]): Array<{ seg: Segment; name: string }> {
 
 // ---------------------------------------------------------------- parts
 
-/** "2 h 26", "48 min": short enough for a tile. */
+/** "2 h 26 min", "48 min". */
 function onSnow(ms: number): string {
   if (ms < 60_000) return '–';
   const m = Math.round(ms / 60_000);
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
 function Tiles({ st, id }: { st: DayStats; id: string }) {
   const tiles: [string, string][] = [
     [String(st.run_count), st.run_count === 1 ? 'Run' : 'Runs'],
-    [fmt.heightShort(st.vertical_m), 'Downhill'],
+    [fmt.height(st.vertical_m), 'Drop'],
     [fmt.speed(st.top_speed_mps), 'Top speed'],
-    [fmt.heightShort(highestOf(id)), 'Highest'],
+    [fmt.height(highestOf(id)), 'Highest'],
     [fmt.distance(st.distance_m), 'Distance skied'],
     [onSnow(st.on_snow_ms), 'On the snow'],
   ];
-  return <div class="en-tiles">{tiles.map(([v, l]) => <div class="en-tile" key={l}><b>{v}</b><small>{l}</small></div>)}</div>;
+  return <div class="en-tiles two">{tiles.map(([v, l]) => <div class="en-tile" key={l}><b>{v}</b><small>{l}</small></div>)}</div>;
 }
 
 /** Height through the day, from the track. */
@@ -112,8 +112,8 @@ function Elevation({ id, color }: { id: string; color: string }) {
           <path d={g.area} fill={color} opacity=".14" />
           <path d={g.line} fill="none" stroke={color} stroke-width="2.2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
         </svg>
-        <span class="nb-elev-hi">{fmt.height(g.hi)}</span>
-        <span class="nb-elev-lo">{fmt.height(g.lo)}</span>
+        <span class="nb-elev-hi">Highest {fmt.height(highestOf(id) ?? g.hi)}</span>
+        <span class="nb-elev-lo">Lowest {fmt.height(g.lo)}</span>
       </div>
       <div class="nb-elev-t"><span>{fmt.clock(g.t0)}</span><span>{fmt.clock(g.t1)}</span></div>
     </div>
@@ -154,7 +154,7 @@ function SideBySide({ id, name }: { id: string; name: string }) {
   if (!a || !b) return null;
   const color = (rid: string) => s.riders.get(rid)?.color ?? '#8a929e';
   const rows: Array<[string, number, number, (x: number) => string]> = [
-    ['Downhill', a.vertical_m, b.vertical_m, (x) => fmt.height(x)],
+    ['Drop', a.vertical_m, b.vertical_m, (x) => fmt.height(x)],
     ['Top speed', a.top_speed_mps, b.top_speed_mps, (x) => fmt.speed(x)],
     ['Runs', a.run_count, b.run_count, (x) => String(x)],
   ];
@@ -217,13 +217,13 @@ function Bests({ days, title }: { days: RiderDay[]; title: string }) {
   const dr = best((x) => x.vertical_m); rows.push(['Most drop in a day', fmt.height(dr.stats.vertical_m), dr]);
   const rn = best((x) => x.run_count); rows.push(['Most runs in a day', String(rn.stats.run_count), rn]);
   const air = best((x) => x.biggest_air_ms ?? 0);
-  if ((air.stats.biggest_air_ms ?? 0) >= 300) rows.push(['Biggest air', `${((air.stats.biggest_air_ms ?? 0) / 1000).toFixed(1)} s`, air]);
+  if ((air.stats.biggest_air_ms ?? 0) >= 300) rows.push(['Biggest air', `${((air.stats.biggest_air_ms ?? 0) / 1000).toFixed(1)} seconds`, air]);
   return (
     <div class="en-group-card nb-card">
       <h3 class="en-label">{title}</h3>
       <ol class="nb-days">
         {rows.map(([label, v, d]) => (
-          <li key={label}><div><span class="nb-day-name"><b>{label}</b><small>{dateWord(d.date, s.today)}</small></span><span class="nb-day-v">{v}</span></div></li>
+          <li key={label}><div><span class="nb-day-name"><b>{label}</b>{days.length > 1 && <small>{dateWord(d.date, s.today)}</small>}</span><span class="nb-day-v">{v}</span></div></li>
         ))}
       </ol>
     </div>
