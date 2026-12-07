@@ -3970,7 +3970,7 @@
           },
           "away": {
             "$ref": "#/components/schemas/Point",
-            "description": "Where the rider is after leaving the ski area (0.9.4): the latest\n`LivePing.away`, younger than `away_hide_after_s`. Sent only to\nreaders whose token is from this group; never to anyone else.\nThe map shows a dot there (\"Off the slopes\") with no line, no\nspeed and no follow. Gone once the rider rides again, or the\nphone's last away ping said away ended.\n"
+            "description": "Where the rider is after leaving the ski area (0.9.4): the latest\n`LivePing.away`, younger than `away_hide_after_s`. Sent only to\nreaders whose token is from this group; never to anyone else.\nThe map shows a dot there (\"Off the slopes\") with no line, no\nspeed and no follow. Gone once a ping comes with state `riding`\nor `paused`, or with state `stopped` and no `away` (the phone's\nlast away ping); a `waiting` ping without `away` (a waiting\ncheck) leaves it.\n"
           },
           "resort_id": {
             "$ref": "#/components/schemas/Id",

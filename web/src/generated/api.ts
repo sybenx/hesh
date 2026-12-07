@@ -1891,8 +1891,10 @@ export interface components {
              *     `LivePing.away`, younger than `away_hide_after_s`. Sent only to
              *     readers whose token is from this group; never to anyone else.
              *     The map shows a dot there ("Off the slopes") with no line, no
-             *     speed and no follow. Gone once the rider rides again, or the
-             *     phone's last away ping said away ended.
+             *     speed and no follow. Gone once a ping comes with state `riding`
+             *     or `paused`, or with state `stopped` and no `away` (the phone's
+             *     last away ping); a `waiting` ping without `away` (a waiting
+             *     check) leaves it.
              */
             away?: components["schemas"]["Point"];
             /** @description The rider's session resort (0.8.0). Absent while waiting or when unknown. */
