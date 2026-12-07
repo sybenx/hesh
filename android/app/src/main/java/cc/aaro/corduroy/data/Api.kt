@@ -118,6 +118,10 @@ class Api(private val base: String, private val token: String? = null) {
 
     fun live(ping: JSONObject): HttpResult = json("POST", "/api/live", ping, timeoutMs = 15_000)
 
+    /** POST /api/device/log (contract 0.9.12): this phone's tracker log as plain text. */
+    fun deviceLog(text: String): HttpResult =
+        request("POST", "/api/device/log", text.toByteArray(Charsets.UTF_8), contentType = "text/plain; charset=utf-8", timeoutMs = 30_000)
+
     fun events(events: List<JSONObject>): HttpResult =
         json("POST", "/api/events", JSONObject().put("events", org.json.JSONArray(events)))
 

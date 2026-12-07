@@ -85,6 +85,9 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
 
         /** Auto start: the geofence that started a wait was left before reaching the resort. Ends the wait. */
         const val ACTION_AUTO_END = "cc.aaro.corduroy.action.AUTO_END"
+
+        /** On ACTION_AUTO_START (0.4.8): sent with the app on screen, so it may start without "Allow all the time". */
+        const val EXTRA_FROM_OPEN = "from_open"
         const val ACTION_TICK = "cc.aaro.corduroy.action.TICK"
         const val ACTION_RESUME = "cc.aaro.corduroy.action.RESUME"
         const val ACTION_DEBUG_MOTION = "cc.aaro.corduroy.debug.MOTION"
@@ -217,7 +220,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
         when (action) {
             ACTION_START -> handleStart(anyway = false)
             ACTION_START_ANYWAY -> handleStart(anyway = true)
-            ACTION_AUTO_START -> handleStart(anyway = false, auto = true)
+            ACTION_AUTO_START -> handleStart(anyway = false, auto = true, fromOpen = intent?.getBooleanExtra(EXTRA_FROM_OPEN, false) == true)
             ACTION_AUTO_END -> {
                 ensureMachine()
                 prefs.autoWaiting = false
@@ -405,6 +408,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
         if (f != machine.session.fault) {
             machine.setFault(f)
             if (f != null) faultText(f).let { (t, x) -> Notifications.problem(this, t, x) } else Notifications.clearProblem(this)
+            if (f != null) DeviceLogSender.sendSoon(this, fault = true)
         }
     }
 
@@ -415,13 +419,14 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
      * resort's day is over; anywhere else it records at the resort the rider
      * is at, or waits for one (contract 0.8.0).
      */
-    private fun handleStart(anyway: Boolean, auto: Boolean = false) {
+    private fun handleStart(anyway: Boolean, auto: Boolean = false, fromOpen: Boolean = false) {
         ensureMachine()
         if (!auto && !machine.session.state.running) prefs.autoWaiting = false
         if (anyway) machine.allowLowBattery()
         if (machine.session.state.running || starting) return
-        if (auto && !AutoTrack.enabled(this)) {
-            DebugLog.log("Auto start ignored: turned off or not joined")
+        // From the open app, "Allow all the time" is not needed to start (0.4.8): Android allows it on screen.
+        if (auto && !(AutoTrack.enabled(this) || (fromOpen && AutoTrack.enabledOnScreen(this)))) {
+            DebugLog.log("Auto start ignored: turned off, not joined or no location all the time")
             finishNow()
             return
         }
@@ -969,6 +974,7 @@ class BootReceiver : BroadcastReceiver() {
         DebugLog.log("Phone event: ${intent.action?.substringAfterLast('.')}; tracker was ${s.state}")
         // Android drops geofences at reboot: put them back (contract 0.8.6).
         AutoTrack.sync(context)
+        AutoCheckRunner.schedule(context)
         if (Away.state(context) != null && !s.state.running) AwayService.start(context)
         if (!s.state.running) return
         TrackerService.sendFromBackground(context, TrackerService.ACTION_RESUME)

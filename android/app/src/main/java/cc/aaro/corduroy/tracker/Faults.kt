@@ -85,6 +85,7 @@ object FaultReporter {
         val s = prefs.session()
         val (title, text) = faultText(fault)
         Notifications.problem(c, title, text)
+        DeviceLogSender.sendSoon(c, fault = true)
         if (!s.state.running || prefs.reportedFault == fault.wire) return
         prefs.reportedFault = fault.wire
         DebugLog.log("Can't record (${fault.wire}); telling the map")

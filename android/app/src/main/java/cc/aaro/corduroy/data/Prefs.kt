@@ -100,6 +100,21 @@ class Prefs(context: Context) {
         get() = p.getBoolean("autoWaiting", false)
         set(v) = p.edit().putBoolean("autoWaiting", v).apply()
 
+    /** The local date the "Allow all the time" / location notice was last shown (0.4.8): once a day. */
+    var permNoticeDate: String
+        get() = p.getString("permNoticeDate", "") ?: ""
+        set(v) = p.edit().putString("permNoticeDate", v).apply()
+
+    /** The local date the "tap to start" notice was last shown (0.4.8): once a day. */
+    var startNoticeDate: String
+        get() = p.getString("startNoticeDate", "") ?: ""
+        set(v) = p.edit().putString("startNoticeDate", v).apply()
+
+    /** When the log last went to the server (contract 0.9.12). */
+    var logSentAt: Long
+        get() = p.getLong("logSentAt", 0)
+        set(v) = p.edit().putLong("logSentAt", v).apply()
+
     var lastAliveAt: Long
         get() = p.getLong("lastAliveAt", 0)
         set(v) = p.edit().putLong("lastAliveAt", v).apply()

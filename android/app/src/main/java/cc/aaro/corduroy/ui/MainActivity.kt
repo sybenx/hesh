@@ -119,6 +119,10 @@ class MainActivity : ComponentActivity() {
         // Auto start (contract 0.8.6): geofences around every resort, kept in step.
         cc.aaro.corduroy.tracker.AutoTrack.schedule(this)
         cc.aaro.corduroy.tracker.AutoTrack.sync(this, fromOpen = true)
+        // And without waiting for a geofence (0.4.8): near a resort within the hours, start now;
+        // the same check runs every 15 minutes, and the log goes to the server at most every 30.
+        cc.aaro.corduroy.tracker.AutoCheckRunner.schedule(this)
+        cc.aaro.corduroy.tracker.AutoCheckRunner.fromOpen(this)
         // A day that was cut short by the phone (killed, rebooted, permission back)
         // picks up again the moment the app is opened.
         val s = prefs.session()
@@ -156,7 +160,9 @@ object ConfigHub {
                     if (cc.aaro.corduroy.core.ConfigRules.mayPersist(prefs.session().state.running, cfg)) {
                         prefs.configJson = r.body
                         version.value++
-                        cc.aaro.corduroy.tracker.AutoTrack.sync(prefs.appContext)
+                        // With the app on screen, keep "already inside counts as entering": a plain sync here
+                        // replaced the app-open one a second later and its first trigger never came (0.4.8).
+                        cc.aaro.corduroy.tracker.AutoTrack.sync(prefs.appContext, fromOpen = cc.aaro.corduroy.update.Updater.foreground)
                     } else {
                         DebugLog.log("New settings have no usable trip or area; keeping today's")
                     }

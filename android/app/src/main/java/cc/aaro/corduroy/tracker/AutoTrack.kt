@@ -47,6 +47,12 @@ object AutoTrack {
         return prefs.joined && prefs.autoTrack && Health.hasLocation(c) && Health.hasBackground(c)
     }
 
+    /** Joined, turned on and precise location allowed: enough for an auto start with the app on screen (0.4.8). */
+    fun enabledOnScreen(c: Context): Boolean {
+        val prefs = Prefs(c)
+        return prefs.joined && prefs.autoTrack && Health.hasLocation(c)
+    }
+
     /** True while auto start is quiet today because the rider stopped by hand. */
     fun quietToday(c: Context): Boolean = Prefs(c).autoQuietDate == LocalDate.now().toString()
 

@@ -77,10 +77,12 @@ fun leaveGroup(context: Context, prefs: Prefs) {
     Notifications.clearProblem(context)
 }
 
-/** Shares the rolling log plus a short summary of the phone and settings. */
-fun shareDebugLog(context: Context, prefs: Prefs) {
+/** The rolling log plus a short summary of the phone and settings: what Share log sends and what goes to the server. */
+fun debugLogText(context: Context, prefs: Prefs): String = debugLogHeader(context, prefs) + DebugLog.text()
+
+fun debugLogHeader(context: Context, prefs: Prefs): String {
     val s = prefs.session()
-    val header = buildString {
+    return buildString {
         appendLine("Hesh ${BuildConfig.VERSION_NAME} (${if (BuildConfig.DEBUG) "debug" else "release"})")
         appendLine("Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         appendLine("Server: ${prefs.server}")
@@ -92,12 +94,20 @@ fun shareDebugLog(context: Context, prefs: Prefs) {
                 "photos ${SetupChecks.photos(context)}",
         )
         appendLine("Photos over cell ${prefs.cellUpload}; last upload ${Date(prefs.lastUploadAt)}; last live ${Date(prefs.lastLiveOkAt)}")
+        appendLine(
+            "Auto start ${prefs.autoTrack}, quiet today ${cc.aaro.corduroy.tracker.AutoTrack.quietToday(context)}, " +
+                "spot '${prefs.autoSpot}', waiting by auto ${prefs.autoWaiting}, service ${cc.aaro.corduroy.tracker.TrackerService.instance != null}",
+        )
         appendLine("Config: ${prefs.configJson?.take(600)}")
         appendLine("----")
     }
+}
+
+/** Shares the rolling log plus a short summary of the phone and settings. */
+fun shareDebugLog(context: Context, prefs: Prefs) {
     val dir = File(context.cacheDir, "share").apply { mkdirs() }
     val f = File(dir, "hesh-log.txt")
-    f.writeText(header + DebugLog.text())
+    f.writeText(debugLogText(context, prefs))
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
