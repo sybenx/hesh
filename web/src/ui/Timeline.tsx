@@ -16,6 +16,7 @@ import { dayName } from '../time';
 import { useStore } from './common';
 import { showFollowRiders } from './Controls';
 import { momentMarks } from './MomentCard';
+import { closeRider } from './RiderSheet';
 import { Everyone, stripRiders } from './Everyone';
 import { fmt } from './format';
 import { IconChevron, IconDownload, IconPause, IconPlay } from './icons';
@@ -28,12 +29,17 @@ function canGoLive() {
 }
 
 /** Move the map's time; at the right-hand end of today, back to live.
- *  `keepFollow`: the camera stays on the one rider it was asked to follow. */
+ *  `keepFollow`: the camera stays on the one rider it was asked to follow,
+ *  or moves to the rider whose card is open and stays on them. */
 export function setViewTime(t: number, keepFollow = false) {
   const [lo, hi] = dayRange();
   const today = state.date === state.today;
-  if (today && t >= hi - (hi - lo) * 0.004) update({ viewTime: null, playing: false, following: false });
-  else update({ viewTime: Math.round(clamp(t, lo, hi)), following: keepFollow && !state.followAuto && state.followIds.length === 1 });
+  if (today && t >= hi - (hi - lo) * 0.004) { update({ viewTime: null, playing: false, following: false }); return; }
+  const sel = keepFollow ? state.selected : null;
+  const one = !state.followAuto && state.followIds.length === 1;
+  const onSel = !!sel && one && state.following && state.followIds[0] === sel;
+  update({ viewTime: Math.round(clamp(t, lo, hi)), following: sel ? onSel : keepFollow && one });
+  if (sel && !onSel) follow([sel]);
 }
 
 /** Who the slider follows while looking back: the rider whose card is open,
@@ -276,6 +282,14 @@ function FollowRiders({ on }: { on: boolean }) {
   );
 }
 
+/** A face on everyone's rows: that rider's card, folded over the timeline, and
+ *  the map on them (they may be off screen); again, closed. */
+function pickRider(id: string) {
+  if (state.selected === id) { closeRider(); return; }
+  update({ selected: id, panel: null, trail: null, playing: false });
+  follow([id]);
+}
+
 export function Timeline({ rows = false }: { rows?: boolean }) {
   const s = useStore();
   const [lo, hi] = dayRange();
@@ -292,9 +306,9 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
   const strip = rows && stripRiders().length > 0;
   // The day is over: its highlights a tap away (in place of LIVE, which says little by then).
   const hl = highlightsReady();
-  // One rider followed by choice (the chip at the top names them, its X ends it):
-  // Follow riders waits till then, so the two never sit side by side.
-  const chosen = s.following && !s.followAuto && s.followIds.length > 0;
+  // One rider followed by choice (the chip at the top names them, its X ends it)
+  // or picked: Follow riders waits till then, so the two never sit side by side.
+  const chosen = (s.following && !s.followAuto && s.followIds.length > 0) || (!live && !!s.selected);
   const followBtn = showFollowRiders(s.autoCamera) && !!s.pkg && !(s.highlights && !s.highlights.done) && !chosen;
   const win = !live && strip ? barWindow(T, lo, hi) : null;
   const back = win ? stepTarget(-1, win, lo, hi) : null;
@@ -336,7 +350,7 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
       {win?.who && <div class="tl-win-what">{winWhat(win)}</div>}
       {strip
         ? <Everyone lo={lo} hi={hi} T={live ? null : T} marks={momentMarks()} win={win ? [win.a, win.b] : null}
-          focus={win?.who ?? null}
+          focus={win?.who ?? null} onPick={pickRider}
           onScrub={(t) => { update({ playing: false }); setViewTime(t, true); }} />
         : <div class="tl-ends"><span>{fmt.clock(lo)}</span><span>{today ? 'Now' : fmt.clock(hi)}</span></div>}
     </div>

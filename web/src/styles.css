@@ -705,6 +705,16 @@ html.page #ui { position: static; pointer-events: auto; }
 .segs { border-top: 0; margin-top: 14px; padding-top: 0; }
 .seg { grid-template-columns: 52px 18px minmax(0, 1fr) auto; padding: 8px 2px; font-size: var(--fs-body); }
 .sheet-actions { margin-top: 12px; }
+/* folded, over the timeline while looking back: a tap opens the whole card */
+.card.sheet.peek { padding: 8px 12px 8px 8px; }
+.peek-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 2px; border-radius: 12px; text-align: left; }
+.peek-open:active { background: var(--press); }
+.peek-open .sheet-title { display: flex; flex-direction: column; }
+.peek-name { font-size: var(--fs-title); font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.peek-open .status { margin-top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.peek-chev { flex: none; display: grid; place-items: center; color: var(--muted); }
+.peek .icon-btn { align-self: center; }
+.sheet-head .icon-btn + .icon-btn { margin-left: -4px; }
 
 /* a run or lift's card */
 .trail-card { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: var(--gap); animation: rise 0.22s cubic-bezier(0.2, 0.9, 0.3, 1); }
@@ -853,6 +863,8 @@ html.page #ui { position: static; pointer-events: auto; }
 .ev-who { flex: none; width: var(--ev-label); display: flex; align-items: center; gap: 6px; min-width: 0; padding-right: 6px; box-sizing: border-box; }
 .ev-who span:last-child { font-size: var(--fs-caption); font-weight: 650; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ev-who .av { flex: none; }
+button.ev-who { height: 24px; margin-left: -4px; padding-left: 4px; width: calc(var(--ev-label) + 4px); border-radius: 12px; text-align: left; }
+button.ev-who:active, button.ev-who.is-picked { background: var(--press); }
 .ev-track { position: relative; flex: 1; min-width: 0; height: 100%; cursor: pointer; }
 .ev-out { position: absolute; top: 13px; height: 2px; border-radius: 1px; background: var(--c); opacity: 0.4; }
 .ev-run { position: absolute; top: 7px; height: 14px; min-width: 4px; padding: 0; border: 0; border-radius: 3px; background: var(--c); cursor: pointer; }

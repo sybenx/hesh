@@ -2,8 +2,8 @@
 // runs as blocks in their own color, so blocks that line up are runs ridden
 // together. A faint line while they were up on the mountain, a gap when they
 // stopped for a while (lunch). Tapping a block plays that run; under the
-// timeline, sliding along the rows moves through the day and a light band
-// marks what the slider covers. Shown under the timeline while looking back, and on
+// timeline, sliding along the rows moves through the day, a light band
+// marks what the slider covers, and a face picks that rider. Shown under the timeline while looking back, and on
 // the day summary (only your row there).
 import { useRef } from 'preact/hooks';
 import type { Segment } from '../api';
@@ -110,11 +110,13 @@ const runLabel = (name: string, g: Segment) => `${name}, ${g.name ?? 'a run'} at
  * blocks; nothing passes any yet. `win` is what the timeline's slider covers;
  * `onScrub` moves the time when a finger slides along the rows.
  */
-export function Everyone({ lo, hi, T, only, marks = [], onPlay, win = null, onScrub, focus = null }: {
+export function Everyone({ lo, hi, T, only, marks = [], onPlay, win = null, onScrub, focus = null, onPick }: {
   lo: number; hi: number; T: number | null; only?: string | null; marks?: StripMark[]; onPlay?: () => void;
   win?: [number, number] | null; onScrub?: (t: number) => void;
   /** the one rider the slider follows: only their run under the time is ringed */
   focus?: string | null;
+  /** tapping a face picks that rider */
+  onPick?: (id: string) => void;
 }) {
   const slid = useRef<{ x: number; on: boolean; moved: boolean } | null>(null);
   const ids = stripRiders(only);
@@ -180,7 +182,12 @@ export function Everyone({ lo, hi, T, only, marks = [], onPlay, win = null, onSc
           const name = row.id === me ? 'You' : r.name;
           return (
             <div class="ev-row" key={row.id}>
-              <div class="ev-who"><Avatar r={r} size={20} /><span>{name}</span></div>
+              {onPick ? (
+                <button type="button" class={`ev-who${state.selected === row.id ? ' is-picked' : ''}`} aria-pressed={state.selected === row.id}
+                  onClick={() => { if (slid.current?.moved) { slid.current = null; return; } onPick(row.id); }}>
+                  <Avatar r={r} size={20} /><span>{name}</span>
+                </button>
+              ) : <div class="ev-who"><Avatar r={r} size={20} /><span>{name}</span></div>}
               <div class="ev-track" style={{ '--c': r.color } as never} onClick={(e) => tapRow(row, e)}>
                 {row.out.map(([a, b]) => <span key={a} class="ev-out" style={{ left: pct(a), width: wid(a, b) }} />)}
                 {row.runs.map((g) => {

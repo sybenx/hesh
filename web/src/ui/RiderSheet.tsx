@@ -1,5 +1,8 @@
 // A rider's day card (Rider): what they are doing now, speed, height and
 // battery, the day's numbers, and the day's runs. Follow and Message.
+// Looking back, a tapped rider's card starts folded (RiderPeek: face, name and
+// what they are doing) above the timeline, so the slider stays in reach; a tap
+// opens the whole card, its chevron folds it again.
 import { useState } from 'preact/hooks';
 import type { Segment } from '../api';
 import { highestOf, onFootAt, onFootWord, placeOf, showingLive } from '../derive';
@@ -9,7 +12,7 @@ import { state, update } from '../store';
 import { dayName } from '../time';
 import { Avatar, useStore } from './common';
 import { fmt, statusLine } from './format';
-import { IconBattery, IconChat, IconClose, IconFollow, IconPause, IconPlay } from './icons';
+import { IconBattery, IconChat, IconChevron, IconClose, IconFollow, IconPause, IconPlay } from './icons';
 import { togglePlay } from './Timeline';
 import { DiffMark } from './TrailCard';
 import { numbersLabel, openNumbers } from './Numbers';
@@ -47,7 +50,46 @@ function DayList({ riderId }: { riderId: string }) {
   );
 }
 
-export function RiderSheet() {
+/** What they are doing at the time shown: "Riding Sunday Stroll", "On Juniper Express". */
+function statusOf(id: string, now: ReturnType<typeof riderNow>, live: boolean): string {
+  const place = now.look === 'riding' ? placeOf(id, now) : null;
+  const foot = now.look === 'riding' && !live ? onFootWord(onFootAt(id, now.t ?? 0)) : null;
+  return foot ?? (place ? (place.kind === 'lift' ? `On ${place.name}` : `Riding ${place.name}`) : statusLine(now, live));
+}
+
+/** Closing a tapped rider's card while looking back: the map stops following them too. */
+export function closeRider() {
+  const id = state.selected;
+  const followed = !!id && state.following && !state.followAuto && state.followIds.length === 1 && state.followIds[0] === id;
+  update(followed ? { selected: null, following: false, followIds: [] } : { selected: null });
+}
+
+/** A tapped rider's card, folded, over the timeline while looking back. */
+export function RiderPeek({ onOpen }: { onOpen: () => void }) {
+  const s = useStore();
+  const id = s.selected;
+  const r = id ? s.riders.get(id) : undefined;
+  if (!r || !id) return null;
+  const now = riderNow(id);
+  return (
+    <section class={`card glass sheet peek is-${now.look}`} aria-label={r.name}>
+      <div class="sheet-head">
+        <button type="button" class="peek-open" aria-expanded={false} onClick={onOpen}>
+          <Avatar r={r} size={36} look={now.look === 'riding' ? undefined : now.look} />
+          <span class="sheet-title">
+            <b class="peek-name">{r.name}</b>
+            <span class={`status is-${now.look}`}>{statusOf(id, now, false)}</span>
+          </span>
+          <span class="peek-chev" aria-hidden="true"><IconChevron dir="up" size={18} /></span>
+        </button>
+        <button class="icon-btn" aria-label="Close" onClick={closeRider}><IconClose size={18} /></button>
+      </div>
+    </section>
+  );
+}
+
+/** `onFold`: looking back, a chevron folds the card back over the timeline. */
+export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
   const s = useStore();
   const id = s.selected;
   const r = id ? s.riders.get(id) : undefined;
@@ -56,9 +98,7 @@ export function RiderSheet() {
   const now = riderNow(id);
   const ls = now.ls;
   const st = s.stats.get(id);
-  const place = now.look === 'riding' ? placeOf(id, now) : null;
-  const foot = now.look === 'riding' && !live ? onFootWord(onFootAt(id, now.t ?? 0)) : null;
-  const status = foot ?? (place ? (place.kind === 'lift' ? `On ${place.name}` : `Riding ${place.name}`) : statusLine(now, live));
+  const status = statusOf(id, now, live);
   const following = s.following && s.followIds.length === 1 && s.followIds[0] === id;
   return (
     <section class={`card glass sheet is-${now.look}`} aria-label={r.name}>
@@ -68,7 +108,8 @@ export function RiderSheet() {
           <h2>{r.name}</h2>
           <p class={`status is-${now.look}`}>{status}</p>
         </div>
-        <button class="icon-btn" aria-label="Close" onClick={() => update({ selected: null })}><IconClose size={18} /></button>
+        {onFold && <button class="icon-btn" aria-label="Back to the timeline" aria-expanded={true} onClick={onFold}><IconChevron dir="down" size={18} /></button>}
+        <button class="icon-btn" aria-label="Close" onClick={onFold ? closeRider : () => update({ selected: null })}><IconClose size={18} /></button>
       </div>
       <div class="sheet-body">
         {now.pos && (
