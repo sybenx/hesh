@@ -10,7 +10,7 @@
 // dragging, with the final value always applied.
 import type { GeoJSONSource, ExpressionSpecification, FilterSpecification } from 'maplibre-gl';
 import { drawFrom, idxAt, trackAt } from '../replay';
-import { isLive, serverNow, state, viewT } from '../store';
+import { isLive, state, viewT } from '../store';
 import { map } from './map';
 import { DIFFICULTY_COLOR } from './style';
 import type { Segment } from '../api';
@@ -188,28 +188,23 @@ export function updateTrackTime() {
     }
     (map.getSource('tracks-edge') as GeoJSONSource).setData({ type: 'FeatureCollection', features: edge });
   }
-  // Live, the route fades with age; the minute is enough to move it along.
-  const fadeAt = live ? Math.floor(serverNow() / 60_000) * 60_000 : null;
-  if (state.selected !== lastSel || fadeAt !== lastFade) {
+  // No fading with age: the day stays at full strength. Only a tapped rider
+  // (others step back) and replay (what hasn't happened yet) fade.
+  if (state.selected !== lastSel) {
     lastSel = state.selected;
-    lastFade = fadeAt;
     const op = (on: number, off: number) => (state.selected
       ? ['case', ['==', ['get', 'rider'], state.selected], on, off]
       : on) as ExpressionSpecification;
     for (const id of ['tracks-edge', 'tracks-tail']) map.setPaintProperty(id, 'line-opacity', op(0.95, 0.25));
     for (const id of ['tracks-edge-casing', 'tracks-tail-casing']) map.setPaintProperty(id, 'line-opacity', op(HL, 0.1));
-    map.setPaintProperty('tracks', 'line-opacity', liftsFainter(fadeAt === null ? op(0.95, 0.25) : faded(fadeAt, 0.95, 0.28, 0.25)));
-    map.setPaintProperty('tracks-casing', 'line-opacity', fadeAt === null ? op(HL, 0.1) : faded(fadeAt, HL, 0.1, 0.1));
+    map.setPaintProperty('tracks', 'line-opacity', liftsFainter(op(0.95, 0.25)));
+    map.setPaintProperty('tracks-casing', 'line-opacity', op(HL, 0.1));
     map.setPaintProperty('tracks-future', 'line-opacity', op(0.25, 0.08));
     // Selected rider's pieces on top.
     map.setLayoutProperty('tracks', 'line-sort-key', state.selected ? ['case', ['==', ['get', 'rider'], state.selected], 1, 0] : 0);
   }
 }
 
-/** The last stretch of the day at full strength, older pieces fading to a
- *  faint line that still shows the day's shape. A tapped rider's whole day
- *  stays strong; everyone else's sits further back. */
-const FULL_MS = 15 * 60_000;
 /** How strong the see-through highlighter under a run is. */
 const HL = 0.42;
 
@@ -217,11 +212,4 @@ const HL = 0.42;
 function liftsFainter(e: ExpressionSpecification): ExpressionSpecification {
   return ['*', ['case', ['==', ['get', 'kind'], 'lift'], 0.55, 1], e] as ExpressionSpecification;
 }
-const FAINT_MS = 60 * 60_000;
-let lastFade: number | null = null;
 
-function faded(now: number, full: number, faint: number, others: number): ExpressionSpecification {
-  const age = ['interpolate', ['linear'], ['get', 't1'], now - FAINT_MS, faint, now - FULL_MS, full] as ExpressionSpecification;
-  if (!state.selected) return age;
-  return ['case', ['==', ['get', 'rider'], state.selected], full, ['*', age, others / full]] as ExpressionSpecification;
-}
