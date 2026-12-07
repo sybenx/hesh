@@ -5,7 +5,7 @@ import { fitPoints, fitResort, hasTerrain, map } from '../map/map';
 import { follow, setAutoCamera } from '../map/follow';
 import { onWholeDay, setWholeDay, wholeDay } from '../map/tracks';
 import { riderNow } from '../replay';
-import { state, update } from '../store';
+import { isLive, state, update } from '../store';
 import { unreadCount } from './Chat';
 import { useStore } from './common';
 import { IconChat, IconCompass, IconFollow, IconMountain } from './icons';
@@ -20,6 +20,15 @@ export function showEveryone() {
   }
   if (pts.length) fitPoints(pts);
   else fitResort();
+}
+
+/** Follow riders: offered while someone is out (or rewatching), and always once it is on, so it can be turned off. */
+function showFollowRiders(on: boolean): boolean {
+  if (on) return true;
+  if (!state.riders.size) return false;
+  if (!(isLive() && state.date === state.today)) return state.tracks.size > 0;
+  for (const id of state.riders.keys()) if (riderNow(id).look === 'riding') return true;
+  return false;
 }
 
 export function Controls() {
@@ -60,7 +69,7 @@ export function Controls() {
           {unread > 0 && !chatOpen && <span class="badge">{unread > 9 ? '9+' : unread}</span>}
         </button>
       </div>
-      {s.riders.size > 0 && !!s.pkg && !(s.highlights && !s.highlights.done) && (
+      {showFollowRiders(s.autoCamera) && !!s.pkg && !(s.highlights && !s.highlights.done) && (
         <button class={`day-pill glass${s.autoCamera ? ' on' : ''}`} aria-pressed={s.autoCamera} onClick={() => setAutoCamera(!s.autoCamera)}>
           Follow riders
         </button>
