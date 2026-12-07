@@ -1,4 +1,4 @@
-// Together: "Showing Maya and Sam" under the top bar while the map follows
+// Together: "Keeping Maya and Sam in view" under the top bar while the map follows
 // a group (or one rider), with a way to stop.
 import { stopFollowing } from '../map/follow';
 import { listNames } from '../map/riders';
@@ -13,7 +13,7 @@ export function FollowBanner() {
   if (!riders.length) return null;
   const meId = s.me?.rider.id;
   const names = riders.map((r) => (r.id === meId ? 'you' : r.name));
-  const text = `Showing ${listNames(names)}`;
+  const text = `Keeping ${listNames(names)} in view`;
   return (
     <div class="follow-banner glass" role="status">
       <span class="faces">{riders.slice(0, 4).map((r) => <span key={r.id} class="face"><Avatar r={r} size={26} /></span>)}</span>
