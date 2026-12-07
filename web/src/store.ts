@@ -158,8 +158,9 @@ export const state: State = {
   saving: null,
   offerSave: null,
   resortStatus: null,
-  mapLook: (() => { try { const v = localStorage.getItem('corduroy.mapLook'); return v === 'snow' || v === 'flat' ? v : 'satellite'; } catch { return 'satellite'; } })(),
-  lookShown: 'satellite',
+  // Snow unless this person picked another look in the map menu.
+  mapLook: (() => { try { const v = localStorage.getItem('corduroy.mapLook'); return v === 'satellite' || v === 'flat' ? v : 'snow'; } catch { return 'snow'; } })(),
+  lookShown: 'snow',
   want3d: (() => { try { return localStorage.getItem('corduroy.3d') !== '0'; } catch { return true; } })(),
   pkg: null,
   date: null,
