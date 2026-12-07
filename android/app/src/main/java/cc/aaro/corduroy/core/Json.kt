@@ -91,6 +91,11 @@ object Json {
             awayMaxAccuracyM = o.optDouble("away_max_accuracy_m", d.awayMaxAccuracyM).takeIf { it.isFinite() && it > 0 } ?: d.awayMaxAccuracyM,
             awayStillM = o.optDouble("away_still_m", d.awayStillM).takeIf { it.isFinite() && it > 0 } ?: d.awayStillM,
             awayStillMin = o.optLong("away_still_min", d.awayStillMin).coerceAtLeast(1),
+            awayMaxKm = o.optDouble("away_max_km", d.awayMaxKm).takeIf { it.isFinite() && it > 0 } ?: d.awayMaxKm,
+            awayEndAfterCloseMin = o.optLong("away_end_after_close_min", d.awayEndAfterCloseMin).coerceAtLeast(0),
+            awayRoadIntervalMs = o.optLong("away_road_interval_ms", d.awayRoadIntervalMs).coerceAtLeast(5_000),
+            awayRoadSpeedMps = o.optDouble("away_road_speed_mps", d.awayRoadSpeedMps).takeIf { it.isFinite() && it > 0 } ?: d.awayRoadSpeedMps,
+            awayNearKm = o.optDouble("away_near_km", d.awayNearKm).takeIf { it.isFinite() && it >= 0 } ?: d.awayNearKm,
         )
     }
 
@@ -144,17 +149,31 @@ object Json {
         a.spot?.let { put("spot", point(it)) }
         put("spot_since", a.spotSince)
         a.last?.let { put("last", point(it)) }
+        a.prev?.let { put("prev", point(it)) }
+        put("prev_road", a.prevRoad)
+        put("interval_ms", a.intervalMs)
+        a.resortJson?.let { put("resort", it) }
     }.toString()
 
     fun parseAway(text: String): AwayState? = runCatching {
         val o = JSONObject(text)
-        fun fix(k: String) = o.optJSONObject(k)?.let { Fix(it.getLong("t"), it.getDouble("lat"), it.getDouble("lon"), acc = if (it.has("acc")) it.getDouble("acc") else null) }
+        fun fix(k: String) = o.optJSONObject(k)?.let {
+            Fix(
+                it.getLong("t"), it.getDouble("lat"), it.getDouble("lon"),
+                spd = if (it.has("spd")) it.getDouble("spd") else null,
+                acc = if (it.has("acc")) it.getDouble("acc") else null,
+            )
+        }
         AwayState(
             endsAt = o.getLong("ends_at"),
             nextAt = o.optLong("next_at", 0),
             spot = fix("spot"),
             spotSince = o.optLong("spot_since", 0),
             last = fix("last"),
+            resortJson = if (o.has("resort")) o.getString("resort") else null,
+            prev = fix("prev"),
+            prevRoad = o.optBoolean("prev_road", false),
+            intervalMs = o.optLong("interval_ms", 0),
         )
     }.getOrNull()
 

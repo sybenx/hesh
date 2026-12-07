@@ -857,7 +857,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
 
     override fun wakeAt(t: Long?) = Alarms.set(this, t)
 
-    override fun awayBegin(dayOverAt: Long) = Away.begin(this, dayOverAt)
+    override fun awayBegin(endsAt: Long, left: cc.aaro.corduroy.core.ResortInfo?) = Away.begin(this, endsAt, left)
 
     override fun awayEnd(lastPing: Boolean) = Away.end(this, lastPing, if (lastPing) "stopped by the rider" else "riding again")
 

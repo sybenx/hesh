@@ -60,10 +60,10 @@ interface TrackerPorts {
 
     /**
      * Away (contract 0.9.4): the outside rule ended a real session or a
-     * drive-by. Keep the group posted on where the phone is until [dayOverAt]
-     * (the left resort's day over), with no track.
+     * drive-by. Keep the group posted on where the phone is until [endsAt]
+     * (away_end_after_close_min after [left]'s lifts close), with no track.
      */
-    fun awayBegin(dayOverAt: Long) {}
+    fun awayBegin(endsAt: Long, left: ResortInfo?) {}
 
     /** Away ends: by the rider ([lastPing] true: one ping without `away`), or silently as a session rides again. */
     fun awayEnd(lastPing: Boolean) {}
@@ -1048,7 +1048,7 @@ class TrackerMachine(
         val s = session
         val place = resort?.name ?: s.resortName.ifBlank { "the resort" }
         ports.log("Left $place before riding a lift: a drive-by, waiting for the next resort")
-        if (s.dayOverAt > now) ports.awayBegin(s.dayOverAt)
+        awayBegin(s, now)
         enterWaiting(now, "Drove past $place", leftResortId = s.resortId)
     }
 
@@ -1062,6 +1062,12 @@ class TrackerMachine(
         val again = waitEnd(config, now) > now && ports.waitAfterLeaving()
         stop(StopReason.BOUNDARY, waitAgain = again)
         if (again) enterWaiting(clock.now(), "Left ${session.reason.removePrefix("You left ")}")
+    }
+
+    private fun awayBegin(s: Session, now: Long) {
+        if (s.dayOverAt <= 0) return
+        val ends = AwayRules.endsAt(s.dayOverAt, t)
+        if (ends > now) ports.awayBegin(ends, resort)
     }
 
     private fun stop(reason: StopReason, waitAgain: Boolean = false) {
@@ -1105,7 +1111,7 @@ class TrackerMachine(
             batteryOkDate = batteryOkAcross(s.batteryOkDate, riderDate(now), phoneDate(now)),
         )
         ports.log("Stopped: ${reason.wire}")
-        if (reason == StopReason.BOUNDARY && s.dayOverAt > now) ports.awayBegin(s.dayOverAt)
+        if (reason == StopReason.BOUNDARY) awayBegin(s, now)
         ports.gps(false, 0)
         ports.motion(false)
         if (!held) announce(at = endedAt)

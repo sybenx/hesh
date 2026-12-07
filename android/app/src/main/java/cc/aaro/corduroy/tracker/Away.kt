@@ -17,6 +17,7 @@ import cc.aaro.corduroy.core.AwayStep
 import cc.aaro.corduroy.core.Fix
 import cc.aaro.corduroy.core.Json
 import cc.aaro.corduroy.core.LivePing
+import cc.aaro.corduroy.core.ResortInfo
 import cc.aaro.corduroy.core.StopReason
 import cc.aaro.corduroy.core.TrackerState
 import cc.aaro.corduroy.core.Tunables
@@ -48,9 +49,9 @@ object Away {
 
     private fun tunables(c: Context): Tunables = Prefs(c).config()?.tunables ?: Tunables()
 
-    fun begin(c: Context, dayOverAt: Long) {
-        val s = AwayRules.begin(System.currentTimeMillis(), dayOverAt, tunables(c)) ?: return
-        DebugLog.log("Away: pings until the day is over")
+    fun begin(c: Context, endsAt: Long, left: ResortInfo?) {
+        val s = AwayRules.begin(System.currentTimeMillis(), endsAt, tunables(c), left?.let(Json::resort)) ?: return
+        DebugLog.log("Away: pings until an hour or so after the lifts close")
         save(c, s)
         AwayService.start(c)
     }
@@ -90,7 +91,7 @@ object Away {
         if (AwayRules.endedByRiding(prefs.session().state)) {
             end(c, lastPing = false, why = "riding again"); return
         }
-        when (val step = AwayRules.onLocation(s, fix, System.currentTimeMillis(), PhoneChecks.battery(c), tun)) {
+        when (val step = AwayRules.onLocation(s, fix, System.currentTimeMillis(), PhoneChecks.battery(c), tun, leftResort(s))) {
             is AwayStep.End -> end(c, lastPing = true, why = step.why.name.lowercase())
             is AwayStep.Skip -> save(c, step.state)
             is AwayStep.Ping -> {
@@ -100,11 +101,21 @@ object Away {
         }
     }
 
-    /** Coarse updates every away_ping_interval_ms: network or low-power, never GPS. */
+    private var parsed: Pair<String, ResortInfo?>? = null
+
+    private fun leftResort(s: AwayState): ResortInfo? {
+        val text = s.resortJson ?: return null
+        parsed?.let { if (it.first == text) return it.second }
+        return Json.parseResort(text).also { parsed = text to it }
+    }
+
+    /** The stream's period now: the fast pace, or the road pace the rules chose. */
+    internal fun intervalMs(c: Context): Long = state(c)?.intervalMs?.takeIf { it > 0 } ?: tunables(c).awayPingIntervalMs
+
+    /** Coarse updates every [every] ms: network or low-power, never GPS. */
     @SuppressLint("MissingPermission")
-    internal fun stream(c: Context, callback: LocationCallback, looper: android.os.Looper): Boolean {
+    internal fun stream(c: Context, callback: LocationCallback, looper: android.os.Looper, every: Long): Boolean {
         if (!Health.hasCoarse(c) || !Health.hasBackground(c)) return false
-        val every = tunables(c).awayPingIntervalMs
         val req = LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, every)
             .setMinUpdateIntervalMillis(every)
             .setWaitForAccurateLocation(false)
@@ -118,7 +129,11 @@ object Away {
         runCatching { LocationServices.getFusedLocationProviderClient(c).removeLocationUpdates(callback) }
     }
 
-    internal fun fix(l: Location) = Fix(t = l.time, lat = l.latitude, lon = l.longitude, acc = if (l.hasAccuracy()) l.accuracy.toDouble() else null)
+    internal fun fix(l: Location) = Fix(
+        t = l.time, lat = l.latitude, lon = l.longitude,
+        spd = if (l.hasSpeed()) l.speed.toDouble() else null,
+        acc = if (l.hasAccuracy()) l.accuracy.toDouble() else null,
+    )
 
     /** A live ping with the tracker's current state and [at] as `away` (none: away ended). Blocking. */
     private fun send(c: Context, at: Fix?) {
@@ -152,11 +167,22 @@ object Away {
 class AwayService : Service() {
     private lateinit var worker: HandlerThread
     private var streaming = false
+    private var period = 0L
     private val callback = object : LocationCallback() {
         override fun onLocationResult(r: LocationResult) {
             val l = r.lastLocation ?: return
-            Away.onLocation(applicationContext, Away.fix(l))
-            if (Away.state(applicationContext) == null) stopSelf()
+            val c = applicationContext
+            Away.onLocation(c, Away.fix(l))
+            if (Away.state(c) == null) {
+                stopSelf(); return
+            }
+            // Open road or back to the near pace: ask for locations at the new period.
+            val every = Away.intervalMs(c)
+            if (every != period) {
+                Away.unstream(c, this)
+                period = every
+                streaming = Away.stream(c, this, worker.looper, every)
+            }
         }
     }
 
@@ -181,7 +207,8 @@ class AwayService : Service() {
             stopSelf(); return START_NOT_STICKY
         }
         if (!streaming) {
-            streaming = Away.stream(this, callback, worker.looper)
+            period = Away.intervalMs(this)
+            streaming = Away.stream(this, callback, worker.looper, period)
             if (!streaming) {
                 DebugLog.log("Away: no location stream")
                 stopSelf(); return START_NOT_STICKY

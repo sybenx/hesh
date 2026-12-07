@@ -98,8 +98,10 @@ class FakePorts : TrackerPorts {
     }
     val awayBegins = mutableListOf<Long>()
     val awayEnds = mutableListOf<Boolean>()
-    override fun awayBegin(dayOverAt: Long) {
-        awayBegins += dayOverAt
+    var awayLeft: ResortInfo? = null
+    override fun awayBegin(endsAt: Long, left: ResortInfo?) {
+        awayBegins += endsAt
+        awayLeft = left
     }
     override fun awayEnd(lastPing: Boolean) {
         awayEnds += lastPing
@@ -649,9 +651,10 @@ class TrackerMachineTest {
         assertEquals(TrackerState.STOPPED, last.state)
         assertEquals(StopReason.BOUNDARY, last.reason)
         assertEquals(StopReason.BOUNDARY, ports.events.last().reason)
-        // 0.9.4: away pings until the left resort's day is over.
-        assertEquals(listOf(m.session.dayOverAt), ports.awayBegins)
-        assertTrue(m.session.dayOverAt > clock.now())
+        // 0.9.4: away pings until an hour after the left resort's lifts close, measured from its boundary.
+        assertEquals(listOf(AwayRules.endsAt(m.session.dayOverAt, tunables)), ports.awayBegins)
+        assertEquals(m.session.dayOverAt - 30 * 60_000, ports.awayBegins.single())
+        assertNotNull(ports.awayLeft?.area)
     }
 
     @Test fun stopByTheRiderEndsAwayWithTheTrackersOwnPing() {

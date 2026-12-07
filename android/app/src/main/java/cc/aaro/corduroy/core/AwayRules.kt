@@ -8,7 +8,7 @@ package cc.aaro.corduroy.core
  * Saved between pings, since the tracker service is usually gone by then.
  */
 data class AwayState(
-    /** The left resort's day over: away ends here. */
+    /** away_end_after_close_min after the left resort's lifts close: away ends here. */
     val endsAt: Long,
     /** When the next coarse location is due. */
     val nextAt: Long,
@@ -17,9 +17,17 @@ data class AwayState(
     val spotSince: Long = 0,
     /** The last position sent, for pings the tracker makes in between. */
     val last: Fix? = null,
+    /** The left resort (boundary included) as saved text, to measure how far past it the phone is. */
+    val resortJson: String? = null,
+    /** The previous usable location, for a speed when the phone gives none. */
+    val prev: Fix? = null,
+    /** The previous usable location was fast and far (open road). */
+    val prevRoad: Boolean = false,
+    /** The location stream's current period. */
+    val intervalMs: Long = 0,
 )
 
-enum class AwayEnd { DAY_OVER, STILL, LOW_BATTERY }
+enum class AwayEnd { TIME_UP, STILL, TOO_FAR, LOW_BATTERY }
 
 sealed class AwayStep {
     /** Send a live ping with this position, keep going. */
@@ -33,28 +41,59 @@ sealed class AwayStep {
 }
 
 object AwayRules {
-    /** Away after leaving a resort whose day ends at [dayOverAt]; null when that day is already over. */
-    fun begin(now: Long, dayOverAt: Long, tun: Tunables): AwayState? =
-        if (dayOverAt <= now) null else AwayState(endsAt = dayOverAt, nextAt = now + tun.awayPingIntervalMs)
+    /** When away ends for a resort whose day over is [dayOverAt]: away_end_after_close_min after its lifts close. */
+    fun endsAt(dayOverAt: Long, tun: Tunables): Long =
+        dayOverAt - tun.dayOverAfterMin * 60_000 + tun.awayEndAfterCloseMin * 60_000
 
-    /** An end that needs no location: day over or low battery. */
+    /** Away until [endsAt]; null when that is already past. */
+    fun begin(now: Long, endsAt: Long, tun: Tunables, resortJson: String? = null): AwayState? =
+        if (endsAt <= now) null else AwayState(
+            endsAt = endsAt,
+            nextAt = now + tun.awayPingIntervalMs,
+            resortJson = resortJson,
+            intervalMs = tun.awayPingIntervalMs,
+        )
+
+    /** An end that needs no location: time up or low battery. */
     fun endBefore(s: AwayState, now: Long, battery: Battery?, tun: Tunables): AwayEnd? = when {
-        now >= s.endsAt -> AwayEnd.DAY_OVER
+        now >= s.endsAt -> AwayEnd.TIME_UP
         battery != null && !battery.charging && battery.percent <= tun.batteryLowPct -> AwayEnd.LOW_BATTERY
         else -> null
     }
 
-    /** One coarse location arrived (or none, [fix] null) at [now]. */
-    fun onLocation(s: AwayState, fix: Fix?, now: Long, battery: Battery?, tun: Tunables): AwayStep {
+    /** Speed at [fix]: the phone's own, else from the previous location. */
+    fun speed(prev: Fix?, fix: Fix): Double? {
+        fix.spd?.takeIf { it.isFinite() && it >= 0 }?.let { return it }
+        if (prev == null || fix.t <= prev.t) return null
+        return distanceM(prev, fix) / ((fix.t - prev.t) / 1000.0)
+    }
+
+    /**
+     * One coarse location arrived (or none, [fix] null) at [now]. [left] is
+     * the left resort; without a usable boundary the distance rules don't apply.
+     */
+    fun onLocation(s: AwayState, fix: Fix?, now: Long, battery: Battery?, tun: Tunables, left: ResortInfo? = null): AwayStep {
         endBefore(s, now, battery, tun)?.let { return AwayStep.End(it) }
-        val next = s.copy(nextAt = now + tun.awayPingIntervalMs)
         val acc = fix?.acc
-        if (fix == null || acc == null || !acc.isFinite() || acc > tun.awayMaxAccuracyM) return AwayStep.Skip(next)
+        if (fix == null || acc == null || !acc.isFinite() || acc > tun.awayMaxAccuracyM) {
+            return AwayStep.Skip(s.copy(nextAt = now + s.intervalMs.takeIf { it > 0 }.let { it ?: tun.awayPingIntervalMs }))
+        }
+        val past = left?.pastEdgeM(fix.lat, fix.lon)
+        if (past != null && past > tun.awayMaxKm * 1000) return AwayStep.End(AwayEnd.TOO_FAR)
         val spot = s.spot
         val moved = spot == null || distanceM(spot, fix) > tun.awayStillM
-        val kept = if (moved) next.copy(spot = fix, spotSince = now) else next
-        if (!moved && now - kept.spotSince >= tun.awayStillMin * 60_000) return AwayStep.End(AwayEnd.STILL)
-        return AwayStep.Ping(kept.copy(last = fix), fix)
+        if (!moved && now - s.spotSince >= tun.awayStillMin * 60_000) return AwayStep.End(AwayEnd.STILL)
+        val v = speed(s.prev, fix)
+        val road = v != null && v >= tun.awayRoadSpeedMps && past != null && past > tun.awayNearKm * 1000
+        val interval = if (road && s.prevRoad) tun.awayRoadIntervalMs else tun.awayPingIntervalMs
+        val kept = (if (moved) s.copy(spot = fix, spotSince = now) else s).copy(
+            nextAt = now + interval,
+            last = fix,
+            prev = fix,
+            prevRoad = road,
+            intervalMs = interval,
+        )
+        return AwayStep.Ping(kept, fix)
     }
 
     /**
@@ -69,5 +108,5 @@ object AwayRules {
 
     /** The last sent position, for a waiting or stopped ping the tracker makes meanwhile; null once stale. */
     fun recent(s: AwayState, now: Long, tun: Tunables): Fix? =
-        s.last?.takeIf { now - it.t <= tun.awayPingIntervalMs * 2 && now < s.endsAt }
+        s.last?.takeIf { now - it.t <= maxOf(tun.awayPingIntervalMs, tun.awayRoadIntervalMs) * 2 && now < s.endsAt }
 }

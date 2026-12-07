@@ -19,12 +19,24 @@ class AwayRulesTest {
         assertEquals(10000L, tun.awayPingIntervalMs)
         assertEquals(2000.0, tun.awayMaxAccuracyM, 0.0)
         assertEquals(400.0, tun.awayStillM, 0.0)
-        assertEquals(30L, tun.awayStillMin)
-        val p = Json.parseTunables(JSONObject("""{"away_ping_interval_ms":300000,"away_max_accuracy_m":1500,"away_still_m":250,"away_still_min":20}"""))
+        assertEquals(15L, tun.awayStillMin)
+        assertEquals(30.0, tun.awayMaxKm, 0.0)
+        assertEquals(60L, tun.awayEndAfterCloseMin)
+        assertEquals(60000L, tun.awayRoadIntervalMs)
+        assertEquals(20.0, tun.awayRoadSpeedMps, 0.0)
+        assertEquals(3.0, tun.awayNearKm, 0.0)
+        val p = Json.parseTunables(JSONObject("""{"away_ping_interval_ms":300000,"away_max_accuracy_m":1500,"away_still_m":250,"away_still_min":20,"away_max_km":10,"away_road_interval_ms":90000}"""))
         assertEquals(300000L, p.awayPingIntervalMs)
         assertEquals(1500.0, p.awayMaxAccuracyM, 0.0)
         assertEquals(250.0, p.awayStillM, 0.0)
         assertEquals(20L, p.awayStillMin)
+        assertEquals(10.0, p.awayMaxKm, 0.0)
+        assertEquals(90000L, p.awayRoadIntervalMs)
+    }
+
+    @Test fun endsAnHourAfterLiftsClose() {
+        // Day over is 90 min after close by default; away ends 60 min after close.
+        assertEquals(dayOver - 30 * 60_000, AwayRules.endsAt(dayOver, tun))
     }
 
     @Test fun beginsOnlyBeforeDayOver() {
@@ -71,10 +83,55 @@ class AwayRulesTest {
 
     @Test fun dayOverAndLowBatteryEndIt() {
         val s = AwayRules.begin(t0, dayOver, tun)!!
-        assertEquals(AwayEnd.DAY_OVER, (AwayRules.onLocation(s, at(dayOver), dayOver, ok, tun) as AwayStep.End).why)
+        assertEquals(AwayEnd.TIME_UP, (AwayRules.onLocation(s, at(dayOver), dayOver, ok, tun) as AwayStep.End).why)
         assertEquals(AwayEnd.LOW_BATTERY, AwayRules.endBefore(s, t0, Battery(tun.batteryLowPct, false), tun))
         assertNull("charging is fine", AwayRules.endBefore(s, t0, Battery(5, true), tun))
         assertNull(AwayRules.endBefore(s, t0, null, tun))
+    }
+
+    /** A 0.02 degree square around 45, -115 with no buffer. */
+    private val left: ResortInfo = run {
+        val ring = listOf(doubleArrayOf(-115.01, 44.99), doubleArrayOf(-114.99, 44.99), doubleArrayOf(-114.99, 45.01), doubleArrayOf(-115.01, 45.01), doubleArrayOf(-115.01, 44.99))
+        ResortInfo("r", "Peak", "America/Boise", "16:00", 0.0, "{}", Area(listOf(listOf(ring))))
+    }
+
+    /** Degrees of longitude for [km] at latitude 45. */
+    private fun dLon(km: Double) = km / (111.32 * Math.cos(Math.toRadians(45.0)))
+
+    @Test fun tooFarPastTheResortEndsIt() {
+        val s = AwayRules.begin(t0, dayOver, tun)!!
+        val near = AwayRules.onLocation(s, at(t0 + 1, lon = -114.99 + dLon(29.0)), t0 + 1, ok, tun, left)
+        assertTrue(near is AwayStep.Ping)
+        val far = AwayRules.onLocation(s, at(t0 + 1, lon = -114.99 + dLon(31.0)), t0 + 1, ok, tun, left)
+        assertEquals(AwayEnd.TOO_FAR, (far as AwayStep.End).why)
+        assertTrue("no boundary, no distance rule", AwayRules.onLocation(s, at(t0 + 1, lon = -114.99 + dLon(31.0)), t0 + 1, ok, tun, null) is AwayStep.Ping)
+    }
+
+    private fun drive(km0: Double, mps: Double?, n: Int, stepS: Long = 10): List<Long> {
+        var s = AwayRules.begin(t0, dayOver, tun)!!
+        var now = t0
+        var km = km0
+        val periods = mutableListOf<Long>()
+        repeat(n) {
+            val f = Fix(t = now, lat = 45.0, lon = -114.99 + dLon(km), spd = mps, acc = 50.0)
+            val step = AwayRules.onLocation(s, f, now, ok, tun, left) as AwayStep.Ping
+            s = step.state
+            periods += s.intervalMs
+            now += stepS * 1000
+            km += (mps ?: 25.0) * stepS / 1000.0
+        }
+        return periods
+    }
+
+    @Test fun openRoadSlowsThePace() {
+        // Fast and far: the second location in a row switches to the road pace.
+        assertEquals(listOf(10000L, 60000L, 60000L), drive(5.0, 25.0, 3))
+        // Speed from the two locations when the phone gives none.
+        assertEquals(listOf(10000L, 10000L, 60000L), drive(5.0, null, 3))
+        // Near the area: always the fast pace.
+        assertEquals(listOf(10000L, 10000L, 10000L), drive(0.5, 25.0, 3))
+        // Slow (a town): fast pace.
+        assertEquals(listOf(10000L, 10000L, 10000L), drive(5.0, 10.0, 3))
     }
 
     @Test fun pingStateAndRiding() {
@@ -94,7 +151,7 @@ class AwayRulesTest {
         val s = AwayState(endsAt = dayOver, nextAt = t0, spot = at(t0), spotSince = t0, last = at(t0 + 5))
         assertEquals(s, Json.parseAway(Json.away(s)))
         assertEquals(at(t0 + 5), AwayRules.recent(s, t0 + 10, tun))
-        assertNull(AwayRules.recent(s, t0 + 3 * tun.awayPingIntervalMs, tun))
+        assertNull(AwayRules.recent(s, t0 + 3 * tun.awayRoadIntervalMs, tun))
     }
 
     @Test fun linkPath() {

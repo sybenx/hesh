@@ -114,7 +114,17 @@ data class Tunables(
     /** Away: staying within this distance of one spot... */
     val awayStillM: Double = 400.0,
     /** ...for this many minutes ends away pings. */
-    val awayStillMin: Long = 30,
+    val awayStillMin: Long = 15,
+    /** Away: this far past the left resort's boundary plus buffer ends it, km. */
+    val awayMaxKm: Double = 30.0,
+    /** Away: ends this many minutes after the left resort's lifts close. */
+    val awayEndAfterCloseMin: Long = 60,
+    /** Away: ping period on open road. */
+    val awayRoadIntervalMs: Long = 60000,
+    /** Away: at or above this speed on the last two locations counts as open road, m/s. */
+    val awayRoadSpeedMps: Double = 20.0,
+    /** Away: within this far past boundary plus buffer, always the fast pace, km. */
+    val awayNearKm: Double = 3.0,
 )
 
 /**
