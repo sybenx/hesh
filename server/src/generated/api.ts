@@ -1638,8 +1638,23 @@ export interface components {
         };
         Segment: {
             rider_id: components["schemas"]["Id"];
-            /** @enum {string} */
-            type: "run" | "lift" | "idle";
+            /**
+             * @description `walk` and `hop` (0.9.4): getting across the ski area under the
+             *     rider's own power. A walk is steady slow progress (about 1.5 to 6
+             *     km/h) on flat, gentle or uphill ground, or at walking pace down a
+             *     groomer. A hop is the same kind of slow stretch with many short
+             *     airs from the phone's jump detection (a snowboarder hopping the
+             *     board across flat snow). Phones listen for jumps only at
+             *     `move_speed_mps` or faster, so slower hopping comes out as a walk.
+             *     Both last a couple of minutes or more and cover over a hundred
+             *     meters, and only happen on the ski area itself: a walk through the
+             *     village stays `idle`. A slow sideslip down a run, an ordinary slow
+             *     run and a wait in a lift line are never a walk or a hop. Neither
+             *     has `osm_id`, `name` or `difficulty`. Clients that do not know a
+             *     type show it like `idle`.
+             * @enum {string}
+             */
+            type: "run" | "lift" | "idle" | "walk" | "hop";
             start: components["schemas"]["TimeMs"];
             end: components["schemas"]["TimeMs"];
             /** @description Matched feature in the resort package. */
@@ -1647,12 +1662,18 @@ export interface components {
             name?: string | null;
             /** @description OSM piste:difficulty of the matched run. */
             difficulty?: string | null;
-            /** @description Descent for runs, climb for lifts (about 0 for a ride down), 0 for idle. */
+            /** @description Descent for runs, climb for lifts (about 0 for a ride down), climb for walks and hops (0 on flat or downhill ground; 0.9.4), 0 for idle. */
             vertical_m: number;
             distance_m: number;
             top_speed_mps: number;
         };
-        /** @description Day totals for one rider. `vertical_m`, `distance_m` and `top_speed_mps` count runs only (not lifts or idle time); `biggest_air_ms` counts jumps during runs. */
+        /**
+         * @description Day totals for one rider. `vertical_m`, `distance_m` and
+         *     `top_speed_mps` count runs only (not lifts, walks, hops or idle
+         *     time); `run_count` and `named_runs` are runs only; `biggest_air_ms`
+         *     counts jumps during runs (the short airs of a hop do not count;
+         *     0.9.4).
+         */
         DayStats: {
             rider_id: components["schemas"]["Id"];
             vertical_m: number;
@@ -1665,7 +1686,10 @@ export interface components {
             /**
              * @description "On snow" time (0.8.0): runs and lifts, plus the waits between
              *     them shorter than 15 minutes (lift lines, regrouping). Longer stops,
-             *     such as lunch, are left out.
+             *     such as lunch, are left out. Walks and hops (0.9.4) between the
+             *     day's first and last run or lift count in full, however long;
+             *     before the first or after the last (walking from or to the car)
+             *     they do not.
              */
             on_snow_ms: number;
         };

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Hesh API",
-    "version": "0.9.3",
+    "version": "0.9.4",
     "summary": "The one contract the server, Android app, iPhone tracker and web map all speak.",
     "description": "JSON over HTTPS. This file is the source of truth: change it first, then the code.\n\nConventions (hold these in every codebase):\n\n- **Times** are integer UTC milliseconds (`t`, `start`, `end`, `taken_at`).\n  They are shown in the resort's timezone.\n- **Dates** (`YYYY-MM-DD`) are local dates in the resort's timezone. A day is\n  a trip plus a local date; it is not stored as its own row.\n- **Units** are SI: meters, meters per second, hPa. Field names say the unit\n  where it is not obvious (`vertical_m`, `top_speed_mps`).\n- **Ids** are UUID strings. Clients generate the ids of devices (at join),\n  batches, events, messages and media, so a retried request never\n  duplicates data. Sending the same id twice returns the original result\n  with `200`.\n- **Points are keyed by rider, source and `t`.** The same fix sent as a live\n  ping and again in a batch, or twice by OwnTracks, is stored once.\n- **Trips build themselves; nobody enters dates.** A trip is one group's\n  ride days at one resort. The server files each point under the resort\n  whose boundary plus buffer contains it, on that resort's local date. A\n  ride day joins the group's latest trip at that resort when that trip's\n  last day is at most `trip_gap_days` earlier; otherwise it starts a new\n  trip. A trip's `start_date` and `end_date` are its first and last ride\n  day. Events and media are filed under the trip the rider is on that\n  day (phones send the session's `resort_id` so this works even before\n  any point arrives). Points outside every resort are accepted and\n  counted as `dropped`; media taken on no ride day is refused at\n  registration (`outside_trip`). Messages are always kept; outside a ride\n  day they have no `trip_id` and are read with `GET /api/messages`.\n- **One bad item never blocks the rest.** Batch endpoints store what they\n  can, count the rest as `rejected`, and answer `200`. `422` is only for a\n  body that cannot be read at all. Clients omit values they do not have or\n  that are invalid (no altitude, a negative speed) instead of sending\n  placeholders.\n- **Auth:** writes need `Authorization: Bearer <rider token>` from\n  `/api/join`. Reads are open; a valid token on a read also returns media\n  from riders whose media is not public.\n- **Media files are fetched through the URLs the server returns**\n  (`preview_url`, `original_url`, `media_zip_url`). For private media those\n  URLs carry their own signature, so `<img>`, `<video>` and download links\n  work with no header. Clients never build media URLs themselves.\n- **Errors** use the `Error` body with a stable `error` code.\n- **Tunables** (timeouts, rates, battery thresholds) come from\n  `/api/tracker/config`, never from constants compiled into the apps, so the\n  test day can retune every phone without a reinstall.\n- **Plain shapes.** Schemas avoid `oneOf` and `allOf` so generated Kotlin,\n  Swift and TypeScript models come out usable. Where a field depends on\n  another (`type`, `kind`, `state`), the rule is in its description.\n"
   },
@@ -3558,8 +3558,11 @@
             "enum": [
               "run",
               "lift",
-              "idle"
-            ]
+              "idle",
+              "walk",
+              "hop"
+            ],
+            "description": "`walk` and `hop` (0.9.4): getting across the ski area under the\nrider's own power. A walk is steady slow progress (about 1.5 to 6\nkm/h) on flat, gentle or uphill ground, or at walking pace down a\ngroomer. A hop is the same kind of slow stretch with many short\nairs from the phone's jump detection (a snowboarder hopping the\nboard across flat snow). Phones listen for jumps only at\n`move_speed_mps` or faster, so slower hopping comes out as a walk.\nBoth last a couple of minutes or more and cover over a hundred\nmeters, and only happen on the ski area itself: a walk through the\nvillage stays `idle`. A slow sideslip down a run, an ordinary slow\nrun and a wait in a lift line are never a walk or a hop. Neither\nhas `osm_id`, `name` or `difficulty`. Clients that do not know a\ntype show it like `idle`.\n"
           },
           "start": {
             "$ref": "#/components/schemas/TimeMs"
@@ -3589,7 +3592,7 @@
           },
           "vertical_m": {
             "type": "number",
-            "description": "Descent for runs, climb for lifts (about 0 for a ride down), 0 for idle."
+            "description": "Descent for runs, climb for lifts (about 0 for a ride down), climb for walks and hops (0 on flat or downhill ground; 0.9.4), 0 for idle."
           },
           "distance_m": {
             "type": "number"
@@ -3601,7 +3604,7 @@
       },
       "DayStats": {
         "type": "object",
-        "description": "Day totals for one rider. `vertical_m`, `distance_m` and `top_speed_mps` count runs only (not lifts or idle time); `biggest_air_ms` counts jumps during runs.",
+        "description": "Day totals for one rider. `vertical_m`, `distance_m` and\n`top_speed_mps` count runs only (not lifts, walks, hops or idle\ntime); `run_count` and `named_runs` are runs only; `biggest_air_ms`\ncounts jumps during runs (the short airs of a hop do not count;\n0.9.4).\n",
         "required": [
           "rider_id",
           "vertical_m",
@@ -3643,7 +3646,7 @@
           },
           "on_snow_ms": {
             "type": "integer",
-            "description": "\"On snow\" time (0.8.0): runs and lifts, plus the waits between\nthem shorter than 15 minutes (lift lines, regrouping). Longer stops,\nsuch as lunch, are left out.\n"
+            "description": "\"On snow\" time (0.8.0): runs and lifts, plus the waits between\nthem shorter than 15 minutes (lift lines, regrouping). Longer stops,\nsuch as lunch, are left out. Walks and hops (0.9.4) between the\nday's first and last run or lift count in full, however long;\nbefore the first or after the last (walking from or to the car)\nthey do not.\n"
           }
         }
       },
