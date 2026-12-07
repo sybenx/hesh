@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.9.9
+  version: 0.9.10
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -366,6 +366,32 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/Invalid" }
+
+  /api/riders/{id}/days:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [read]
+      operationId: getRiderDays
+      summary: Every ride day of one rider with their totals, for All the numbers (0.9.10).
+      description: |
+        Other days and personal bests on a rider's numbers screen. Only for
+        riders of the same group (`404` for a rider of another group or
+        none); people watching through a shared link never see this. Days of
+        hidden resorts are left out unless the caller is an organizer.
+        Heart rate, calories and effort follow the same rules as in the day.
+      security: [{ riderToken: [] }]
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RiderDays" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /api/trips/{id}:
     parameters:
@@ -1384,6 +1410,13 @@ components:
             compare with, and can change it later in their settings. Their own
             numbers (`Day.stats`) still show on their own card and screens.
             Always sent by servers from 0.9.9; absent from older ones.
+        share_heart_rate:
+          type: boolean
+          description: |
+            "Share my heart rate with the group" (0.9.10), on by default.
+            Off, the rider's heart rate, calories and effort
+            (`DayStats.heart_rate_*`, `calories_kcal`, `effort`) go only to
+            the rider themself. Always sent by servers from 0.9.10.
 
     RiderUpdate:
       type: object
@@ -1393,6 +1426,7 @@ components:
         color: { $ref: "#/components/schemas/Color" }
         media_public: { type: boolean }
         compare: { type: boolean, description: "Answer to \"Compare your day with the others?\" (0.9.9)." }
+        share_heart_rate: { type: boolean, description: "Share my heart rate with the group (0.9.10)." }
 
     Group:
       type: object
@@ -2429,6 +2463,44 @@ components:
             day's first and last run or lift count in full, however long;
             before the first or after the last (walking from or to the car)
             they do not.
+        heart_rate_avg_bpm:
+          type: integer
+          description: |
+            From a watch (0.9.10): the day's average heart rate over every
+            imported watch reading filed on this day. Absent when no watch
+            file with heart rate was imported for the day, when the rider
+            turned off `share_heart_rate` (except to the rider themself), and
+            for callers without a token of the rider's group. The same rules
+            hold for every field below.
+        heart_rate_max_bpm: { type: integer, description: "From a watch (0.9.10): the day's top heart rate." }
+        heart_rate_max_t: { $ref: "#/components/schemas/TimeMs", description: "When the top heart rate was read (0.9.10)." }
+        calories_kcal: { type: integer, description: "From a watch (0.9.10): calories the watch counted for its activities that day." }
+        effort:
+          type: number
+          minimum: 0
+          maximum: 5
+          description: |
+            From a watch (0.9.10): how hard the day was, the watch's own
+            training effect from 0 to 5 (the highest of the day's activities).
+
+    RiderDays:
+      type: object
+      required: [rider_id, days]
+      properties:
+        rider_id: { $ref: "#/components/schemas/Id" }
+        days:
+          type: array
+          description: Newest first. Days with no runs are left out.
+          items: { $ref: "#/components/schemas/RiderDay" }
+
+    RiderDay:
+      type: object
+      required: [trip_id, date, resort_name, stats]
+      properties:
+        trip_id: { $ref: "#/components/schemas/Id" }
+        date: { type: string, format: date }
+        resort_name: { type: string }
+        stats: { $ref: "#/components/schemas/DayStats" }
 
     SourceDay:
       type: object
@@ -2664,7 +2736,8 @@ components:
             above stay the merged result (the watch wins where both cover the
             same time) and remain the default everywhere. Empty or absent
             when no rider has both sources. With `since`, covers the same
-            riders as `stats`.
+            riders as `stats`. Only the caller's own entry (0.9.10): it needs
+            a rider token and holds that rider alone; anyone else gets none.
           items: { $ref: "#/components/schemas/DayCompare" }
         last_seen:
           type: array

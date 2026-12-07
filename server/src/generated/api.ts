@@ -228,6 +228,32 @@ export interface paths {
         patch: operations["updateRider"];
         trace?: never;
     };
+    "/api/riders/{id}/days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Every ride day of one rider with their totals, for All the numbers (0.9.10).
+         * @description Other days and personal bests on a rider's numbers screen. Only for
+         *     riders of the same group (`404` for a rider of another group or
+         *     none); people watching through a shared link never see this. Days of
+         *     hidden resorts are left out unless the caller is an organizer.
+         *     Heart rate, calories and effort follow the same rules as in the day.
+         */
+        get: operations["getRiderDays"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/trips/{id}": {
         parameters: {
             query?: never;
@@ -938,6 +964,13 @@ export interface components {
              *     Always sent by servers from 0.9.9; absent from older ones.
              */
             compare?: boolean | null;
+            /**
+             * @description "Share my heart rate with the group" (0.9.10), on by default.
+             *     Off, the rider's heart rate, calories and effort
+             *     (`DayStats.heart_rate_*`, `calories_kcal`, `effort`) go only to
+             *     the rider themself. Always sent by servers from 0.9.10.
+             */
+            share_heart_rate?: boolean;
         };
         RiderUpdate: {
             name?: string;
@@ -945,6 +978,8 @@ export interface components {
             media_public?: boolean;
             /** @description Answer to "Compare your day with the others?" (0.9.9). */
             compare?: boolean;
+            /** @description Share my heart rate with the group (0.9.10). */
+            share_heart_rate?: boolean;
         };
         Group: {
             id: components["schemas"]["Id"];
@@ -2080,6 +2115,38 @@ export interface components {
              *     they do not.
              */
             on_snow_ms: number;
+            /**
+             * @description From a watch (0.9.10): the day's average heart rate over every
+             *     imported watch reading filed on this day. Absent when no watch
+             *     file with heart rate was imported for the day, when the rider
+             *     turned off `share_heart_rate` (except to the rider themself), and
+             *     for callers without a token of the rider's group. The same rules
+             *     hold for every field below.
+             */
+            heart_rate_avg_bpm?: number;
+            /** @description From a watch (0.9.10): the day's top heart rate. */
+            heart_rate_max_bpm?: number;
+            /** @description When the top heart rate was read (0.9.10). */
+            heart_rate_max_t?: components["schemas"]["TimeMs"];
+            /** @description From a watch (0.9.10): calories the watch counted for its activities that day. */
+            calories_kcal?: number;
+            /**
+             * @description From a watch (0.9.10): how hard the day was, the watch's own
+             *     training effect from 0 to 5 (the highest of the day's activities).
+             */
+            effort?: number;
+        };
+        RiderDays: {
+            rider_id: components["schemas"]["Id"];
+            /** @description Newest first. Days with no runs are left out. */
+            days: components["schemas"]["RiderDay"][];
+        };
+        RiderDay: {
+            trip_id: components["schemas"]["Id"];
+            /** Format: date */
+            date: string;
+            resort_name: string;
+            stats: components["schemas"]["DayStats"];
         };
         /** @description One source's own result for a rider-day (0.8.4), from that source's fixes only, with the same processing as the merged day. */
         SourceDay: {
@@ -2288,7 +2355,8 @@ export interface components {
              *     above stay the merged result (the watch wins where both cover the
              *     same time) and remain the default everywhere. Empty or absent
              *     when no rider has both sources. With `since`, covers the same
-             *     riders as `stats`.
+             *     riders as `stats`. Only the caller's own entry (0.9.10): it needs
+             *     a rider token and holds that rider alone; anyone else gets none.
              */
             compare?: components["schemas"]["DayCompare"][];
             /** @description Latest ping per rider. Only for today. */
@@ -2976,6 +3044,30 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["Invalid"];
+        };
+    };
+    getRiderDays: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderDays"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     removeTrip: {
