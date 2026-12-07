@@ -180,7 +180,7 @@ export function DaySummary() {
                       {s.me ? (
                         <button type="button" class="en-group-who" onClick={() => openNumbers(g.rider_id, 'summary')}>{who}</button>
                       ) : <span class="en-group-who">{who}</span>}
-                      {inRank && <span class="en-group-v">{fmt.height(g.vertical_m)} drop</span>}
+                      {inRank && <span class="en-group-v">{fmt.height(g.vertical_m)} downhill</span>}
                       {inRank && <span class="en-bar"><span style={{ width: `${Math.max(4, Math.round((g.vertical_m / top) * 100))}%`, background: r.color }} /></span>}
                     </li>
                   );

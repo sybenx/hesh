@@ -156,7 +156,7 @@ function SideBySide({ id, name }: { id: string; name: string }) {
   if (!a || !b) return null;
   const color = (rid: string) => s.riders.get(rid)?.color ?? '#8a929e';
   const rows: Array<[string, number, number, (x: number) => string]> = [
-    ['Drop', a.vertical_m, b.vertical_m, (x) => fmt.height(x)],
+    ['Downhill', a.vertical_m, b.vertical_m, (x) => fmt.height(x)],
     ['Top speed', a.top_speed_mps, b.top_speed_mps, (x) => fmt.speed(x)],
     ['Runs', a.run_count, b.run_count, (x) => String(x)],
   ];
@@ -216,7 +216,7 @@ export function Bests({ days, title }: { days: RiderDay[]; title: string }) {
   const best = (f: (st: DayStats) => number) => days.reduce((a, d) => (f(d.stats) > f(a.stats) ? d : a), days[0]);
   const rows: Array<[string, string, RiderDay]> = [];
   const sp = best((x) => x.top_speed_mps); rows.push(['Top speed', fmt.speed(sp.stats.top_speed_mps), sp]);
-  const dr = best((x) => x.vertical_m); rows.push(['Most drop in a day', fmt.height(dr.stats.vertical_m), dr]);
+  const dr = best((x) => x.vertical_m); rows.push(['Most downhill in a day', fmt.height(dr.stats.vertical_m), dr]);
   const rn = best((x) => x.run_count); rows.push(['Most runs in a day', String(rn.stats.run_count), rn]);
   const air = best((x) => x.biggest_air_ms ?? 0);
   if ((air.stats.biggest_air_ms ?? 0) >= 300) rows.push(['Biggest air', `${((air.stats.biggest_air_ms ?? 0) / 1000).toFixed(1)} seconds`, air]);
