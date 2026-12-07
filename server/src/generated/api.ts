@@ -894,6 +894,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/device/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * This device's tracker log, so a problem can be seen without the phone in hand (0.9.12).
+         * @description The phone sends its recent tracker log as plain text: a short header
+         *     (app version, phone, tracker state, permissions, settings) and then the
+         *     log lines, newest last. Android sends it when the app opens and from
+         *     its background check, at most once every 30 minutes, and right away
+         *     when the tracker hits a fault.
+         *
+         *     The server keeps only the latest log per device, as a file in its data
+         *     folder (`logs/<rider name>-<device id>.txt`), replaced on every send.
+         *     A body over 512 KiB is refused with `413`; phones send the newest part
+         *     of their log when it is longer. Nothing is stored in the database and
+         *     nothing is shown in the apps or the map.
+         */
+        post: operations["sendDeviceLog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3951,6 +3981,31 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    sendDeviceLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/plain": string;
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["Invalid"];
         };
     };
 }

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.9.11
+  version: 0.9.12
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -1220,6 +1220,35 @@ paths:
       responses:
         "204": { description: "Cleared." }
         "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/device/log:
+    post:
+      tags: [tracking]
+      operationId: sendDeviceLog
+      summary: This device's tracker log, so a problem can be seen without the phone in hand (0.9.12).
+      description: |
+        The phone sends its recent tracker log as plain text: a short header
+        (app version, phone, tracker state, permissions, settings) and then the
+        log lines, newest last. Android sends it when the app opens and from
+        its background check, at most once every 30 minutes, and right away
+        when the tracker hits a fault.
+
+        The server keeps only the latest log per device, as a file in its data
+        folder (`logs/<rider name>-<device id>.txt`), replaced on every send.
+        A body over 512 KiB is refused with `413`; phones send the newest part
+        of their log when it is longer. Nothing is stored in the database and
+        nothing is shown in the apps or the map.
+      security: [{ riderToken: [] }]
+      requestBody:
+        required: true
+        content:
+          text/plain:
+            schema: { type: string, maxLength: 524288 }
+      responses:
+        "204": { description: "Saved." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "422": { $ref: "#/components/responses/Invalid" }
 
 components:
   securitySchemes:
