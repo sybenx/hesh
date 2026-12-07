@@ -4,7 +4,7 @@
 // tapping it makes the map follow them.
 import maplibregl from 'maplibre-gl';
 import type { Rider } from '../api';
-import { isMoving, onFootAt, onFootWord, placeOf, showingLive } from '../derive';
+import { onFootAt, onFootWord, placeOf, shownSpeed, showingLive } from '../derive';
 import { riderNow, type RiderNow } from '../replay';
 import { avatarOf, state, update } from '../store';
 import { fmt, initials, onColor } from '../ui/format';
@@ -63,13 +63,13 @@ function placeName(id: string, now: RiderNow): string {
 }
 
 /** The word under a single dot: speed while moving, else where they are, battery when low, or how long since a stale one was seen. */
-function subOf(id: string, now: RiderNow, live: boolean): { text: string; low: boolean } {
+function subOf(id: string, now: RiderNow, spd: number | null, live: boolean): { text: string; low: boolean } {
   const ls = now.ls;
   if (now.look === 'stale') return { text: live && ls ? fmt.agoShort(ls.t) : now.t ? `at ${fmt.clock(now.t)}` : '', low: false };
   const lowAt = state.tunables?.battery_low_pct ?? 20;
   if (live && ls?.batt != null && ls.batt <= lowAt && !(isMe(id) && state.tracker?.charging)) return { text: `${ls.batt}%`, low: true };
   if (now.look === 'away') return { text: 'Off the slopes', low: false };
-  if (isMoving(now)) return { text: fmt.speed(now.spd), low: false };
+  if (spd != null) return { text: fmt.speed(spd), low: false };
   return { text: placeName(id, now), low: false };
 }
 
@@ -86,7 +86,8 @@ function buildDot(r: Rider): { outer: HTMLDivElement; el: HTMLDivElement } {
   return { outer, el };
 }
 
-interface Item { id: string; r: Rider; now: RiderNow; x: number; y: number; rank: number }
+/** `spd`: the speed its label shows (shownSpeed), null for none. */
+interface Item { id: string; r: Rider; now: RiderNow; spd: number | null; x: number; y: number; rank: number }
 
 export function drawRiders() {
   if (!map) return;
@@ -96,8 +97,9 @@ export function drawRiders() {
     const now = riderNow(id);
     if (!now.pos) continue;
     const p = map.project([now.pos.lon, now.pos.lat]);
-    const rank = (state.selected === id ? 100 : 0) + (isMoving(now) ? 10 : 0) + (now.look === 'riding' ? 5 : now.look === 'stale' ? 0 : 2);
-    items.push({ id, r, now, x: p.x, y: p.y, rank });
+    const spd = shownSpeed(id, now);
+    const rank = (state.selected === id ? 100 : 0) + (spd != null ? 10 : 0) + (now.look === 'riding' ? 5 : now.look === 'stale' ? 0 : 2);
+    items.push({ id, r, now, spd, x: p.x, y: p.y, rank });
   }
   // Merge dots that sit on top of each other. Stale riders and the open
   // rider card's rider stay on their own.
@@ -176,7 +178,7 @@ function drawDot(it: Item, live: boolean) {
   }
   e.marker.setLngLat([now.pos!.lon, now.pos!.lat]);
   const look = now.look;
-  const sub = subOf(id, now, live);
+  const sub = subOf(id, now, it.spd, live);
   const selected = state.selected === id;
   const dim = !!state.selected && !selected;
   const key = [nameOf(r), r.color, avatarOf(r), look, sub.text, sub.low, selected, dim].join('|');
@@ -207,7 +209,7 @@ function drawDot(it: Item, live: boolean) {
  */
 const groupOrder = new Map<string, string[]>();
 
-const bySpeed = (a: Item, b: Item) => (b.now.spd ?? -1) - (a.now.spd ?? -1) || a.r.name.localeCompare(b.r.name);
+const bySpeed = (a: Item, b: Item) => (b.spd ?? -1) - (a.spd ?? -1) || a.r.name.localeCompare(b.r.name);
 
 function orderOf(k: string, c: Item[]): string[] {
   const had = groupOrder.get(k);
@@ -250,9 +252,9 @@ function drawGroup(c: Item[], live: boolean): string {
   e.marker.setLngLat([lon, lat]);
   const shown = members.slice(0, MAX_FACES);
   const more = members.length - shown.length;
-  const speeds = members.filter((m) => isMoving(m.now));
+  const speeds = members.filter((m) => m.spd != null);
   const riding = members.some((m) => m.now.look === 'riding');
-  const key = [live, riding, !!state.tv, ...members.map((m) => `${m.r.color}|${avatarOf(m.r)}|${m.r.name}|${isMoving(m.now) ? fmt.speedParts(m.now.spd).n : ''}`)].join(';');
+  const key = [live, riding, !!state.tv, ...members.map((m) => `${m.r.color}|${avatarOf(m.r)}|${m.r.name}|${m.spd != null ? fmt.speedParts(m.spd).n : ''}`)].join(';');
   e.marker.getElement().style.zIndex = '12';
   if (key === e.key) return k;
   e.key = key;
@@ -265,9 +267,9 @@ function drawGroup(c: Item[], live: boolean): string {
   // One of them moving: their name and speed, then the others ("Theo 20 mph · Jun"). More: a color dot and speed each.
   const still = members.filter((m) => m !== speeds[0]).map((m) => nameOf(m.r));
   const tag = speeds.length === 1
-    ? `<b>${esc(nameOf(speeds[0].r))}</b><i>${esc(fmt.speed(speeds[0].now.spd))}</i><b>· ${esc(still.length > 2 ? `${still[0]} +${still.length - 1}` : listNames(still))}</b>`
+    ? `<b>${esc(nameOf(speeds[0].r))}</b><i>${esc(fmt.speed(speeds[0].spd))}</i><b>· ${esc(still.length > 2 ? `${still[0]} +${still.length - 1}` : listNames(still))}</b>`
     : speeds.length
-    ? `<span class="rgroup-speeds">${speeds.map((m) => `<span><i style="background:${m.r.color}"></i><b>${fmt.speedParts(m.now.spd).n}</b></span>`).join('')}</span><i class="u">${fmt.speedParts(0).unit}</i>`
+    ? `<span class="rgroup-speeds">${speeds.map((m) => `<span><i style="background:${m.r.color}"></i><b>${fmt.speedParts(m.spd).n}</b></span>`).join('')}</span><i class="u">${fmt.speedParts(0).unit}</i>`
     : `<span class="rgroup-names">${esc(listNames(members.map((m) => nameOf(m.r))))}</span>`;
   el.innerHTML = `<div class="rgroup-pulse"></div><div class="rgroup-bg"></div>${shown.map(face).join('')}${more > 0 ? `<span class="rgroup-face more" style="left:${shown.length * FACE_STEP}px;z-index:0">+${more}</span>` : ''}<div class="rdot-label rgroup-tag">${tag}</div>`;
   return k;

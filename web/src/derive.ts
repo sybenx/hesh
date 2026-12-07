@@ -5,8 +5,8 @@
 import type maplibregl from 'maplibre-gl';
 import type { Segment } from './api';
 import { map } from './map/map';
-import { riderNow, type RiderNow } from './replay';
-import { isLive, state } from './store';
+import { riderNow, speedAround, type RiderNow } from './replay';
+import { isLive, state, viewT } from './store';
 
 /** Speeds under this count as standing still (the server's own movement speed when known). */
 export function movingMps(): number {
@@ -19,6 +19,48 @@ export const showingLive = () => isLive() && !!state.date && state.date === stat
 /** Moving right now (or at the replay time): riding, not stale, faster than walking. */
 export function isMoving(now: RiderNow): boolean {
   return now.look === 'riding' && now.spd != null && now.spd >= movingMps();
+}
+
+/** Once a dot shows a speed, it keeps it until the rider is below this share of the moving speed. */
+const KEEP_SHOWING = 0.6;
+/** How far back a replayed dot looks for whether its speed was showing, and in what steps. */
+const LOOK_BACK_MS = 60_000;
+const LOOK_STEP_MS = 1000;
+/** Live: whether each dot showed a speed last time. */
+const liveShowing = new Map<string, boolean>();
+
+/**
+ * The speed a dot's label shows (m/s), or null to show where the rider is
+ * instead. Steadier than isMoving: in replay it is the average over a few
+ * seconds of track (speedAround), and a rider hovering around the moving
+ * speed doesn't make it blink. The speed shows once they pass the moving
+ * speed and stays until they drop under KEEP_SHOWING of it. In replay that
+ * is worked out from the track before the shown moment, so dragging back and
+ * forth shows the same thing at the same moment.
+ */
+export function shownSpeed(id: string, now: RiderNow): number | null {
+  if (now.look !== 'riding') return null;
+  const on = movingMps(), off = on * KEEP_SHOWING;
+  if (showingLive()) {
+    const v = now.spd;
+    const was = liveShowing.get(id) ?? false;
+    const is = v != null && (v >= on || (was && v >= off));
+    if (is !== was) liveShowing.set(id, is);
+    return is ? v : null;
+  }
+  const tr = state.tracks.get(id);
+  const T = viewT();
+  const v = (tr && speedAround(tr, T)) ?? now.spd;
+  if (v == null || v < off) return null;
+  if (v >= on) return v;
+  if (!tr) return null;
+  // In between: showing if the last time they were outside the band, they were above it.
+  for (let t = T - LOOK_STEP_MS; t >= T - LOOK_BACK_MS; t -= LOOK_STEP_MS) {
+    const s = speedAround(tr, t);
+    if (s == null || s < off) return null;
+    if (s >= on) return v;
+  }
+  return null;
 }
 
 /** The segment (run or lift) a rider was on at time t, if any. */

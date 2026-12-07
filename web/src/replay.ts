@@ -39,6 +39,34 @@ export function trackAt(tr: RiderTrack, t: number): At | null {
   };
 }
 
+/**
+ * The rider's average speed over a few seconds of track around t (m/s), or
+ * null with no speeds there. One phone reading on its own jumps around; the
+ * average reads steady, and it is the same for the same moment whether the
+ * replay plays or is dragged. Speeds run straight from one fix to the next;
+ * missing ones are skipped, and so are gaps between fixes too long to join.
+ * No allocations: it runs for every dot on every replay frame.
+ */
+export function speedAround(tr: RiderTrack, t: number, spanMs = 10_000): number | null {
+  const a = t - spanMs / 2, b = t + spanMs / 2;
+  const ts = tr.t, vs = tr.spd;
+  let i = idxAt(ts, a);
+  if (i < 0) i = 0;
+  let sum = 0, dur = 0;
+  for (; i + 1 < ts.length && ts[i] < b; i++) {
+    const t0 = ts[i], t1 = ts[i + 1];
+    if (t1 <= t0 || t1 - t0 > GAP_MS) continue;
+    const v0 = vs[i] ?? vs[i + 1], v1 = vs[i + 1] ?? vs[i];
+    if (v0 == null || v1 == null) continue;
+    const lo = t0 > a ? t0 : a, hi = t1 < b ? t1 : b;
+    if (hi <= lo) continue;
+    // The average of a straight line over [lo, hi] is its value halfway.
+    sum += (v0 + ((v1 - v0) * ((lo + hi) / 2 - t0)) / (t1 - t0)) * (hi - lo);
+    dur += hi - lo;
+  }
+  return dur > 0 ? sum / dur : null;
+}
+
 export interface RiderNow {
   pos: { lon: number; lat: number } | null;
   look: Look;
