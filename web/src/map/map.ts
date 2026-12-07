@@ -48,6 +48,13 @@ export function createMap(container: HTMLElement): MLMap {
   map.touchZoomRotate.enableRotation();
   map.on('movestart', (e) => { if ((e as { originalEvent?: Event }).originalEvent) { userMoved = true; userMoves++; touchedAt = performance.now(); } });
   map.on('move', (e) => { if ((e as { originalEvent?: Event }).originalEvent) touchedAt = performance.now(); });
+  // 3D on but the map laid flat: MapLibre draws every label on the 3D ground
+  // too big (about 1.3x on Vail's town streets at zoom 16, even looking
+  // straight down), and flat there is nothing 3D to see. So the ground comes
+  // off while the map is flat and goes back as soon as it tilts. 3D itself
+  // (hasTerrain, the 3D switch) stays on.
+  map.on('pitchstart', () => groundForPitch(true));
+  map.on('moveend', () => groundForPitch(false));
   map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
   (window as unknown as { corduroyMap: MLMap }).corduroyMap = map; // handy for debugging and tests
   return map;
@@ -156,6 +163,17 @@ function turnTerrainOn() {
   map.setSky({ 'sky-color': '#cfe0f3', 'horizon-color': '#eef3f8', 'fog-color': '#eef1f5', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85, 'atmosphere-blend': 0.6 });
   hasTerrain = true;
   changed();
+}
+
+/** Below this tilt the map counts as flat: no 3D ground under it (see createMap). */
+const FLAT_PITCH = 8;
+
+/** With 3D on: the ground under the map while it is tilted (or starting to tilt), none while flat. */
+function groundForPitch(tilting: boolean) {
+  if (!hasTerrain || !map.getSource('terrain')) return;
+  const want = tilting || map.getPitch() >= FLAT_PITCH;
+  if (want && !map.getTerrain()) map.setTerrain({ source: 'terrain', exaggeration: TERRAIN_EXAGGERATION });
+  else if (!want && map.getTerrain()) map.setTerrain(null);
 }
 
 /** 3D on or off, remembered on this device. Off is a flat map (still shaded). */
