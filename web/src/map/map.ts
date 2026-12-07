@@ -269,7 +269,8 @@ export async function showResort(pkg: ResortPackage) {
       // First visit: turn to face up the mountain, unless the viewer moved.
       if (userMoved || (f?.bearing ?? null) === before) return;
       // Following someone: turn to face up the mountain around them instead.
-      if (followingSomeone()) { if (f) { map.easeTo({ bearing: f.bearing, duration: 700, freezeElevation: true }); map.once('moveend', () => follow.again()); } return; }
+      // Not while the replay plays: the camera never turns mid-run.
+      if (followingSomeone()) { if (f && !state.playing) { map.easeTo({ bearing: f.bearing, duration: 700, freezeElevation: true }); map.once('moveend', () => follow.again()); } return; }
       if (held === 'overview') fitResort(true);
     }).catch((e) => console.warn('heights', e));
   }

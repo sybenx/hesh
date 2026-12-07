@@ -13,6 +13,7 @@
 //
 // The zoom goes with speed: close in when they are slow or standing, wider
 // when they are flying, with room ahead of them in the way they are going.
+import maplibregl from 'maplibre-gl';
 import { showingLive } from '../derive';
 import { idxAt, riderNow } from '../replay';
 import { isLive, state, update, viewT } from '../store';
@@ -190,6 +191,8 @@ function offset(p: { lon: number; lat: number }, east: number, north: number): [
 /** Keep the followed riders in view. Called on every change; moves only when they moved. */
 export function applyFollow(first = false) {
   if (!map || !state.following || !state.followIds.length) return;
+  if (state.playing) { replayCamera(first); return; }
+  cam = null;
   const pts: [number, number][] = [];
   const here: { lon: number; lat: number }[] = [];
   let fast = 0;
@@ -230,12 +233,122 @@ export function applyFollow(first = false) {
     return Math.min(now, fit + zoomNudge);
   });
   if (!f) return;
-  if (state.playing && !first) {
-    // Replay moves every frame: follow straight on, the zoom gliding.
-    map.jumpTo({ center: f.center, zoom: now + (f.zoom - now) * 0.06 });
+  map.easeTo({ center: f.center, zoom: f.zoom, duration: first ? 800 : 900, freezeElevation: true });
+}
+
+// ---------------------------------------------------------------- the replay camera
+//
+// Playing (the day's highlights, or Play): a calm camera, like a steady
+// follow shot. It glides after a point a little ahead of the riders, eased
+// over about a second, so the riders sit still on screen while the mountain
+// slides by. One zoom for a whole run (out only if someone would leave the
+// screen, never in), never turning, and one smooth glide to the next run.
+
+/** How quickly the camera catches up with where it's going (real seconds). */
+const CAM_EASE_S = 0.9;
+const ZOOM_EASE_S = 1.6;
+/** The riders' heading and speed: over this much of their track. */
+const PACE_MS = 20_000;
+/** Moving to the next run. */
+const GLIDE_MS = 1100;
+/** A jump in the replay clock bigger than this is a cut to another moment. */
+const CUT_MS = 90_000;
+
+let cam: { x: number; y: number; z: number; zWant: number; t: number; T: number; rate: number; shot: string; outAt: number; glideUntil: number } | null = null;
+
+/** The followed riders now, with where they're heading (mercator per track ms) and how fast (m/s, the run's average). */
+function riders(T: number) {
+  const out: { x: number; y: number; vx: number; vy: number; lon: number; lat: number; spd: number; seg: number }[] = [];
+  for (const id of state.followIds) {
+    const n = riderNow(id);
+    const tr = state.tracks.get(id);
+    if (!n.pos || !tr) continue;
+    const m = maplibregl.MercatorCoordinate.fromLngLat([n.pos.lon, n.pos.lat]);
+    const j = Math.max(0, idxAt(tr.t, T - PACE_MS));
+    const back = maplibregl.MercatorCoordinate.fromLngLat([tr.lon[j], tr.lat[j]]);
+    const dt = T - tr.t[j];
+    // The one starting now over the one just ending (a run starts where the lift ends).
+    const g = (state.segments.get(id) ?? []).find((x) => x.type !== 'idle' && x.start <= T && T < x.end);
+    const spd = g && g.end > g.start ? g.distance_m / ((g.end - g.start) / 1000) : (n.spd ?? 0);
+    out.push({ x: m.x, y: m.y, vx: dt > 1000 ? (m.x - back.x) / dt : 0, vy: dt > 1000 ? (m.y - back.y) / dt : 0, lon: n.pos.lon, lat: n.pos.lat, spd, seg: g?.start ?? 0 });
+  }
+  return out;
+}
+
+/** The zoom for a shot: room around them for the run's pace, all of them in view. */
+function shotZoom(rs: ReturnType<typeof riders>): number {
+  const spd = Math.max(...rs.map((r) => r.spd));
+  const room = Math.max(MIN_ROOM_M, Math.min(MAX_ROOM_M, ROOM_M + spd * ROOM_PER_MPS));
+  const pts: [number, number][] = [];
+  for (const r of rs) pts.push([r.lon, r.lat], offset(r, -room, -room), offset(r, room, room));
+  const f = frameRotated(pts, map.getBearing(), MAX_ZOOM);
+  return f ? Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, f.zoom)) : map.getZoom();
+}
+
+/** Anyone at the very edge of the free area. */
+function nearEdge(rs: ReturnType<typeof riders>): boolean {
+  const pad = uiPadding();
+  const c = map.getContainer();
+  const w = c.clientWidth - pad.left - pad.right, h = c.clientHeight - pad.top - pad.bottom;
+  return rs.some((r) => {
+    const p = map.project([r.lon, r.lat]);
+    return p.x < pad.left + w * 0.06 || p.x > pad.left + w * 0.94 || p.y < pad.top + h * 0.06 || p.y > pad.top + h * 0.94;
+  });
+}
+
+/** The map's center that puts this point in the middle of the free area at this zoom. */
+function centerFor(x: number, y: number, z: number): maplibregl.LngLat | null {
+  const ll = new maplibregl.MercatorCoordinate(x, y).toLngLat();
+  const f = frameRotated([[ll.lng, ll.lat], [ll.lng, ll.lat]], map.getBearing(), 22, () => z);
+  return f?.center ?? null;
+}
+
+function replayCamera(first: boolean) {
+  const T = viewT();
+  const rs = riders(T);
+  if (!rs.length) return;
+  const nowMs = performance.now();
+  const h = state.highlights;
+  const shot = `${state.followIds.join(',')}|${h && !h.done ? h.i : ''}|${rs[0].seg}`;
+  const mx = rs.reduce((a, r) => a + r.x, 0) / rs.length, my = rs.reduce((a, r) => a + r.y, 0) / rs.length;
+  const vx = rs.reduce((a, r) => a + r.vx, 0) / rs.length, vy = rs.reduce((a, r) => a + r.vy, 0) / rs.length;
+  if (first || !cam || Math.abs(T - cam.T) > CUT_MS) {
+    // A new moment: one glide there, at the zoom for this run.
+    const z = shotZoom(rs);
+    const rate = cam?.rate ?? 20;
+    const lead = CAM_EASE_S * 1000 * rate;
+    const x = mx + vx * lead, y = my + vy * lead;
+    const c = centerFor(x, y, z);
+    cam = { x, y, z, zWant: z, t: nowMs, T, rate, shot, outAt: 0, glideUntil: nowMs + GLIDE_MS };
+    if (c) map.easeTo({ center: c, zoom: z, duration: GLIDE_MS, freezeElevation: true });
     return;
   }
-  map.easeTo({ center: f.center, zoom: f.zoom, duration: first ? 800 : 900, freezeElevation: true });
+  const dt = Math.min(500, Math.max(1, nowMs - cam.t));
+  // How fast the replay runs (track ms per real ms), for how far ahead to aim.
+  if (T > cam.T) cam.rate = cam.rate * 0.9 + Math.min(80, (T - cam.T) / dt) * 0.1;
+  cam.t = nowMs;
+  cam.T = T;
+  if (shot !== cam.shot) {
+    // The next run or lift: its own zoom, eased in.
+    cam.shot = shot;
+    cam.zWant = shotZoom(rs);
+  } else if (nowMs - cam.outAt > 1500 && nearEdge(rs)) {
+    // Someone is about to leave the screen: out a little, never back in during the run.
+    cam.outAt = nowMs;
+    cam.zWant = Math.max(MIN_ZOOM, cam.zWant - 0.4);
+  }
+  // Aim ahead by as much as the easing lags behind, so they stay in the middle.
+  const lead = CAM_EASE_S * 1000 * cam.rate;
+  const tx = mx + vx * lead, ty = my + vy * lead;
+  const a = 1 - Math.exp(-dt / (CAM_EASE_S * 1000));
+  const az = 1 - Math.exp(-dt / (ZOOM_EASE_S * 1000));
+  cam.x += (tx - cam.x) * a;
+  cam.y += (ty - cam.y) * a;
+  cam.z += (cam.zWant - cam.z) * az;
+  // Gliding to this run, or the map turning into 3D: let that finish.
+  if (nowMs < cam.glideUntil || map.isEasing()) return;
+  const c = centerFor(cam.x, cam.y, cam.z);
+  if (c) map.jumpTo({ center: c, zoom: cam.z });
 }
 
 /** Where the viewer is: their own dot when they're out riding now, else the
