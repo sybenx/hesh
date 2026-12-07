@@ -110,9 +110,11 @@ const runLabel = (name: string, g: Segment) => `${name}, ${g.name ?? 'a run'} at
  * blocks; nothing passes any yet. `win` is what the timeline's slider covers;
  * `onScrub` moves the time when a finger slides along the rows.
  */
-export function Everyone({ lo, hi, T, only, marks = [], onPlay, win = null, onScrub }: {
+export function Everyone({ lo, hi, T, only, marks = [], onPlay, win = null, onScrub, focus = null }: {
   lo: number; hi: number; T: number | null; only?: string | null; marks?: StripMark[]; onPlay?: () => void;
   win?: [number, number] | null; onScrub?: (t: number) => void;
+  /** the one rider the slider follows: only their run under the time is ringed */
+  focus?: string | null;
 }) {
   const slid = useRef<{ x: number; on: boolean; moved: boolean } | null>(null);
   const ids = stripRiders(only);
@@ -182,7 +184,7 @@ export function Everyone({ lo, hi, T, only, marks = [], onPlay, win = null, onSc
               <div class="ev-track" style={{ '--c': r.color } as never} onClick={(e) => tapRow(row, e)}>
                 {row.out.map(([a, b]) => <span key={a} class="ev-out" style={{ left: pct(a), width: wid(a, b) }} />)}
                 {row.runs.map((g) => {
-                  const on = showT && g.start <= T! && T! <= g.end;
+                  const on = showT && (!focus || row.id === focus) && g.start <= T! && T! <= g.end;
                   return (
                     <button key={g.start} type="button" class={`ev-run${on ? ' is-on' : ''}`} style={{ left: pct(g.start), width: wid(g.start, g.end) }}
                       aria-label={runLabel(name, g)}

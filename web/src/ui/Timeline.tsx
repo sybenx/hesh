@@ -333,6 +333,7 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
       {win?.who && <div class="tl-win-what">{winWhat(win)}</div>}
       {strip
         ? <Everyone lo={lo} hi={hi} T={live ? null : T} marks={momentMarks()} win={win ? [win.a, win.b] : null}
+          focus={win?.who ?? null}
           onScrub={(t) => { update({ playing: false }); setViewTime(t, true); }} />
         : <div class="tl-ends"><span>{fmt.clock(lo)}</span><span>{today ? 'Now' : fmt.clock(hi)}</span></div>}
     </div>
