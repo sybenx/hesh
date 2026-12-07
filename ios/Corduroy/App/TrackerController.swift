@@ -83,7 +83,7 @@ final class TrackerController: NSObject, ObservableObject {
     private var backgroundUpdates = false
     private var currentAccuracy: CLLocationAccuracy = -1
     private var slcOn = false
-    /// Away pings after leaving a resort (contract 0.9.4): significant-change wakes only, no GPS.
+    /// Away pings after leaving a resort (contract 0.9.4): a 100 m location stream, no GPS.
     private var away: AwayState? {
         didSet {
             guard away != oldValue else { return }
@@ -823,7 +823,11 @@ final class TrackerController: NSObject, ObservableObject {
         let mode: GPSMode = collectingStartFix ? .high : machine.gpsMode
         if mode != gpsMode { log.add("gps", "\(gpsMode.rawValue) -> \(mode.rawValue)") }
         gpsMode = mode
-        switch mode {
+        // Away (0.9.4) with the tracker off: a low-power 100 m stream, no GPS, every ~30 m moved.
+        let awayOnly = mode == .off && away != nil
+        let filter: CLLocationDistance = awayOnly ? 30 : kCLDistanceFilterNone
+        if manager.distanceFilter != filter { manager.distanceFilter = filter }
+        switch awayOnly ? .keepAlive : mode {
         case .off:
             if updating {
                 manager.stopUpdatingLocation()

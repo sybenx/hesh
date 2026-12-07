@@ -19,7 +19,7 @@ final class AwayTests: XCTestCase {
     func begun() -> AwayState? { AwayRules.begin(resortId: TestResort.resortID, dayOverAt: dayOver, now: t0) }
 
     func testDefaultsFromContract() {
-        XCTAssertEqual(t.awayPingInterval, 240_000)
+        XCTAssertEqual(t.awayPingInterval, 10_000)
         XCTAssertEqual(t.awayMaxAccuracy, 2000)
         XCTAssertEqual(t.awayStill, 400)
         XCTAssertEqual(t.awayStillMinutes, 30)
@@ -40,11 +40,11 @@ final class AwayTests: XCTestCase {
         XCTAssertNotNil(p.away)
         XCTAssertEqual(p.resortId, TestResort.resortID)
         // Too soon: nothing.
-        let s2 = AwayRules.step(&a, fix: fixAt(north: 2000, t: t0 + 60_000), context: stoppedCtx(), tunables: t, now: t0 + 60_000)
+        let s2 = AwayRules.step(&a, fix: fixAt(north: 2000, t: t0 + 5_000), context: stoppedCtx(), tunables: t, now: t0 + 5_000)
         XCTAssertNil(s2.ping)
         // Due again, now waiting (auto start): no resort id.
         let w = AwayContext(state: .waiting, reason: nil, battery: nil)
-        let s3 = AwayRules.step(&a, fix: fixAt(north: 4000, t: t0 + 240_000), context: w, tunables: t, now: t0 + 240_000)
+        let s3 = AwayRules.step(&a, fix: fixAt(north: 4000, t: t0 + 10_000), context: w, tunables: t, now: t0 + 10_000)
         XCTAssertEqual(s3.ping?.state, .waiting)
         XCTAssertNil(s3.ping?.reason)
         XCTAssertNil(s3.ping?.resortId)
