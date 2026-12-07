@@ -3,18 +3,25 @@
 // `away_ping_interval_ms` one coarse location goes out as a live ping's `away`, with the current
 // state. Nothing is recorded, batched or sent as a state event.
 //
-// Away ends, with one last live ping without `away`, at the left resort's day over, once the phone
-// has stayed within `away_still_m` of one spot for `away_still_min`, on low battery, or when the
-// rider stops it. It ends silently when a new session starts riding. Pure, so it is unit tested;
+// Pace: `away_ping_interval_ms` near the ski area and when slow; `away_road_interval_ms` on open
+// road (the last two locations both at least `away_road_speed_mps` and farther than `away_near_km`
+// past the left resort's boundary plus buffer). Away ends, with one last live ping without `away`,
+// `away_end_after_close_min` after the left resort's lifts close, once the phone has stayed within
+// `away_still_m` of one spot for `away_still_min`, more than `away_max_km` past the left resort's
+// boundary plus buffer, on low battery, or when the rider stops it. It ends silently when a new session starts riding. Pure, so it is unit tested;
 // the app feeds it locations and the tracker's state, and sends what it returns.
 import Foundation
 
 /// What the app keeps (and saves) while away pings go out.
 struct AwayState: Codable, Equatable {
-    /// The left resort's day over: away ends then.
-    var dayOverAt: Int64
-    /// The resort just left, for `stopped` pings.
-    var resortId: String?
+    /// `away_end_after_close_min` after the left resort's lifts close: away ends then.
+    var endAt: Int64
+    /// The resort just left: its id for `stopped` pings, its boundary for distances.
+    var resort: TrackerResort
+    var resortId: String? { resort.resort.id }
+    /// The last usable location and whether it was at road speed, for the pace.
+    var lastFix: AwayFix?
+    var lastFast = false
     var lastPingAt: Int64?
     /// The last position sent, put on the tracker's own pings meanwhile so they don't end away early.
     var lastAway: Point?
@@ -26,15 +33,17 @@ struct AwayState: Codable, Equatable {
 
 /// Why away ended.
 enum AwayEnd: String, Equatable {
-    case dayOver, still, lowBattery, stopped, riding
+    case closed, still, tooFar, lowBattery, stopped, riding
 }
 
 /// One coarse location for away.
-struct AwayFix: Equatable {
+struct AwayFix: Codable, Equatable {
     var t: Int64
     var lat: Double
     var lon: Double
     var acc: Double?
+    /// The phone's own speed (m/s), when it gave a valid one.
+    var spd: Double? = nil
 
     var point: Point { Point(t: t, lat: lat, lon: lon, alt: nil, p: nil, spd: nil, acc: acc) }
 }
@@ -53,10 +62,34 @@ enum AwayRules {
         var ended: AwayEnd?
     }
 
-    /// Begin (or restart) away after leaving a resort. Nil when its day is already over.
-    static func begin(resortId: String?, dayOverAt: Int64?, now: Int64) -> AwayState? {
-        guard let d = dayOverAt, d > now else { return nil }
-        return AwayState(dayOverAt: d, resortId: resortId)
+    /// Begin (or restart) away after leaving a resort. Nil when it already ended for today, or the
+    /// resort's clock or boundary can't be read.
+    static func begin(resort: TrackerResort?, tunables t: Tunables, now: Int64) -> AwayState? {
+        guard let r = resort, Boundary(geoJSON: r.boundary, bufferM: r.resort.bufferM) != nil else { return nil }
+        let clock = ResortClock(timezone: r.resort.timezone)
+        guard clock.zoneKnown,
+              let end = clock.dayOverAt(dayOf: now, liftsClose: r.resort.liftsClose, afterMin: t.awayEndAfterCloseMin),
+              end > now else { return nil }
+        return AwayState(endAt: end, resort: r)
+    }
+
+    /// Meters past the left resort's boundary plus buffer (0 inside).
+    static func pastArea(_ f: AwayFix, _ st: AwayState) -> Double {
+        guard let b = Boundary(geoJSON: st.resort.boundary, bufferM: st.resort.resort.bufferM) else { return 0 }
+        return max(0, b.distanceOutside(lat: f.lat, lon: f.lon) - b.bufferM)
+    }
+
+    /// The phone's speed, else from the last location.
+    static func speed(_ f: AwayFix, after prev: AwayFix?) -> Double? {
+        if let v = f.spd, v >= 0 { return v }
+        guard let p = prev, f.t > p.t else { return nil }
+        return Geo.distance(lat1: p.lat, lon1: p.lon, lat2: f.lat, lon2: f.lon) / (Double(f.t - p.t) / 1000)
+    }
+
+    /// The current pace (ms): the road pace once the last two locations were both fast and far.
+    static func interval(_ st: AwayState?, tunables t: Tunables) -> Int64 {
+        guard let st, st.lastFast else { return Int64(t.awayPingInterval) }
+        return Int64(t.awayRoadInterval)
     }
 
     /// Checks the end rules and, given a location, sends an away ping when one is due.
@@ -75,12 +108,19 @@ enum AwayRules {
             a = nil
             return Step(ping: nil, ended: .stopped)
         }
-        if now >= st.dayOverAt { return end(&a, .dayOver, c, st, t, now) }
+        if now >= st.endAt { return end(&a, .closed, c, st, t, now) }
         if let b = c.battery, !b.charging, let lvl = b.level, lvl <= t.batteryLowPct {
             return end(&a, .lowBattery, c, st, t, now)
         }
         guard let f = fix, now - f.t <= Mechanics.maxFixAgeMs else { return Step() }
         guard let acc = f.acc, acc <= t.awayMaxAccuracy else { return Step() }
+
+        let past = pastArea(f, st)
+        if past > t.awayMaxKm * 1000 { return end(&a, .tooFar, c, st, t, now) }
+        let fast = past > t.awayNearKm * 1000 && (speed(f, after: st.lastFix).map { $0 >= t.awayRoadSpeed } ?? false)
+        let road = fast && st.lastFast
+        st.lastFast = fast
+        st.lastFix = f
 
         // Still: within away_still_m of one spot for away_still_min.
         if let lat = st.stillLat, let lon = st.stillLon, let since = st.stillSince,
@@ -96,7 +136,7 @@ enum AwayRules {
         }
 
         // Due: a little early is fine, iOS rarely wakes on the dot.
-        let interval = Int64(t.awayPingInterval)
+        let interval = Int64(road ? t.awayRoadInterval : t.awayPingInterval)
         if let last = st.lastPingAt, now - last < interval * 9 / 10 {
             a = st
             return Step()

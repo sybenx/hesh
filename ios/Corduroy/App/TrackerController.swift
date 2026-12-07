@@ -608,9 +608,9 @@ final class TrackerController: NSObject, ObservableObject {
                                       : "back to full rate")
             case .log(let s):
                 log.add("tracker", s)
-            case .leftResort(let id, let dayOverAt):
-                away = AwayRules.begin(resortId: id, dayOverAt: dayOverAt, now: nowMs())
-                if away != nil { log.add("away", "left the resort: a rough location now and then until its day is over") }
+            case .leftResort(let r):
+                if let t = machine.tunables { away = AwayRules.begin(resort: r, tunables: t, now: nowMs()) }
+                if away != nil { log.add("away", "left the resort: a rough location now and then") }
             }
         }
         awayStep(nil)
@@ -825,7 +825,8 @@ final class TrackerController: NSObject, ObservableObject {
         gpsMode = mode
         // Away (0.9.4) with the tracker off: a low-power 100 m stream, no GPS, every ~30 m moved.
         let awayOnly = mode == .off && away != nil
-        let filter: CLLocationDistance = awayOnly ? 30 : kCLDistanceFilterNone
+        // On open road the pace is slower, so locations are needed less often too.
+        let filter: CLLocationDistance = awayOnly ? (away?.lastFast == true ? 500 : 30) : kCLDistanceFilterNone
         if manager.distanceFilter != filter { manager.distanceFilter = filter }
         switch awayOnly ? .keepAlive : mode {
         case .off:
@@ -1091,8 +1092,9 @@ final class TrackerController: NSObject, ObservableObject {
         process("fix")
         if away != nil, let l = locations.last, l.horizontalAccuracy >= 0, CLLocationCoordinate2DIsValid(l.coordinate) {
             awayStep(AwayFix(t: Int64((l.timestamp.timeIntervalSince1970 * 1000).rounded()),
-                             lat: l.coordinate.latitude, lon: l.coordinate.longitude, acc: l.horizontalAccuracy))
-            if away == nil { applyHardware() }
+                             lat: l.coordinate.latitude, lon: l.coordinate.longitude, acc: l.horizontalAccuracy,
+                             spd: l.speed >= 0 && l.speedAccuracy >= 0 ? l.speed : nil))
+            applyHardware()  // away may have ended, or moved to or from the road pace
         }
     }
 

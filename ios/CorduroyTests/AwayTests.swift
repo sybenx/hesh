@@ -5,29 +5,81 @@ import XCTest
 final class AwayTests: XCTestCase {
     let t = TestResort.tunables()
     let t0 = ms(2026, 12, 8, 14, 0)
-    let dayOver = ms(2026, 12, 8, 17, 30)
+    /// Lifts close 16:00: away ends an hour later.
+    let closedAt = ms(2026, 12, 8, 17, 0)
 
     func stoppedCtx(_ lvl: Int = 80, charging: Bool = false) -> AwayContext {
         AwayContext(state: .stopped, reason: .boundary, battery: BatteryReading(level: lvl, charging: charging))
     }
 
-    func fixAt(north: Double, east: Double = 10_000, t: Int64, acc: Double = 500) -> AwayFix {
+    /// East 10 km: 8.5 km past Test Peak's boundary plus buffer.
+    func fixAt(north: Double, east: Double = 10_000, t: Int64, acc: Double = 500, spd: Double? = nil) -> AwayFix {
         let c = TestResort.coord(north: north, east: east)
-        return AwayFix(t: t, lat: c.lat, lon: c.lon, acc: acc)
+        return AwayFix(t: t, lat: c.lat, lon: c.lon, acc: acc, spd: spd)
     }
 
-    func begun() -> AwayState? { AwayRules.begin(resortId: TestResort.resortID, dayOverAt: dayOver, now: t0) }
+    func begun() -> AwayState? { AwayRules.begin(resort: TestResort.trackerResort(), tunables: t, now: t0) }
 
     func testDefaultsFromContract() {
         XCTAssertEqual(t.awayPingInterval, 10_000)
         XCTAssertEqual(t.awayMaxAccuracy, 2000)
         XCTAssertEqual(t.awayStill, 400)
-        XCTAssertEqual(t.awayStillMinutes, 30)
+        XCTAssertEqual(t.awayStillMinutes, 15)
+        XCTAssertEqual(t.awayMaxKm, 30)
+        XCTAssertEqual(t.awayEndAfterCloseMin, 60)
+        XCTAssertEqual(t.awayRoadInterval, 60_000)
+        XCTAssertEqual(t.awayRoadSpeed, 20)
+        XCTAssertEqual(t.awayNearKm, 3)
     }
 
-    func testNoAwayAfterDayOver() {
-        XCTAssertNil(AwayRules.begin(resortId: nil, dayOverAt: dayOver, now: dayOver))
-        XCTAssertNil(AwayRules.begin(resortId: nil, dayOverAt: nil, now: t0))
+    func testNoAwayAfterItsEnd() {
+        XCTAssertNil(AwayRules.begin(resort: TestResort.trackerResort(), tunables: t, now: closedAt))
+        XCTAssertNil(AwayRules.begin(resort: nil, tunables: t, now: t0))
+        XCTAssertEqual(begun()?.endAt, closedAt)
+    }
+
+    func testTooFarEnds() {
+        var a = begun()
+        // 32 km east: past 30 km beyond boundary plus buffer.
+        let s = AwayRules.step(&a, fix: fixAt(north: 0, east: 32_000, t: t0), context: stoppedCtx(), tunables: t, now: t0)
+        XCTAssertEqual(s.ended, .tooFar)
+        XCTAssertNotNil(s.ping)
+        XCTAssertNil(s.ping?.away)
+        XCTAssertNil(a)
+    }
+
+    func testRoadPaceNeedsTwoFastFarFixes() {
+        var a = begun()
+        var now = t0
+        XCTAssertNotNil(AwayRules.step(&a, fix: fixAt(north: 0, t: now, spd: 25), context: stoppedCtx(), tunables: t, now: now).ping)
+        // Second fast far fix: road pace now, so 10 s later is not due.
+        now += 10_000
+        XCTAssertNil(AwayRules.step(&a, fix: fixAt(north: 250, t: now, spd: 25), context: stoppedCtx(), tunables: t, now: now).ping)
+        XCTAssertEqual(AwayRules.interval(a, tunables: t), 60_000)
+        now += 50_000
+        XCTAssertNotNil(AwayRules.step(&a, fix: fixAt(north: 1500, t: now, spd: 25), context: stoppedCtx(), tunables: t, now: now).ping)
+        // Slow again (a town): the fast pace at once.
+        now += 10_000
+        XCTAssertNotNil(AwayRules.step(&a, fix: fixAt(north: 1550, t: now, spd: 5), context: stoppedCtx(), tunables: t, now: now).ping)
+    }
+
+    func testFastPaceNearTheArea() {
+        var a = begun()
+        // East 3 km: 1.5 km past boundary plus buffer, inside away_near_km.
+        var now = t0
+        _ = AwayRules.step(&a, fix: fixAt(north: 0, east: 3_000, t: now, spd: 25), context: stoppedCtx(), tunables: t, now: now)
+        now += 10_000
+        XCTAssertNotNil(AwayRules.step(&a, fix: fixAt(north: 250, east: 3_000, t: now, spd: 25), context: stoppedCtx(), tunables: t, now: now).ping)
+    }
+
+    func testSpeedFromTwoFixesWhenThePhoneGivesNone() {
+        var a = begun()
+        var now = t0
+        _ = AwayRules.step(&a, fix: fixAt(north: 0, t: now), context: stoppedCtx(), tunables: t, now: now)
+        now += 10_000
+        _ = AwayRules.step(&a, fix: fixAt(north: 300, t: now), context: stoppedCtx(), tunables: t, now: now)  // 30 m/s
+        now += 10_000
+        XCTAssertNil(AwayRules.step(&a, fix: fixAt(north: 600, t: now), context: stoppedCtx(), tunables: t, now: now).ping)
     }
 
     func testPingsEveryIntervalWithStateAndAway() {
@@ -40,11 +92,11 @@ final class AwayTests: XCTestCase {
         XCTAssertNotNil(p.away)
         XCTAssertEqual(p.resortId, TestResort.resortID)
         // Too soon: nothing.
-        let s2 = AwayRules.step(&a, fix: fixAt(north: 2000, t: t0 + 5_000), context: stoppedCtx(), tunables: t, now: t0 + 5_000)
+        let s2 = AwayRules.step(&a, fix: fixAt(north: 50, t: t0 + 5_000), context: stoppedCtx(), tunables: t, now: t0 + 5_000)
         XCTAssertNil(s2.ping)
         // Due again, now waiting (auto start): no resort id.
         let w = AwayContext(state: .waiting, reason: nil, battery: nil)
-        let s3 = AwayRules.step(&a, fix: fixAt(north: 4000, t: t0 + 10_000), context: w, tunables: t, now: t0 + 10_000)
+        let s3 = AwayRules.step(&a, fix: fixAt(north: 100, t: t0 + 10_000), context: w, tunables: t, now: t0 + 10_000)
         XCTAssertEqual(s3.ping?.state, .waiting)
         XCTAssertNil(s3.ping?.reason)
         XCTAssertNil(s3.ping?.resortId)
@@ -66,11 +118,12 @@ final class AwayTests: XCTestCase {
         XCTAssertNotNil(a)
     }
 
-    func testEndsAtDayOverWithLastPingWithoutAway() {
+    func testEndsAnHourAfterLiftsCloseWithLastPingWithoutAway() {
         var a = begun()
         _ = AwayRules.step(&a, fix: fixAt(north: 0, t: t0), context: stoppedCtx(), tunables: t, now: t0)
-        let s = AwayRules.step(&a, fix: nil, context: stoppedCtx(), tunables: t, now: dayOver)
-        XCTAssertEqual(s.ended, .dayOver)
+        XCTAssertNil(AwayRules.step(&a, fix: nil, context: stoppedCtx(), tunables: t, now: closedAt - 1).ended)
+        let s = AwayRules.step(&a, fix: nil, context: stoppedCtx(), tunables: t, now: closedAt)
+        XCTAssertEqual(s.ended, .closed)
         XCTAssertNotNil(s.ping)
         XCTAssertNil(s.ping?.away)
         XCTAssertNil(a)
@@ -80,7 +133,7 @@ final class AwayTests: XCTestCase {
         var a = begun()
         var now = t0
         var ended: AwayRules.Step?
-        // Within 400 m of one spot for 30 min.
+        // Within 400 m of one spot for 15 min.
         for i in 0...8 {
             now = t0 + Int64(i) * 240_000
             let s = AwayRules.step(&a, fix: fixAt(north: Double(i % 2) * 100, t: now), context: stoppedCtx(), tunables: t, now: now)
@@ -88,7 +141,8 @@ final class AwayTests: XCTestCase {
         }
         XCTAssertEqual(ended?.ended, .still)
         XCTAssertNil(ended?.ping?.away)
-        XCTAssertGreaterThanOrEqual(now - t0, 30 * 60_000)
+        XCTAssertGreaterThanOrEqual(now - t0, 15 * 60_000)
+        XCTAssertLessThan(now - t0, 20 * 60_000)
         XCTAssertNil(a)
     }
 
@@ -96,7 +150,7 @@ final class AwayTests: XCTestCase {
         var a = begun()
         for i in 0...12 {
             let now = t0 + Int64(i) * 240_000
-            let s = AwayRules.step(&a, fix: fixAt(north: Double(i) * 1000, t: now), context: stoppedCtx(), tunables: t, now: now)
+            let s = AwayRules.step(&a, fix: fixAt(north: Double(i) * 500, t: now), context: stoppedCtx(), tunables: t, now: now)
             XCTAssertNil(s.ended)
         }
         XCTAssertNotNil(a)
@@ -148,12 +202,11 @@ final class AwayTests: XCTestCase {
         XCTAssertNil(h.start())
         h.run(seconds: 400) { _ in (0, 10_000) }
         XCTAssertEqual(h.m.state, .stopped)
-        let left = h.out.compactMap { o -> Int64? in
-            if case .leftResort(let id, let d) = o, id == TestResort.resortID { return d }
+        let left = h.out.compactMap { o -> String? in
+            if case .leftResort(let r) = o { return r?.resort.id }
             return nil
         }
-        XCTAssertEqual(left.count, 1)
-        XCTAssertGreaterThan(left[0], h.now)
+        XCTAssertEqual(left, [TestResort.resortID])
     }
 
     func testAwayEncodes() throws {

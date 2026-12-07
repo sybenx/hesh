@@ -115,6 +115,11 @@ struct Tunables: Codable, Equatable {
     var awayMaxAccuracyM: Double?
     var awayStillM: Double?
     var awayStillMin: Int?
+    var awayMaxKmV: Double?
+    var awayEndAfterCloseMinV: Int?
+    var awayRoadIntervalMs: Int?
+    var awayRoadSpeedMps: Double?
+    var awayNearKmV: Double?
 
     enum CodingKeys: String, CodingKey {
         case fixIntervalMs = "fix_interval_ms"
@@ -153,6 +158,11 @@ struct Tunables: Codable, Equatable {
         case awayMaxAccuracyM = "away_max_accuracy_m"
         case awayStillM = "away_still_m"
         case awayStillMin = "away_still_min"
+        case awayMaxKmV = "away_max_km"
+        case awayEndAfterCloseMinV = "away_end_after_close_min"
+        case awayRoadIntervalMs = "away_road_interval_ms"
+        case awayRoadSpeedMps = "away_road_speed_mps"
+        case awayNearKmV = "away_near_km"
     }
 }
 
@@ -180,7 +190,12 @@ enum TunableDefaults {
     static let awayPingIntervalMs = 10000
     static let awayMaxAccuracyM = 2000.0
     static let awayStillM = 400.0
-    static let awayStillMin = 30
+    static let awayStillMin = 15
+    static let awayMaxKm = 30.0
+    static let awayEndAfterCloseMin = 60
+    static let awayRoadIntervalMs = 60000
+    static let awayRoadSpeedMps = 20.0
+    static let awayNearKm = 3.0
 }
 
 extension Tunables {
@@ -204,6 +219,11 @@ extension Tunables {
     var awayMaxAccuracy: Double { awayMaxAccuracyM ?? TunableDefaults.awayMaxAccuracyM }
     var awayStill: Double { max(0, awayStillM ?? TunableDefaults.awayStillM) }
     var awayStillMinutes: Int { max(1, awayStillMin ?? TunableDefaults.awayStillMin) }
+    var awayMaxKm: Double { max(0, awayMaxKmV ?? TunableDefaults.awayMaxKm) }
+    var awayEndAfterCloseMin: Int { awayEndAfterCloseMinV ?? TunableDefaults.awayEndAfterCloseMin }
+    var awayRoadInterval: Int { max(1000, awayRoadIntervalMs ?? TunableDefaults.awayRoadIntervalMs) }
+    var awayRoadSpeed: Double { awayRoadSpeedMps ?? TunableDefaults.awayRoadSpeedMps }
+    var awayNearKm: Double { max(0, awayNearKmV ?? TunableDefaults.awayNearKm) }
     var autoStartMove: Double { max(100, autoStartMoveM ?? TunableDefaults.autoStartMoveM) }
 
     /// What the jump detector needs, from the server where it says so.
