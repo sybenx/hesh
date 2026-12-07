@@ -39,7 +39,9 @@ info:
       placeholders.
     - **Auth:** writes need `Authorization: Bearer <rider token>` from
       `/api/join`. Reads are open; a valid token on a read also returns media
-      from riders whose media is not public.
+      from riders whose media is not public, and (0.9.4) where riders are
+      after leaving the ski area (`LastSeen.away`). Anyone else, such as
+      someone watching through a shared link, never gets `away`.
     - **Media files are fetched through the URLs the server returns**
       (`preview_url`, `original_url`, `media_zip_url`). For private media those
       URLs carry their own signature, so `<img>`, `<video>` and download links
@@ -142,6 +144,71 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "422": { $ref: "#/components/responses/Invalid" }
         "429": { $ref: "#/components/responses/RateLimited" }
+
+  /api/link:
+    post:
+      tags: [join]
+      operationId: startLink
+      summary: A browser asks to be signed in by a phone already in the group (0.9.4).
+      description: |
+        Scan to sign in, like a messaging app's web version. A browser that
+        has no token (a laptop, a TV) calls this and shows `code` as a QR
+        code of `<map origin>/link/<code>` (the server serves the map there).
+        A signed-in group member's phone scans it, its map opens that URL
+        and calls `/api/link/{code}/approve`. The Android app also opens
+        `hesh://link/<code>` in its own map, for a phone whose browser is
+        not signed in. Meanwhile the browser calls
+        `/api/link/{code}/check` with `secret` every couple of seconds; once
+        approved it gets a token of its own for the approving rider (a new
+        device, platform `web`) and keeps it like any joined device.
+
+        `code` is only a lookup key and may be seen by anyone who can see the
+        screen; only the browser that holds `secret` can collect the token.
+        A link lasts until `expires_at` (about 5 minutes) and is used once.
+      responses:
+        "200":
+          description: Show `code` as a QR code.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LinkStart" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /api/link/{code}/check:
+    parameters:
+      - $ref: "#/components/parameters/LinkCode"
+    post:
+      tags: [join]
+      operationId: checkLink
+      summary: The browser asks whether its link was approved (0.9.4).
+      description: |
+        `waiting` until a phone approves; then `done` with `join`, once. A
+        later check, or one after `expires_at`, gets `404`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkCheck" }
+      responses:
+        "200":
+          description: Still waiting, or done with the new token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LinkStatus" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /api/link/{code}/approve:
+    parameters:
+      - $ref: "#/components/parameters/LinkCode"
+    post:
+      tags: [join]
+      operationId: approveLink
+      summary: A signed-in phone signs the waiting browser in as its own rider (0.9.4).
+      security: [{ riderToken: [] }]
+      responses:
+        "204": { description: "Approved. The browser gets its token at its next check." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /api/me:
     get:
@@ -779,7 +846,8 @@ paths:
         Each SSE frame is `event: <type>` plus `data: <JSON>`, where the JSON is
         a `StreamEvent` whose `type` repeats the event name.
 
-        The token is optional and only adds private media. Browsers send it
+        The token is optional. A token from this group adds private media and
+        `LastSeen.away` (0.9.4); without one, `away` is never sent. Browsers send it
         through `fetch` streaming, since `EventSource` cannot set headers;
         viewers without the code can use plain `EventSource`.
       security: [{}, { riderToken: [] }]
@@ -1139,6 +1207,11 @@ components:
       description: OwnTracks only. Any username; password is the rider token.
 
   parameters:
+    LinkCode:
+      name: code
+      in: path
+      required: true
+      schema: { type: string, minLength: 16, maxLength: 64 }
     GroupId:
       name: group
       in: query
@@ -1391,6 +1464,28 @@ components:
         platform: { $ref: "#/components/schemas/Platform" }
         group: { $ref: "#/components/schemas/Group" }
         group_code: { $ref: "#/components/schemas/GroupCode" }
+
+    LinkStart:
+      type: object
+      required: [code, secret, expires_at]
+      properties:
+        code: { type: string, description: "Goes in the QR code. URL-safe." }
+        secret: { type: string, description: "Kept by the browser for `/check`. Never shown." }
+        expires_at: { $ref: "#/components/schemas/TimeMs" }
+
+    LinkCheck:
+      type: object
+      required: [secret]
+      properties:
+        secret: { type: string, minLength: 1 }
+
+    LinkStatus:
+      type: object
+      required: [state]
+      description: "`join` is present only when `state` is `done`."
+      properties:
+        state: { type: string, enum: [waiting, done] }
+        join: { $ref: "#/components/schemas/JoinResponse" }
 
     # ------------------------------------------------------------ resort + trip
 
@@ -1749,6 +1844,23 @@ components:
             auto start geofence marks the spot the same way, so a rider who
             sleeps near the mountain records from when they head out the
             next morning. Nothing new goes on the wire.
+        - **Away (0.9.4):** after the outside rule stops a real session
+          (`stopped`, reason `boundary`; drive-bys too), the phone keeps the
+          group posted on where it is, with no track: every
+          `away_ping_interval_ms` it takes one coarse location (network or
+          low-power, no GPS window, no barometer, no motion sensor) and
+          sends a live ping with its current state (`stopped` reason
+          `boundary`, or `waiting` when auto start waits again; a phone
+          that has since gone Off sends `stopped` reason `boundary`) and
+          `away` set to that position. Nothing is recorded or batched and
+          no `state` event goes out. A fix worse than `away_max_accuracy_m`
+          is skipped. Away ends, with one last live ping without `away`, at
+          the left resort's day over, when the phone has stayed within
+          `away_still_m` of one spot for `away_still_min` (home, a hotel, a
+          restaurant), on low battery (at or below `battery_low_pct`, not
+          charging), or when the rider stops it (Stop or Cancel); it also
+          ends, silently, when a new session starts riding. The rider is not
+          asked and sees nothing new on the phone.
         - **Watchdog:** if the tracker goes quiet for `watchdog_s`, the phone
           tells the rider tracking stopped. A waiting tracker counts as quiet
           when a waiting check is more than `watchdog_s` late.
@@ -1831,6 +1943,16 @@ components:
             rider is back on the ski area. Back inside the boundary, the rate
             returns to `fix_interval_ms` at the next fix. With low battery the
             slower of the two rates applies.
+        away_ping_interval_ms: { type: integer, default: 240000, description: "Away (0.9.4): one coarse location and live ping this often after leaving the ski area. Platforms may stretch it (Android Doze, iOS)." }
+        away_max_accuracy_m: { type: number, default: 2000, description: "Away (0.9.4): a coarser location is not sent." }
+        away_still_m: { type: number, default: 400, description: "Away (0.9.4): staying within this distance of one spot..." }
+        away_still_min: { type: integer, default: 30, description: "Away (0.9.4): ...for this long ends away pings." }
+        away_hide_after_s:
+          type: integer
+          default: 1800
+          description: |
+            Server side (0.9.4). An `away` position older than this is no
+            longer shown.
         battery_stop_pct: { type: integer, default: 10 }
         jump_min_airtime_ms: { type: integer, default: 250, description: "Shorter free-fall is not a jump." }
         jump_freefall_g: { type: number, default: 0.35, description: "Acceleration magnitude below this (in g) counts as free fall. Jumps are detected only while Riding and moving at least move_speed_mps." }
@@ -1881,6 +2003,13 @@ components:
             Latest fix inside boundary plus buffer. Required while `riding`.
             Otherwise send it only if it is younger than `stale_after_s` and
             inside; never send a fix from outside, and none while `waiting`.
+        away:
+          $ref: "#/components/schemas/Point"
+          description: |
+            Where the phone is after leaving the ski area (0.9.4, see Tunables,
+            Away). Only with `state` `stopped` (reason `boundary`) or
+            `waiting`, never with `fix`. A coarse position is fine. The server
+            shows it live to the group and never stores it as a track point.
       if:
         properties: { state: { const: riding } }
         required: [state]
@@ -2211,6 +2340,15 @@ components:
         fix:
           $ref: "#/components/schemas/Point"
           description: Last position inside the boundary. Absent if none today.
+        away:
+          $ref: "#/components/schemas/Point"
+          description: |
+            Where the rider is after leaving the ski area (0.9.4): the latest
+            `LivePing.away`, younger than `away_hide_after_s`. Sent only to
+            readers whose token is from this group; never to anyone else.
+            The map shows a dot there ("Off the slopes") with no line, no
+            speed and no follow. Gone once the rider rides again, or the
+            phone's last away ping said away ended.
         resort_id:
           $ref: "#/components/schemas/Id"
           description: The rider's session resort (0.8.0). Absent while waiting or when unknown.

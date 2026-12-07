@@ -65,6 +65,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A browser asks to be signed in by a phone already in the group (0.9.4).
+         * @description Scan to sign in, like a messaging app's web version. A browser that
+         *     has no token (a laptop, a TV) calls this and shows `code` as a QR
+         *     code of `<map origin>/link/<code>` (the server serves the map there).
+         *     A signed-in group member's phone scans it, its map opens that URL
+         *     and calls `/api/link/{code}/approve`. The Android app also opens
+         *     `hesh://link/<code>` in its own map, for a phone whose browser is
+         *     not signed in. Meanwhile the browser calls
+         *     `/api/link/{code}/check` with `secret` every couple of seconds; once
+         *     approved it gets a token of its own for the approving rider (a new
+         *     device, platform `web`) and keeps it like any joined device.
+         *
+         *     `code` is only a lookup key and may be seen by anyone who can see the
+         *     screen; only the browser that holds `secret` can collect the token.
+         *     A link lasts until `expires_at` (about 5 minutes) and is used once.
+         */
+        post: operations["startLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/link/{code}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["LinkCode"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The browser asks whether its link was approved (0.9.4).
+         * @description `waiting` until a phone approves; then `done` with `join`, once. A
+         *     later check, or one after `expires_at`, gets `404`.
+         */
+        post: operations["checkLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/link/{code}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["LinkCode"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A signed-in phone signs the waiting browser in as its own rider (0.9.4). */
+        post: operations["approveLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me": {
         parameters: {
             query?: never;
@@ -485,7 +560,8 @@ export interface paths {
          *     Each SSE frame is `event: <type>` plus `data: <JSON>`, where the JSON is
          *     a `StreamEvent` whose `type` repeats the event name.
          *
-         *     The token is optional and only adds private media. Browsers send it
+         *     The token is optional. A token from this group adds private media and
+         *     `LastSeen.away` (0.9.4); without one, `away` is never sent. Browsers send it
          *     through `fetch` streaming, since `EventSource` cannot set headers;
          *     viewers without the code can use plain `EventSource`.
          */
@@ -915,6 +991,22 @@ export interface components {
             group: components["schemas"]["Group"];
             group_code: components["schemas"]["GroupCode"];
         };
+        LinkStart: {
+            /** @description Goes in the QR code. URL-safe. */
+            code: string;
+            /** @description Kept by the browser for `/check`. Never shown. */
+            secret: string;
+            expires_at: components["schemas"]["TimeMs"];
+        };
+        LinkCheck: {
+            secret: string;
+        };
+        /** @description `join` is present only when `state` is `done`. */
+        LinkStatus: {
+            /** @enum {string} */
+            state: "waiting" | "done";
+            join?: components["schemas"]["JoinResponse"];
+        };
         ResortSummary: {
             id: components["schemas"]["Id"];
             name: string;
@@ -1248,6 +1340,23 @@ export interface components {
          *         auto start geofence marks the spot the same way, so a rider who
          *         sleeps near the mountain records from when they head out the
          *         next morning. Nothing new goes on the wire.
+         *     - **Away (0.9.4):** after the outside rule stops a real session
+         *       (`stopped`, reason `boundary`; drive-bys too), the phone keeps the
+         *       group posted on where it is, with no track: every
+         *       `away_ping_interval_ms` it takes one coarse location (network or
+         *       low-power, no GPS window, no barometer, no motion sensor) and
+         *       sends a live ping with its current state (`stopped` reason
+         *       `boundary`, or `waiting` when auto start waits again; a phone
+         *       that has since gone Off sends `stopped` reason `boundary`) and
+         *       `away` set to that position. Nothing is recorded or batched and
+         *       no `state` event goes out. A fix worse than `away_max_accuracy_m`
+         *       is skipped. Away ends, with one last live ping without `away`, at
+         *       the left resort's day over, when the phone has stayed within
+         *       `away_still_m` of one spot for `away_still_min` (home, a hotel, a
+         *       restaurant), on low battery (at or below `battery_low_pct`, not
+         *       charging), or when the rider stops it (Stop or Cancel); it also
+         *       ends, silently, when a new session starts riding. The rider is not
+         *       asked and sees nothing new on the phone.
          *     - **Watchdog:** if the tracker goes quiet for `watchdog_s`, the phone
          *       tells the rider tracking stopped. A waiting tracker counts as quiet
          *       when a waiting check is more than `watchdog_s` late.
@@ -1392,6 +1501,32 @@ export interface components {
              * @default 30000
              */
             off_area_fix_interval_ms: number;
+            /**
+             * @description Away (0.9.4): one coarse location and live ping this often after leaving the ski area. Platforms may stretch it (Android Doze, iOS).
+             * @default 240000
+             */
+            away_ping_interval_ms: number;
+            /**
+             * @description Away (0.9.4): a coarser location is not sent.
+             * @default 2000
+             */
+            away_max_accuracy_m: number;
+            /**
+             * @description Away (0.9.4): staying within this distance of one spot...
+             * @default 400
+             */
+            away_still_m: number;
+            /**
+             * @description Away (0.9.4): ...for this long ends away pings.
+             * @default 30
+             */
+            away_still_min: number;
+            /**
+             * @description Server side (0.9.4). An `away` position older than this is no
+             *     longer shown.
+             * @default 1800
+             */
+            away_hide_after_s: number;
             /** @default 10 */
             battery_stop_pct: number;
             /**
@@ -1458,6 +1593,13 @@ export interface components {
              *     inside; never send a fix from outside, and none while `waiting`.
              */
             fix?: components["schemas"]["Point"];
+            /**
+             * @description Where the phone is after leaving the ski area (0.9.4, see Tunables,
+             *     Away). Only with `state` `stopped` (reason `boundary`) or
+             *     `waiting`, never with `fix`. A coarse position is fine. The server
+             *     shows it live to the group and never stores it as a track point.
+             */
+            away?: components["schemas"]["Point"];
         };
         BatchResult: {
             /** @description Items stored by this request. */
@@ -1744,6 +1886,15 @@ export interface components {
             stale: boolean;
             /** @description Last position inside the boundary. Absent if none today. */
             fix?: components["schemas"]["Point"];
+            /**
+             * @description Where the rider is after leaving the ski area (0.9.4): the latest
+             *     `LivePing.away`, younger than `away_hide_after_s`. Sent only to
+             *     readers whose token is from this group; never to anyone else.
+             *     The map shows a dot there ("Off the slopes") with no line, no
+             *     speed and no follow. Gone once the rider rides again, or the
+             *     phone's last away ping said away ended.
+             */
+            away?: components["schemas"]["Point"];
             /** @description The rider's session resort (0.8.0). Absent while waiting or when unknown. */
             resort_id?: components["schemas"]["Id"];
             /**
@@ -2083,6 +2234,7 @@ export interface components {
         };
     };
     parameters: {
+        LinkCode: string;
         /** @description Group id. Omitted means the server's default group. */
         GroupId: string;
         TripId: string;
@@ -2185,6 +2337,77 @@ export interface operations {
             };
             422: components["responses"]["Invalid"];
             429: components["responses"]["RateLimited"];
+        };
+    };
+    startLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Show `code` as a QR code. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkStart"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    checkLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["LinkCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkCheck"];
+            };
+        };
+        responses: {
+            /** @description Still waiting, or done with the new token. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkStatus"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+        };
+    };
+    approveLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["LinkCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Approved. The browser gets its token at its next check. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     getMe: {
