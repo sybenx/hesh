@@ -2,7 +2,7 @@
 // filed under the resort that contains them, on its local date, which builds
 // the group's trips (see filing.ts); points in no resort are dropped.
 import type { DB, Seq } from './db.js';
-import type { BatchResult, Event, EventIn, LastSeen, LiveActivity, Point, StopReason, TrackerState, Tunables } from './contract.js';
+import type { BatchResult, Event, EventIn, FarReport, Heading, LastSeen, LiveActivity, Point, StopReason, TrackerState, Tunables } from './contract.js';
 import { TUNABLE_DEFAULTS } from './contract.js';
 import { validator } from './contract.js';
 import { haversine } from './geo.js';
@@ -48,6 +48,9 @@ export interface LastSeenRow {
   /** Contract 0.9.4: the latest `LivePing.away` (JSON) and when it arrived. */
   away?: string | null;
   away_at?: number | null;
+  /** Contract 0.9.4: recent `far` reports (JSON array, newest last), and when back at the lodging. */
+  far?: string | null;
+  back_at?: number | null;
   /** When the rider entered `state`; kept across pings in the same state. */
   state_since: number | null;
   /** Why the phone cannot record right now (TrackerFault); cleared by the next ping without one. */
@@ -91,15 +94,15 @@ export class Ingest {
     );
     this.upsertLastSeen = db.prepare(
       `INSERT INTO last_seen (rider_id, t, state, reason, low_power, batt, fix, src, anchor_lat, anchor_lon, moved_at, stale, state_since, fault,
-         resort_id, speed_mps, activity, recording_since, day_over_at, arrived_at, away, away_at)
+         resort_id, speed_mps, activity, recording_since, day_over_at, arrived_at, away, away_at, far, back_at)
        VALUES (@rider_id, @t, @state, @reason, @low_power, @batt, @fix, @src, @anchor_lat, @anchor_lon, @moved_at, 0, @state_since, @fault,
-         @resort_id, @speed_mps, @activity, @recording_since, @day_over_at, @arrived_at, @away, @away_at)
+         @resort_id, @speed_mps, @activity, @recording_since, @day_over_at, @arrived_at, @away, @away_at, @far, @back_at)
        ON CONFLICT(rider_id) DO UPDATE SET t = excluded.t, state = excluded.state, reason = excluded.reason,
          low_power = excluded.low_power, batt = excluded.batt, fix = excluded.fix, src = excluded.src,
          anchor_lat = excluded.anchor_lat, anchor_lon = excluded.anchor_lon, moved_at = excluded.moved_at, stale = 0,
          state_since = excluded.state_since, fault = excluded.fault, resort_id = excluded.resort_id, speed_mps = excluded.speed_mps,
          activity = excluded.activity, recording_since = excluded.recording_since, day_over_at = excluded.day_over_at,
-         arrived_at = excluded.arrived_at, away = excluded.away, away_at = excluded.away_at`,
+         arrived_at = excluded.arrived_at, away = excluded.away, away_at = excluded.away_at, far = excluded.far, back_at = excluded.back_at`,
     );
   }
 
@@ -277,7 +280,7 @@ export class Ingest {
   }
 
   /** A live ping: store its fix as a phone point and update last seen. */
-  live(rider: RiderRow, group: GroupRow, ping: { t?: number; batt: number | null; state: TrackerState; reason?: StopReason; low_power?: boolean; fault?: string; resort_id?: string; fix?: Point; away?: Point }, src: SrcCode): LastSeen {
+  live(rider: RiderRow, group: GroupRow, ping: { t?: number; batt: number | null; state: TrackerState; reason?: StopReason; low_power?: boolean; fault?: string; resort_id?: string; fix?: Point; away?: Point; far?: FarReport; back_home?: boolean }, src: SrcCode): LastSeen {
     const now = Date.now();
     const prev = this.getLastSeen(rider.id);
     let fixJson = prev?.fix ?? null;
@@ -308,11 +311,24 @@ export class Ingest {
     if (ping.away && awayAllowed && validTime(ping.away.t, now) && !(ping.away.acc !== undefined && ping.away.acc > awayMaxAcc)) {
       away = JSON.stringify(ping.away);
       awayAt = now;
-    } else if (!ping.away && ping.state !== 'waiting') {
-      // Riding again, or the phone's last away ping (stopped, no away): the dot goes.
+    } else if ((!ping.away && ping.state !== 'waiting') || ping.far || ping.back_home) {
+      // Riding again, the phone's last away ping (stopped, no away), or far away now: the dot goes.
       away = null;
       awayAt = null;
     }
+    // Far reports (0.9.4): distances only, kept for the heading.
+    const windowMs = (tunAway.heading_window_min ?? (TUNABLE_DEFAULTS.heading_window_min as number)) * 60_000;
+    let far: FarReport[] = prev?.far ? JSON.parse(prev.far) as FarReport[] : [];
+    if (ping.far && awayAllowed && !ping.away && validTime(ping.far.t, now)) {
+      // A new resort to measure to starts the list over.
+      if (far.length && far[far.length - 1].resort_id !== ping.far.resort_id) far = [];
+      far = far.filter((f) => f.t < ping.far!.t && ping.far!.t - f.t <= windowMs).concat([ping.far]).slice(-12);
+    } else if (ping.away || ping.fix || ping.back_home || ping.state === 'riding' || ping.state === 'paused' || (ping.state === 'stopped' && !ping.far)) {
+      far = [];
+    }
+    let backAt = prev?.back_at ?? null;
+    if (ping.back_home && !ping.away && !ping.far) backAt = now;
+    else if (ping.state === 'riding' || ping.state === 'paused' || ping.away || ping.far) backAt = null;
     // Riding at the session resort files the ride day even before a point lands.
     const resort = this.filing.resortById(ping.resort_id);
     if (ping.state === 'riding' && resort) {
@@ -337,6 +353,8 @@ export class Ingest {
       fault: ping.fault ?? null,
       away,
       away_at: awayAt,
+      far: far.length ? JSON.stringify(far) : null,
+      back_at: backAt,
     };
     const tun = this.store.tunables(group);
     const at = Math.min(ping.t ?? now, now);
@@ -509,7 +527,7 @@ export class Ingest {
         state_since: prev?.state === 'stopped' && prev.state_since !== null ? prev.state_since : Math.min(p.t, now),
         fault: null, resort_id: prev?.resort_id ?? null, speed_mps: null, activity: null, recording_since: null, day_over_at: null, arrived_at: null,
       };
-      this.upsertLastSeen.run({ away: null, away_at: null, ...row });
+      this.upsertLastSeen.run({ away: null, away_at: null, far: null, back_at: null, ...row });
       this.broadcastPing(group.id, row, tun, now);
       return;
     }
@@ -531,7 +549,7 @@ export class Ingest {
     };
     const session = this.session(prev, state, Math.min(p.t, now), now);
     Object.assign(row, this.liveFields(state, p, before, this.filing.resortAt(p.lon, p.lat), prev, session.since, tun, now));
-    this.upsertLastSeen.run({ away: null, away_at: null, ...row });
+    this.upsertLastSeen.run({ away: null, away_at: null, far: null, back_at: null, ...row });
     this.broadcastPing(group.id, row, tun, now);
   }
 
@@ -565,6 +583,37 @@ export class Ingest {
 
 export type StaleTunables = Pick<Tunables, 'stale_after_s' | 'paused_stale_after_s' | 'away_hide_after_s'>;
 
+/** Slower than this (m/s) is not steady progress: no time is given. */
+const HEADING_MIN_MPS = 2;
+/** The distance must change by this much (m) before the direction is read from it. */
+const HEADING_MIN_CHANGE_M = 500;
+
+/**
+ * Which way and roughly how long, from recent far reports (0.9.4). Straight
+ * lines and average speed only. [state] gives the direction until the
+ * distance shows it: waiting is on the way, stopped (left) is heading back.
+ */
+export function headingOf(far: FarReport[], state: TrackerState): Heading | null {
+  if (!far.length) return null;
+  const last = far[far.length - 1];
+  const first = far[0];
+  let direction: 'toward' | 'back' = state === 'waiting' ? 'toward' : 'back';
+  const change = last.resort_m - first.resort_m;
+  if (far.length > 1 && Math.abs(change) >= HEADING_MIN_CHANGE_M) direction = change < 0 ? 'toward' : 'back';
+  const out: Heading = { direction, resort_id: last.resort_id, t: last.t };
+  const dt = (last.t - first.t) / 1000;
+  if (far.length > 1 && dt > 0) {
+    if (direction === 'toward') {
+      const v = (first.resort_m - last.resort_m) / dt;
+      if (v >= HEADING_MIN_MPS) out.eta_s = Math.round(last.resort_m / v);
+    } else if (first.lodging_m !== undefined && last.lodging_m !== undefined) {
+      const v = (first.lodging_m - last.lodging_m) / dt;
+      if (v >= HEADING_MIN_MPS) out.eta_s = Math.round(last.lodging_m / v);
+    }
+  }
+  return out;
+}
+
 function inDriveBy(list: Array<[number, number]>, t: number): boolean {
   return list.some(([s, e]) => t >= s && t <= e);
 }
@@ -596,6 +645,12 @@ export function lastSeenView(row: LastSeenRow, tun: StaleTunables, now = Date.no
     const hideMs = (tun.away_hide_after_s ?? (TUNABLE_DEFAULTS.away_hide_after_s as number)) * 1000;
     if (now - row.away_at < hideMs) out.away = JSON.parse(row.away) as Point;
   }
+  if (members && row.far) {
+    const hideMs = (tun.away_hide_after_s ?? (TUNABLE_DEFAULTS.away_hide_after_s as number)) * 1000;
+    const h = headingOf(JSON.parse(row.far) as FarReport[], row.state);
+    if (h && now - row.t < hideMs) out.heading = h;
+  }
+  if (members && row.back_at !== null && row.back_at !== undefined) out.back_at = row.back_at;
   if (row.state === 'riding' && !out.stale) {
     if (row.speed_mps !== null && row.speed_mps !== undefined) out.speed_mps = row.speed_mps;
     if (row.activity) out.activity = JSON.parse(row.activity) as LiveActivity;

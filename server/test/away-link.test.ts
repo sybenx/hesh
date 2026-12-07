@@ -124,3 +124,42 @@ describe('scan to sign in (0.9.4)', () => {
     expect((await t.app.inject({ method: 'POST', url: '/api/link/x/check', payload: { secret: 's' } })).statusCode).toBe(404);
   });
 });
+
+describe('zones (0.9.4)', () => {
+  const snap = async (auth: Record<string, string>) => (await frames(auth, (d) => d.length > 0))[0].last_seen[0];
+
+  it('far away: no position, only which way and roughly how long, to the group only', async () => {
+    const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    const t0 = Date.now() - 20 * 60_000;
+    // Driving to the mountain while waiting: 120 km out, then 100 km out ten minutes later (33 m/s).
+    await live(a.auth, { t: t0, batt: 80, state: 'waiting', far: { t: t0, resort_id: t.resort.id, resort_m: 120_000 } });
+    await live(a.auth, { t: t0 + 600_000, batt: 79, state: 'waiting', far: { t: t0 + 600_000, resort_id: t.resort.id, resort_m: 100_000 } });
+    const ls = await snap(a.auth);
+    expect(ls.away).toBeUndefined();
+    expect(ls.fix).toBeUndefined();
+    expect(ls.heading).toMatchObject({ direction: 'toward', resort_id: t.resort.id });
+    expect(ls.heading.eta_s).toBeGreaterThan(2900);
+    expect(ls.heading.eta_s).toBeLessThan(3100);
+    expect((await snap({})).heading).toBeUndefined();
+    // Riding: the heading goes.
+    await live(a.auth, { t: Date.now(), batt: 78, state: 'riding', resort_id: t.resort.id, fix: { t: Date.now(), lat: IN.lat, lon: IN.lon } });
+    expect((await snap(a.auth)).heading).toBeUndefined();
+  });
+
+  it('heading back gives the time to the lodging, then back home ends it', async () => {
+    const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    const t0 = Date.now() - 10 * 60_000;
+    const far = (dt: number, resort_m: number, lodging_m: number) => live(a.auth, { t: t0 + dt, batt: 70, state: 'stopped', reason: 'boundary', far: { t: t0 + dt, resort_id: t.resort.id, resort_m, lodging_m } });
+    await far(0, 13_000, 9_000);
+    await far(420_000, 17_000, 4_800);
+    const h = (await snap(a.auth)).heading;
+    expect(h.direction).toBe('back');
+    expect(h.eta_s).toBeGreaterThan(400);
+    expect(h.eta_s).toBeLessThan(560);
+    await live(a.auth, { t: Date.now(), batt: 70, state: 'stopped', reason: 'boundary', back_home: true });
+    const ls = await snap(a.auth);
+    expect(ls.heading).toBeUndefined();
+    expect(ls.back_at).toBeGreaterThan(t0);
+    expect((await snap({})).back_at).toBeUndefined();
+  });
+});

@@ -330,6 +330,9 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE last_seen ADD COLUMN away TEXT;
   ALTER TABLE last_seen ADD COLUMN away_at INTEGER;
+  -- Far reports (JSON array, newest last) and when the rider got back to their lodging.
+  ALTER TABLE last_seen ADD COLUMN far TEXT;
+  ALTER TABLE last_seen ADD COLUMN back_at INTEGER;
   `,
 ];
 
