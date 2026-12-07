@@ -19,7 +19,7 @@ function SaveMapButton() {
   const saving = s.saving === pkgKey(pkg);
   return (
     <button class={`btn wide save-offline${saved ? ' done' : ''}`} disabled={saved || saving} onClick={() => void cachePackage(pkg, { announce: true })}>
-      <IconDownload size={18} /> {saved ? 'Map saved for no signal' : saving ? 'Saving map' : `Save map for no signal (${sizeLabel(packageBytes(pkg))})`}
+      {!saving && <IconDownload size={18} />} {saved ? 'Map saved for no signal' : saving ? 'Saving the map for no signal' : `Save map for no signal (${sizeLabel(packageBytes(pkg))})`}
     </button>
   );
 }

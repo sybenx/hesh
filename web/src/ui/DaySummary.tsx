@@ -56,7 +56,10 @@ function DayTracks({ me }: { me: string | null }) {
     return out;
   }, [s.tracksRev, s.tailRev, me]);
   if (!paths) return null;
+  // Whose line is whose: you first, then everyone else in the order drawn.
+  const key = [...paths].reverse().map((p) => ({ id: p.id, color: p.color, name: p.id === me ? 'You' : state.riders.get(p.id)?.name ?? '' })).filter((k) => k.name);
   return (
+    <>
     <svg class="en-day-map" viewBox="0 0 350 150" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
       {paths.map((p) => {
         const mine = !me || p.id === me;
@@ -68,6 +71,12 @@ function DayTracks({ me }: { me: string | null }) {
         );
       })}
     </svg>
+    {key.length > 0 && (
+      <div class="en-day-key">
+        {key.map((k) => <span key={k.id} class={me && k.id !== me ? 'dim' : ''}><i style={{ background: k.color }} />{k.name}</span>)}
+      </div>
+    )}
+    </>
   );
 }
 

@@ -35,7 +35,10 @@ export function HighlightsCard() {
   return (
     <section class="card glass hl-card" aria-label="Highlights">
       <div class="hl-body">
-        <h2 class="hl-title">{titleOf(h.date, s.today)}</h2>
+        <div class="hl-head">
+          <h2 class="hl-title">{titleOf(h.date, s.today)}</h2>
+          {cur && h.list.length > 1 && <small class="hl-count">{h.i + 1} of {h.list.length}</small>}
+        </div>
         {cur && (
           <p class="hl-now" aria-live="polite">
             <span class="hl-avs" aria-hidden="true">

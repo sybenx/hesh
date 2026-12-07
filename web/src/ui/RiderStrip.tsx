@@ -26,7 +26,7 @@ function myWord(): { text: string; tone: Tone } | null {
 }
 
 /** One short word for a rider who is not moving. */
-function wordFor(now: RiderNow, live: boolean): { text: string; tone: Tone } {
+function wordFor(id: string, now: RiderNow, live: boolean): { text: string; tone: Tone } {
   const ls = now.ls;
   if (live && ls) {
     if (ls.stale) return { text: fmt.ago(ls.t), tone: '' };
@@ -43,7 +43,7 @@ function wordFor(now: RiderNow, live: boolean): { text: string; tone: Tone } {
     return { text: 'Riding', tone: '' };
   }
   switch (now.look) {
-    case 'none': return { text: live ? 'Not out yet' : 'Not out', tone: '' };
+    case 'none': return { text: live || state.date === state.today || state.tracks.get(id)?.t.length ? 'Not out yet' : "Didn't ski", tone: '' };
     case 'paused': return { text: 'Paused', tone: '' };
     case 'stopped': return { text: 'Stopped', tone: '' };
     case 'away': return { text: 'Off the slopes', tone: '' };
@@ -82,15 +82,18 @@ export function RiderStrip() {
   // A new rider at the front (fastest now, or my own news) scrolls into view;
   // the browser would otherwise keep the old first chip where it was.
   const first = rows[0]?.r.id ?? null;
+  // Someone cut off at the edge: the strip fades out there, so it reads as more to scroll to.
+  const more = () => { const n = nav.current; if (n) n.classList.toggle('more', n.scrollLeft + n.clientWidth < n.scrollWidth - 4); };
   useLayoutEffect(() => {
     if (first !== firstId.current) {
       firstId.current = first;
       nav.current?.scrollTo({ left: 0 });
     }
+    more();
   });
   if (!rows.length) return s.phase === 'ready' ? <div class="strip strip-empty">Nobody has joined yet</div> : null;
   return (
-    <nav class="strip" aria-label="Riders" ref={nav}>
+    <nav class="strip" aria-label="Riders" ref={nav} onScroll={more}>
       {rows.map(({ r, now, moving }) => {
         const me = r.id === meId;
         const word = me && mine ? mine : null;
@@ -108,7 +111,7 @@ export function RiderStrip() {
             </button>
           );
         }
-        const w = word ?? wordFor(now, live);
+        const w = word ?? wordFor(r.id, now, live);
         return (
           <button key={r.id} class={cls} style={{ '--c': r.color } as never} onClick={() => select(r)}>
             <Avatar r={r} size={36} look={now.look === 'riding' ? undefined : now.look} />

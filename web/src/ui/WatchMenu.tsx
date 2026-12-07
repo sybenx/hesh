@@ -1,6 +1,6 @@
 // Watching: a shared link opens the live map with nothing to join. The top
-// bar ends with Share and, for a watcher, a More button whose menu has Share
-// this map, Get the app, and "Skiing with them? Enter a group code". A rider
+// bar ends with Share and, for a watcher, a More button whose menu has
+// Get the app and "Skiing with them? Join your group". A rider
 // sees their avatar (You) there instead.
 import { update } from '../store';
 import { Avatar, useEscape, useStore } from './common';
@@ -13,7 +13,7 @@ export function TopBarActions() {
   const s = useStore();
   return (
     <>
-      <button type="button" class="en-round" aria-label="Share the mountain" onClick={() => update({ panel: s.panel === 'invite' ? null : 'invite' })}>
+      <button type="button" class="en-round" aria-label="Share the map" onClick={() => update({ panel: s.panel === 'invite' ? null : 'invite' })}>
         <IcShare />
       </button>
       {s.me ? (
@@ -40,16 +40,13 @@ export function WatchMenu() {
     <>
       <div class="en-scrim light" onClick={close} />
       <div class="en-menu glass" role="menu" aria-label="More">
-        <button type="button" role="menuitem" class="en-menu-item" onClick={() => update({ panel: 'invite' })}>
-          <IcShare size={19} /><span><b>Share this map</b><small>Anyone with the link can watch</small></span>
-        </button>
         {!inApp() && (
           <a role="menuitem" class="en-menu-item" href="/welcome">
             <IcDownload /><span><b>Get the app</b><small>Faster, and it works with no signal</small></span>
           </a>
         )}
         <button type="button" role="menuitem" class="en-menu-foot" onClick={() => update({ panel: 'join' })}>
-          Skiing with them? <b>Enter a group code</b>
+          Skiing with them? <b>Join your group</b>
         </button>
       </div>
     </>

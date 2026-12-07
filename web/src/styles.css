@@ -111,6 +111,7 @@ h2, p { margin: 0; }
   overflow-anchor: none;
 }
 .strip::-webkit-scrollbar { display: none; }
+.strip.more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 70px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 70px), transparent); }
 .strip-empty { padding: 16px; color: var(--muted); font-size: 14px; justify-content: center; }
 .chip {
   flex: none; display: flex; align-items: center; gap: 9px;
@@ -288,9 +289,9 @@ h2, p { margin: 0; }
   font-variant-numeric: tabular-nums;
 }
 .slider-marks { position: absolute; left: 0; right: 0; top: 4px; height: 10px; pointer-events: none; }
-.mark { position: absolute; top: 2px; width: 6px; height: 6px; margin-left: -3px; background: var(--c); }
-.mark-msg { border-radius: 50%; }
-.mark-media { border-radius: 1.5px; top: 1px; width: 7px; height: 7px; margin-left: -3.5px; box-shadow: 0 0 0 1.5px #fff; }
+.mark { position: absolute; top: -5px; width: 17px; height: 17px; margin-left: -8.5px; fill: var(--c); filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.25)); }
+/* The time over the thumb only while dragging: the clock above says it otherwise. */
+.slider:not(.is-drag) .slider-bubble { display: none; }
 .tl-ends { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--faint); margin: 1px 0 6px; font-variant-numeric: tabular-nums; }
 
 /* riding-now banner while looking back */
@@ -583,6 +584,8 @@ html.page #ui { position: static; pointer-events: auto; }
 /* the day's highlights, in place of the timeline */
 .hl-body { padding: 14px 14px 12px; }
 .hl-title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+.hl-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.hl-count { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hl-now { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 14.5px; min-width: 0; }
 .hl-avs { display: inline-flex; flex: none; }
 .hl-avs .av + .av { margin-left: -7px; box-shadow: 0 0 0 2px #fff; }
@@ -612,9 +615,10 @@ html.page #ui { position: static; pointer-events: auto; }
 .round:active { opacity: 0.85; }
 .live-word { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 750; letter-spacing: 0.06em; padding: 5px 4px; color: var(--red); }
 .live-word i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: blink 2s ease-in-out infinite; }
-.live-btn.is-lit { padding: 7px 12px 7px 10px; }
+.live-btn.is-lit { padding: 7px 12px 7px 10px; font-size: 13px; letter-spacing: 0; }
+.replay-btn { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 15px 0 12px; flex: none; border-radius: 999px; background: var(--text); color: #fff; font-size: 15px; font-weight: 650; }
+.replay-btn:active { opacity: 0.85; }
 .tl-ends { color: var(--muted); }
-.mark-media { width: 6px; height: 6px; margin-left: -3px; top: 2px; box-shadow: none; }
 .slider-bubble { bottom: 30px; }
 
 /* recording cards (inside the app) */

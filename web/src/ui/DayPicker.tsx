@@ -72,7 +72,7 @@ export function DayPicker() {
               {shown && s.date && (
                 <div class="en-trip-actions">
                   <button type="button" class="en-day-action" onClick={() => update({ panel: 'summary' })}>
-                    <IcStats size={18} />{s.me ? 'See your day' : 'See the day'}
+                    <IcStats size={18} />{s.me ? 'Your day summary' : 'Day summary'}
                   </button>
                   {zip && count > 0 && (
                     <a class="en-day-action" href={zip} download>
@@ -87,7 +87,7 @@ export function DayPicker() {
         })}
         {lookable.length > 0 && (
           <section class="en-trip en-mountains" aria-label="Mountains">
-            <div class="en-trip-head"><b>Mountains</b><small>Look around</small></div>
+            <div class="en-trip-head"><b>Mountain maps</b></div>
             {lookable.map((r) => {
               const on = !s.trip && s.lookResort === r.id;
               return (

@@ -88,7 +88,7 @@ export function statusLine(now: RiderNow, live: boolean): string {
   const ls = now.ls;
   if (!live) {
     if (now.look === 'none') return 'Not out yet';
-    if (now.look === 'stale') return now.t ? `Last seen at ${fmt.clock(now.t)}` : 'Not out';
+    if (now.look === 'stale') return now.t ? `Last seen at ${fmt.clock(now.t)}` : 'Not out yet';
     if (now.look === 'paused') return 'Taking a break';
     if (now.look === 'stopped') return 'Stopped';
     if (now.look === 'away') return 'Off the slopes';

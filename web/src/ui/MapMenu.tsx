@@ -1,14 +1,12 @@
-// The mountain button's menu (MapMenu): how much is open, Hide closed runs,
+// The mountain button's menu (MapMenu): Hide closed runs,
 // Snow, Trail map or Satellite, 3D, the map saved for no signal, the whole mountain.
-import { openStatusPage } from '../live';
 import { fitResort, map, set3d, terrainAvailable } from '../map/map';
 import { setLook } from '../map/snow';
 import { setHideClosed } from '../map/status';
 import { cachePackage, canSaveOffline, packageBytes, pkgKey, sizeLabel } from '../offline';
 import { state, update } from '../store';
 import { useEscape, useStore } from './common';
-import { IconCheck, IconChevron, IconDownload, IconLift } from './icons';
-import { statusUrl } from './RunsLifts';
+import { IconCheck, IconDownload } from './icons';
 
 export function hideClosedRuns(on: boolean) {
   try { localStorage.setItem('corduroy.hideClosed', on ? '1' : '0'); } catch { /* fine */ }
@@ -16,10 +14,10 @@ export function hideClosedRuns(on: boolean) {
   setHideClosed(map, on);
 }
 
-function Switch({ label, hint, on, set }: { label: string; hint: string; on: boolean; set: (on: boolean) => void }) {
+function Switch({ label, hint, on, set }: { label: string; hint?: string; on: boolean; set: (on: boolean) => void }) {
   return (
     <label class="toggle menu-switch">
-      <span><span class="t-main">{label}</span><small>{hint}</small></span>
+      <span><span class="t-main">{label}</span>{hint && <small>{hint}</small>}</span>
       <input type="checkbox" role="switch" checked={on} onChange={(e) => set((e.currentTarget as HTMLInputElement).checked)} />
       <i aria-hidden="true" />
     </label>
@@ -35,7 +33,6 @@ export function MapMenu() {
   const pkg = s.pkg;
   const hasImagery = !!pkg?.files.imagery;
   const st = s.resortStatus && s.resortStatus.resort_id === pkg?.resort.id ? s.resortStatus : null;
-  const url = statusUrl();
   const saved = !!pkg && s.savedPackages.has(pkgKey(pkg));
   const saving = !!pkg && s.saving === pkgKey(pkg);
   const pick = (look: 'snow' | 'flat' | 'satellite') => setLook(map, s.pkg, look);
@@ -43,25 +40,9 @@ export function MapMenu() {
     <>
       <div class="scrim clear" onClick={close} />
       <div class="map-menu glass" role="dialog" aria-label="Map">
-        {st ? (
-          <button class="menu-open" onClick={() => update({ panel: 'status' })}>
-            <span class="menu-open-ico"><IconLift size={19} /></span>
-            <span class="menu-open-text">
-              <b>{st.runs.filter((r) => r.open).length} of {st.runs.length} runs open</b>
-              <small>{st.lifts.filter((l) => l.status === 'open').length} of {st.lifts.length} lifts running</small>
-            </span>
-            <IconChevron size={18} dir="right" />
-          </button>
-        ) : pkg && url ? (
-          <button class="menu-open quiet" onClick={() => { close(); openStatusPage(pkg.resort.id, url); }}>
-            <span class="menu-open-ico"><IconLift size={19} /></span>
-            <span class="menu-open-text"><b>Runs and lifts</b><small>See what's open today</small></span>
-            <IconChevron size={18} dir="right" />
-          </button>
-        ) : null}
         {st && (
           <div class="menu-sep">
-            <Switch label="Hide closed runs" hint="Only what you can ride today" on={s.hideClosed} set={hideClosedRuns} />
+            <Switch label="Hide closed runs" on={s.hideClosed} set={hideClosedRuns} />
           </div>
         )}
         <div class="looks" role="radiogroup" aria-label="Map look">
@@ -78,7 +59,7 @@ export function MapMenu() {
         {pkg && !hasImagery && <p class="hint pad">This map has no satellite photos.</p>}
         {terrainAvailable && (
           <div class="menu-sep top">
-            <Switch label="3D terrain" hint="Tilt with two fingers" on={s.want3d} set={set3d} />
+            <Switch label="3D terrain" on={s.want3d} set={set3d} />
           </div>
         )}
         {pkg && saved && (
@@ -87,9 +68,15 @@ export function MapMenu() {
             <span><b>{pkg.resort.name} is saved</b>The map works with no signal. Dots catch up when you're back online.</span>
           </div>
         )}
-        {pkg && !saved && canSaveOffline() && (
-          <button class="btn wide" disabled={saving} onClick={() => void cachePackage(pkg, { announce: true })}>
-            <IconDownload size={18} /> {saving ? 'Saving map' : `Save for no signal (${sizeLabel(packageBytes(pkg))})`}
+        {pkg && !saved && saving && (
+          <div class="menu-note">
+            <IconDownload size={18} />
+            <span><b>Saving {pkg.resort.name}</b>So the map works with no signal.</span>
+          </div>
+        )}
+        {pkg && !saved && !saving && canSaveOffline() && (
+          <button class="btn wide" onClick={() => void cachePackage(pkg, { announce: true })}>
+            <IconDownload size={18} /> Save for no signal ({sizeLabel(packageBytes(pkg))})
           </button>
         )}
         <button class="menu-row whole" onClick={() => { close(); update({ following: false, followIds: [] }); fitResort(); }}>Show the whole mountain</button>

@@ -1,5 +1,5 @@
-// The day's timeline: back 15 minutes, play or pause the replay, the clock,
-// LIVE, and the slider with chat and photo marks. The slider only moves when
+// The day's timeline: Replay, or play and pause while looking back, the clock,
+// LIVE or Back to live, and the slider with chat and photo marks. The slider only moves when
 // dragged or playing; the right-hand end of today is live.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { finishHighlights, highlightStep } from '../highlights';
@@ -10,10 +10,9 @@ import { isLive, serverNow, state, update, viewT } from '../store';
 import { dayName } from '../time';
 import { useStore } from './common';
 import { fmt } from './format';
-import { IconDownload, IconPause, IconPlay, IconRewind } from './icons';
+import { IconDownload, IconPause, IconPlay } from './icons';
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
-const STEP_MS = 15 * 60_000;
 
 /** Today or a trip day someone can go live from. */
 function canGoLive() {
@@ -26,13 +25,6 @@ export function setViewTime(t: number) {
   const today = state.date === state.today;
   if (today && t >= hi - (hi - lo) * 0.004) update({ viewTime: null, playing: false, following: false });
   else update({ viewTime: Math.round(clamp(t, lo, hi)), following: false });
-}
-
-/** Back 15 minutes (from live too). */
-export function rewind() {
-  const [lo, hi] = dayRange();
-  const T = isLive() && state.date === state.today ? hi : viewT();
-  update({ viewTime: Math.max(lo, Math.round(T - STEP_MS)), following: false, followIds: [] });
 }
 
 /** Play the replay forward until the end of the day (or live). */
@@ -131,7 +123,14 @@ function Slider({ lo, hi, live }: { lo: number; hi: number; live: boolean }) {
       onPointerCancel={() => setDrag(false)}
     >
       <div class="slider-marks" aria-hidden="true">
-        {marks.map((m) => <i key={m.key} class={`mark mark-${m.kind}`} style={{ left: `${m.left * 100}%`, '--c': m.color } as never} />)}
+        {marks.map((m) => (
+          <svg key={m.key} class={`mark mark-${m.kind}`} viewBox="-2 -2 16 16" style={{ left: `${m.left * 100}%`, '--c': m.color } as never}>
+            <circle cx="6" cy="6" r="7.6" fill="#fff" />
+            {m.kind === 'msg'
+              ? <path d="M2 2.5h8a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5.5L3 10.5V8.5H2a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Z" />
+              : <path d="M1.5 4a1 1 0 0 1 1-1h1.6l.9-1.3h2l.9 1.3h1.6a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1Zm4.5 4.6a1.9 1.9 0 1 0 0-3.8 1.9 1.9 0 0 0 0 3.8Z" fill-rule="evenodd" />}
+          </svg>
+        ))}
       </div>
       <div class="slider-track"><div class="slider-fill" style={{ width: `${frac * 100}%` }} /></div>
       <div class="slider-thumb" style={{ left: `${frac * 100}%` }}>
@@ -153,28 +152,25 @@ export function Timeline() {
   let lastT = 0;
   if (quiet) for (const ls of s.lastSeen.values()) lastT = Math.max(lastT, ls.t);
   const clock = quiet && lastT ? fmt.clock(lastT) : fmt.clock(live ? serverNow() : T);
-  const label = s.dayLoading ? 'Loading the day' : quiet && lastT ? 'Last update' : s.date ? dayName(s.date, s.today, 'long') : '';
+  const label = s.dayLoading ? 'Loading the day' : quiet && lastT ? 'Last update' : !live && today ? 'Earlier today' : s.date ? dayName(s.date, s.today, 'long') : '';
   return (
     <div class="tl">
       <div class="tl-head">
         <div class="tl-left">
           {live ? (
-            <button class="round dark" aria-label="Rewind 15 minutes" onClick={rewind}><IconRewind /></button>
+            <button class="replay-btn" onClick={togglePlay}><IconPlay /> Replay</button>
           ) : (
-            <>
-              <button class="round" aria-label="Back 15 minutes" onClick={rewind}><IconRewind /></button>
-              <button class="round dark" aria-label={s.playing ? 'Pause the replay' : 'Play the replay'} aria-pressed={s.playing}
-                onClick={togglePlay}>
-                {s.playing ? <IconPause /> : <IconPlay />}
-              </button>
-            </>
+            <button class="round dark" aria-label={s.playing ? 'Pause the replay' : 'Play the replay'} aria-pressed={s.playing}
+              onClick={togglePlay}>
+              {s.playing ? <IconPause /> : <IconPlay />}
+            </button>
           )}
           <div class="tl-time"><b>{clock}</b><small>{label}</small></div>
         </div>
         {live ? (
           <span class="live-word" aria-label="Showing live"><i />LIVE</span>
         ) : canGoLive() ? (
-          <button class="live-btn is-lit" onClick={() => { update({ playing: false }); goLive(); }} aria-label="Back to live"><i />LIVE</button>
+          <button class="live-btn is-lit" onClick={() => { update({ playing: false }); goLive(); }}><i />Back to live</button>
         ) : null}
       </div>
       <Slider lo={lo} hi={hi} live={live} />
@@ -185,7 +181,7 @@ export function Timeline() {
 
 /**
  * The timeline folded into one row, under Start skiing and the stopped cards:
- * back 15 minutes and the day's slider with its chat and photo marks.
+ * Replay and the day's slider with its chat and photo marks.
  * Touching either goes back in time, and the bottom card opens the full
  * timeline; LIVE brings the card back.
  */
@@ -195,7 +191,7 @@ export function TimelineMini() {
   if (s.phase !== 'ready' || !s.date || !(hi > lo)) return null;
   return (
     <div class="tl-mini">
-      <button class="round small" aria-label="Rewind 15 minutes" onClick={rewind}><IconRewind /></button>
+      <button class="round small" aria-label="Replay the day" onClick={togglePlay}><IconPlay /></button>
       <div class="tl-mini-track" aria-label="Today so far">
         <Slider lo={lo} hi={hi} live />
       </div>
@@ -231,8 +227,8 @@ export function SaveOffer() {
   const saving = s.saving === pkgKey(pkg);
   return (
     <button class="banner glass save-pill" disabled={saving} onClick={() => void cachePackage(pkg, { announce: true })}>
-      <IconDownload size={16} />
-      <span>{saving ? 'Saving map' : `Save map for no signal (${sizeLabel(packageBytes(pkg))})`}</span>
+      {!saving && <IconDownload size={16} />}
+      <span>{saving ? 'Saving the map for no signal' : `Save map for no signal (${sizeLabel(packageBytes(pkg))})`}</span>
     </button>
   );
 }
@@ -243,8 +239,9 @@ export function RidingNow() {
   const live = isLive() && s.date === s.today;
   if (live || s.phase !== 'ready' || !canGoLive()) return null;
   const n = ridingNowCount();
-  // Over the highlights only when someone is out riding again.
-  if (s.highlights && n === 0) return null;
+  // The timeline's Back to live is the way back; this only shows over the
+  // highlights (which have no timeline) when someone is out riding again.
+  if (!s.highlights || n === 0) return null;
   return (
     <button class="banner glass riding-now" onClick={() => { update({ playing: false }); goLive(); }}>
       <i class={n ? 'on' : ''} />

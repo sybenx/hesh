@@ -71,8 +71,10 @@ export function RiderSheet() {
       <div class="sheet-body">
         {now.pos && (
           <div class="metrics">
-            <div class="metric"><div class="metric-v">{now.look === 'riding' ? fmt.speed(now.spd) : '–'}</div><div class="metric-l">Speed</div></div>
-            <div class="metric"><div class="metric-v">{fmt.height(now.alt)}</div><div class="metric-l">Elevation</div></div>
+            {now.look === 'riding' && now.spd != null && (
+              <div class="metric"><div class="metric-v">{fmt.speed(now.spd)}</div><div class="metric-l">Speed</div></div>
+            )}
+            <div class="metric"><div class="metric-v">{fmt.height(now.alt)}</div><div class="metric-l">{live ? 'Elevation now' : 'Elevation'}</div></div>
             {live ? (
               <div class="metric">
                 <div class="metric-v">{ls?.batt != null ? <span class={`batt${ls.batt <= (s.tunables?.battery_low_pct ?? 20) ? ' low' : ''}`}><IconBattery pct={ls.batt} /> {ls.batt}%</span> : '–'}</div>
@@ -94,14 +96,15 @@ export function RiderSheet() {
         <DayList riderId={id} />
       </div>
       <div class="sheet-actions">
-        {live && now.pos ? (
+        {live && now.pos && (
           <button class={`btn${following ? ' primary' : ''}`} aria-pressed={following}
             onClick={() => (following ? update({ following: false, followIds: [] }) : follow([id]))}>
             <IconFollow size={18} /> {following ? 'Following' : 'Follow'}
           </button>
-        ) : (
+        )}
+        {(st?.run_count ?? 0) > 0 && (
           <button class={`btn${s.playing ? ' primary' : ''}`} aria-pressed={s.playing} onClick={togglePlay}>
-            {s.playing ? <IconPause /> : <IconPlay />} {s.playing ? 'Pause' : 'Play'}
+            {s.playing ? <IconPause /> : <IconPlay />} {s.playing ? 'Pause' : 'Replay'}
           </button>
         )}
         <button class="btn" onClick={() => update({ panel: 'chat', selected: null })}><IconChat size={18} /> Message</button>

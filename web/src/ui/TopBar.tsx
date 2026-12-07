@@ -1,6 +1,6 @@
 import { openStatusPage } from '../live';
 import { inApp } from '../nativeApp';
-import { isLive, update } from '../store';
+import { update } from '../store';
 import { dayName, rangeLabel } from '../time';
 import { useStore } from './common';
 import { TopBarActions } from './EntryScreens';
@@ -15,14 +15,13 @@ export function TopBar() {
   const s = useStore();
   const looking = !s.trip && s.lookResort ? s.resorts.find((r) => r.id === s.lookResort) : undefined;
   const name = s.trip?.resort.name ?? looking?.name ?? (s.phase === 'loading' ? '' : 'Hesh');
-  const live = isLive() && !!s.date && s.date === s.today;
   const tr = s.tracker;
   let pill: { cls: string; text: string } | null = null;
   if (!s.online) pill = { cls: 'pill warn', text: 'Offline' };
   else if (s.stream === 'retrying') pill = { cls: 'pill warn', text: 'Reconnecting' };
   else if (tr && tr.stop_reason === 'location_off' && tr.state !== 'idle') pill = { cls: 'pill warn', text: 'Paused' };
   else if (tr && tr.state === 'stopped') pill = null;
-  else if (s.stream === 'live' && live) pill = { cls: 'pill live', text: 'Live' };
+  // Live needs no pill here: the timeline says it.
   const canPick = s.trips.length > 0 || s.resorts.length > 1;
   let sub = '';
   if (s.date && s.trip) sub = s.trip.status === 'past' ? `${dayName(s.date, s.today, 'short')} · ${rangeLabel(s.trip.start_date, s.trip.end_date, s.today)}` : dayName(s.date, s.today, 'short');
@@ -35,9 +34,9 @@ export function TopBar() {
   const url = pkg ? statusUrl() : null;
   let counts: { text: string; go: () => void } | null = null;
   if (st && (st.runs.length || st.lifts.length)) {
-    const runs = st.runs.length ? `${st.runs.filter((r) => r.open).length} of ${st.runs.length} runs open` : '';
-    const lifts = st.lifts.length ? `${st.lifts.filter((l) => l.status === 'open').length} of ${st.lifts.length} lifts` : '';
-    counts = { text: [runs, lifts].filter(Boolean).join(' · '), go: () => update({ panel: s.panel === 'status' ? null : 'status' }) };
+    const runs = st.runs.length ? `${st.runs.filter((r) => r.open).length} runs` : '';
+    const lifts = st.lifts.length ? `${st.lifts.filter((l) => l.status === 'open').length} lifts` : '';
+    counts = { text: `${[runs, lifts].filter(Boolean).join(', ')} open`, go: () => update({ panel: s.panel === 'status' ? null : 'status' }) };
   }
   const refresh = pkg && url ? { text: inApp() ? 'Update lifts' : 'Lift status', go: () => openStatusPage(pkg.resort.id, url) } : null;
   const second = counts || refresh;
