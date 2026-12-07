@@ -7,7 +7,7 @@
 // Also TvPick: Play on a TV's two choices.
 import { useEffect, useState } from 'preact/hooks';
 import type { Moment } from '../api';
-import { placeOf, showingLive } from '../derive';
+import { placeOf, showingLive, shownSpeed } from '../derive';
 import { lookOfLive, riderNow, type RiderNow } from '../replay';
 import { state, update, viewT } from '../store';
 import { enterTv, fullScreen, leaveTv, tvIntro } from '../tv';
@@ -36,8 +36,16 @@ function split(text: string): { n: string; unit: string } {
 
 type Third = { ids: string[]; title: string; big: { n: string; unit: string } | null };
 
-/** How long a moment's graphic stays up after it happens (track ms). */
-const MOMENT_SHOWN_MS = 9_000;
+/** How long a moment's graphic stays up, in real seconds on the TV whatever the replay speed. */
+const MOMENT_SHOWN_REAL_MS = 7_000;
+/** The replay player's usual speed (Timeline.tsx RUN_RATE). */
+const RUN_RATE = 20;
+
+/** Track ms that go by per real ms right now: 1 live or paused, faster while a replay plays. */
+function playRate(): number {
+  if (state.viewTime === null || !state.playing) return 1;
+  return state.highlights?.rate ?? RUN_RATE;
+}
 
 /** The moment to put up at time T: the instant replay's own, else one that just happened to anyone on screen. */
 function momentAt(T: number, onScreen: string[]): Moment | null {
@@ -45,7 +53,7 @@ function momentAt(T: number, onScreen: string[]): Moment | null {
   if (h?.moment) return h.moment;
   let best: Moment | null = null;
   for (const m of state.moments) {
-    const until = m.kind === 'waiting' ? m.end : m.t + MOMENT_SHOWN_MS;
+    const until = m.kind === 'waiting' ? m.end : m.t + MOMENT_SHOWN_REAL_MS * playRate();
     if (T < (m.kind === 'waiting' ? m.t : m.t - 1000) || T > until) continue;
     if (m.kind === 'together') continue;
     if (onScreen.length && !m.rider_ids.some((id) => onScreen.includes(id))) continue;
@@ -89,8 +97,9 @@ function riderThird(ids: string[]): Third | null {
   if (!title) return null;
   let big: Third['big'] = null;
   if (ids.length === 1 && place?.kind === 'run') {
-    const n = riderNow(ids[0]);
-    if (n.look === 'riding' && (n.spd ?? 0) >= 2) big = split(fmt.speed(n.spd));
+    // Steadied (shownSpeed): it doesn't blink on and off as they slow for a turn.
+    const v = shownSpeed(ids[0], riderNow(ids[0]));
+    if (v != null) big = split(fmt.speed(v));
   }
   return { ids, title, big };
 }
