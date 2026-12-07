@@ -71,7 +71,7 @@ final class Uploader: ObservableObject {
                 lastPingAt = Date()
                 lastPingFailed = false
                 if stateChange { statePingOwed = false }
-                log.add("ping", "\(p.state.rawValue)\(p.reason.map { " (\($0.rawValue))" } ?? "") batt \(p.batt)%\(p.fix == nil ? " no fix" : "")")
+                log.add("ping", "\(p.state.rawValue)\(p.reason.map { " (\($0.rawValue))" } ?? "") batt \(p.batt)%\(p.fix == nil ? " no fix" : "")\(p.away == nil ? "" : " away")")
             } catch let e as APIClient.Failure {
                 lastPingFailed = true
                 if e.status == 401 { model.markUnauthorized() }

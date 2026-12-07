@@ -83,6 +83,17 @@ final class TrackerController: NSObject, ObservableObject {
     private var backgroundUpdates = false
     private var currentAccuracy: CLLocationAccuracy = -1
     private var slcOn = false
+    /// Away pings after leaving a resort (contract 0.9.4): significant-change wakes only, no GPS.
+    private var away: AwayState? {
+        didSet {
+            guard away != oldValue else { return }
+            if let a = away, let data = try? JSONEncoder().encode(a) {
+                defaults.set(data, forKey: "awayState")
+            } else {
+                defaults.removeObject(forKey: "awayState")
+            }
+        }
+    }
     private var regionCenter: CLLocationCoordinate2D?
     private var motionOn = false
     private var lastMotionMoving: Bool?
@@ -148,6 +159,7 @@ final class TrackerController: NSObject, ObservableObject {
         self.network = network
         let saved = JSONFile.load(MachineState.self, from: paths.state) ?? MachineState()
         machine = TrackerMachine(state: saved, config: model.config)
+        away = UserDefaults.standard.data(forKey: "awayState").flatMap { try? JSONDecoder().decode(AwayState.self, from: $0) }
         snapshot = saved
         super.init()
         manager.delegate = self
@@ -287,7 +299,7 @@ final class TrackerController: NSObject, ObservableObject {
     }
 
     func resendStatePingIfOwed() {
-        uploader.resend(machine.currentPing(now: nowMs()))
+        uploader.resend(machine.currentPing(now: nowMs()).map { AwayRules.decorate($0, away) })
     }
 
     // MARK: - START / STOP
@@ -376,6 +388,10 @@ final class TrackerController: NSObject, ObservableObject {
 
     /// STOP while recording, Cancel while waiting.
     func stopTapped() {
+        if !machine.isActive, let t = machine.tunables, away != nil {
+            sendAway(AwayRules.stop(&away, context: awayContext, tunables: t, now: nowMs()))
+            applyHardware()
+        }
         guard machine.isActive else { return }
         // Stopped by hand: no auto start again today (0.8.6).
         defaults.set(Self.localDate(), forKey: "autoQuietDate")
@@ -567,7 +583,7 @@ final class TrackerController: NSObject, ObservableObject {
             case .record(let f):
                 record(f)
             case .ping(let p):
-                uploader.sendPing(p)
+                uploader.sendPing(AwayRules.decorate(p, away))
             case .leadPing(let p):
                 uploader.sendLeadPing(p)
             case .event(let e):
@@ -592,8 +608,12 @@ final class TrackerController: NSObject, ObservableObject {
                                       : "back to full rate")
             case .log(let s):
                 log.add("tracker", s)
+            case .leftResort(let id, let dayOverAt):
+                away = AwayRules.begin(resortId: id, dayOverAt: dayOverAt, now: nowMs())
+                if away != nil { log.add("away", "left the resort: a rough location now and then until its day is over") }
             }
         }
+        awayStep(nil)
         applyHardware()
         scheduleWake()
         updateWatchdog()
@@ -831,7 +851,7 @@ final class TrackerController: NSObject, ObservableObject {
         }
 
         let always = manager.authorizationStatus == .authorizedAlways
-        let wantSLC = machine.isActive && always && CLLocationManager.significantLocationChangeMonitoringAvailable()
+        let wantSLC = (machine.isActive || away != nil) && always && CLLocationManager.significantLocationChangeMonitoringAvailable()
         if wantSLC != slcOn {
             if wantSLC { manager.startMonitoringSignificantLocationChanges() } else { manager.stopMonitoringSignificantLocationChanges() }
             slcOn = wantSLC
@@ -1065,6 +1085,29 @@ final class TrackerController: NSObject, ObservableObject {
             machine.fix(f, now: now)
         }
         process("fix")
+        if away != nil, let l = locations.last, l.horizontalAccuracy >= 0, CLLocationCoordinate2DIsValid(l.coordinate) {
+            awayStep(AwayFix(t: Int64((l.timestamp.timeIntervalSince1970 * 1000).rounded()),
+                             lat: l.coordinate.latitude, lon: l.coordinate.longitude, acc: l.horizontalAccuracy))
+            if away == nil { applyHardware() }
+        }
+    }
+
+    // MARK: - Away (0.9.4)
+
+    private var awayContext: AwayContext {
+        AwayContext(state: machine.state, reason: machine.s.stopReason, battery: battery ?? machine.s.battery)
+    }
+
+    /// Checks away's end rules, and with a location sends an away ping when one is due.
+    private func awayStep(_ fix: AwayFix?) {
+        guard away != nil, let t = machine.tunables else { return }
+        if fix != nil { refreshBattery() }
+        sendAway(AwayRules.step(&away, fix: fix, context: awayContext, tunables: t, now: nowMs()))
+    }
+
+    private func sendAway(_ step: AwayRules.Step) {
+        if let p = step.ping { uploader.sendPing(p) }
+        if let why = step.ended { log.add("away", "away pings ended: \(why.rawValue)") }
     }
 
     private func makeFix(_ l: CLLocation) -> Fix? {

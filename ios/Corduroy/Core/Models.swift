@@ -110,6 +110,11 @@ struct Tunables: Codable, Equatable {
     var jumpMaxAirtimeMs: Int?
     // Optional in the contract (0.9.3): GPS rate off the ski area itself.
     var offAreaFixIntervalMs: Int?
+    // Optional in the contract (0.9.4): away pings after leaving the ski area.
+    var awayPingIntervalMs: Int?
+    var awayMaxAccuracyM: Double?
+    var awayStillM: Double?
+    var awayStillMin: Int?
 
     enum CodingKeys: String, CodingKey {
         case fixIntervalMs = "fix_interval_ms"
@@ -144,6 +149,10 @@ struct Tunables: Codable, Equatable {
         case jumpFreefallG = "jump_freefall_g"
         case jumpContactG = "jump_contact_g"
         case jumpMaxAirtimeMs = "jump_max_airtime_ms"
+        case awayPingIntervalMs = "away_ping_interval_ms"
+        case awayMaxAccuracyM = "away_max_accuracy_m"
+        case awayStillM = "away_still_m"
+        case awayStillMin = "away_still_min"
     }
 }
 
@@ -168,6 +177,10 @@ enum TunableDefaults {
     static let jumpContactG = 0.6
     static let jumpMaxAirtimeMs = 4000
     static let offAreaFixIntervalMs = 30000
+    static let awayPingIntervalMs = 240000
+    static let awayMaxAccuracyM = 2000.0
+    static let awayStillM = 400.0
+    static let awayStillMin = 30
 }
 
 extension Tunables {
@@ -187,6 +200,10 @@ extension Tunables {
     var autoStartMargin: Double { max(0, autoStartMarginM ?? TunableDefaults.autoStartMarginM) }
     var autoStartFrom: Int { min(1439, max(0, autoStartFromMin ?? TunableDefaults.autoStartFromMin)) }
     /// iOS doesn't watch regions much smaller than 100 m reliably.
+    var awayPingInterval: Int { max(10_000, awayPingIntervalMs ?? TunableDefaults.awayPingIntervalMs) }
+    var awayMaxAccuracy: Double { awayMaxAccuracyM ?? TunableDefaults.awayMaxAccuracyM }
+    var awayStill: Double { max(0, awayStillM ?? TunableDefaults.awayStillM) }
+    var awayStillMinutes: Int { max(1, awayStillMin ?? TunableDefaults.awayStillMin) }
     var autoStartMove: Double { max(100, autoStartMoveM ?? TunableDefaults.autoStartMoveM) }
 
     /// What the jump detector needs, from the server where it says so.
@@ -445,15 +462,19 @@ struct LivePing: Codable, Equatable {
     /// The session resort (0.5.0): lets the server file the ride day before any point arrives.
     var resortId: String?
     var fix: Point?
+    /// Where the phone is after leaving the ski area (0.9.4). Only while `stopped` (boundary) or
+    /// `waiting`, never with `fix`.
+    var away: Point?
 
     init(t: Int64, batt: Int, state: TrackerState, reason: StopReason? = nil, lowPower: Bool? = nil,
-         fault: TrackerFault? = nil, resortId: String? = nil, fix: Point? = nil) {
+         fault: TrackerFault? = nil, resortId: String? = nil, fix: Point? = nil, away: Point? = nil) {
         self.t = t; self.batt = batt; self.state = state; self.reason = reason
         self.lowPower = lowPower; self.fault = fault; self.resortId = resortId; self.fix = fix
+        self.away = away
     }
 
     enum CodingKeys: String, CodingKey {
-        case t, batt, state, reason, fix, fault
+        case t, batt, state, reason, fix, fault, away
         case lowPower = "low_power"
         case resortId = "resort_id"
     }

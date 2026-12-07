@@ -132,6 +132,9 @@ enum TrackerOutput: Equatable {
     case transition(from: TrackerState, to: TrackerState, note: TransitionNote)
     case lowPowerChanged(Bool)
     case log(String)
+    /// Left a resort by the outside rule or a drive-by (0.9.4): away pings may begin, until that
+    /// resort's day over.
+    case leftResort(resortId: String?, dayOverAt: Int64?)
 }
 
 /// The wire order of a rough-fix START (0.8.5): its `waiting` ping goes out alone, and the riding
@@ -807,6 +810,7 @@ struct TrackerMachine {
         guard let t = tunables else { return }
         let prev = s.state
         let left = s.sessionResort
+        let leftDayOver = s.dayOverAt
         var n = MachineState()
         n.battery = s.battery
         n.batteryStopOffDate = s.batteryStopOffDate
@@ -829,6 +833,7 @@ struct TrackerMachine {
                                 resortId: left?.resort.id)))
         }
         sendPing(now)
+        if kind == .droveBy { emit(.leftResort(resortId: left?.resort.id, dayOverAt: leftDayOver)) }
     }
 
     private mutating func waitingTick(_ now: Int64) {
@@ -1174,6 +1179,7 @@ struct TrackerMachine {
         if prev != .waiting { emit(.event(stateEvent(t: at))) }
         sendPing(now)
         if r != .user { emit(.notifyStop(r, at: at)) }
+        if r == .boundary { emit(.leftResort(resortId: s.sessionResort?.resort.id, dayOverAt: s.dayOverAt)) }
     }
 
     // MARK: - Helpers
