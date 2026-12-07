@@ -102,7 +102,7 @@ export function Garmin() {
   const open = s.panel === 'garmin';
   const [items, setItems] = useState<Item[]>(saved);
   const input = useRef<HTMLInputElement>(null);
-  const back = () => update({ panel: s.me ? 'you' : null });
+  const back = () => update({ panel: s.me ? 'settings' : null });
   useEscape(back, open);
   useEffect(() => { if (open) setItems((cur) => (cur.some((i) => i.status === 'sending') ? cur : saved())); }, [open]);
   if (!open) return null;

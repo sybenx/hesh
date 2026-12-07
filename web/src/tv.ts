@@ -1,19 +1,24 @@
 // TV view: Hesh on a laptop plugged into a TV. Full screen, no controls, the
-// screen kept awake, and the day plays by itself: live while anyone rides
-// (the camera picks who to show, map/director.ts), an instant replay when
-// something worth watching happens, and once the day is over its highlights,
-// then "Done for the day", then the highlights again. A tap or a mouse move
-// shows Leave TV view for a few seconds.
+// screen kept awake, and the day plays by itself. Two ways, picked when it
+// starts (Play on a TV):
+// - Live and highlights: live while anyone rides (the camera picks who to
+//   show, map/director.ts), an instant replay when something worth watching
+//   happens, and while nobody is riding the day's highlights over and over,
+//   with where everyone is along the bottom.
+// - Highlights only: the day's highlights over and over.
+// Each time the highlights start (over), an intro card shows the day's bests
+// first. A tap or a mouse move shows Leave TV view for a few seconds.
 import type { Moment } from './api';
 import { showingLive } from './derive';
-import { highlightsReady, pickHighlights, playHighlights, playStretch, watchAgain } from './highlights';
+import { pickHighlights, playHighlights, playStretch } from './highlights';
+import { ridingNowCount } from './replay';
 import { goLive } from './live';
 import { resetDirector } from './map/director';
 import { setWholeDay } from './map/tracks';
 import { serverNow, state, subscribe, update } from './store';
 
-/** "Done for the day" stays up this long before the highlights play again. */
-const END_MS = 45_000;
+/** The intro card stays up this long before the highlights play. */
+const INTRO_MS = 9_000;
 /** A moment newer than this when it reaches the TV gets an instant replay. */
 const FRESH_MS = 3 * 60_000;
 /** Instant replays: how much before the moment, and after it. */
@@ -23,7 +28,10 @@ const RUN_BEFORE_MS = 40_000, AFTER_MS = 3_000;
 const REPLAY_REAL_MS = 12_000;
 
 let wakeLock: { release(): Promise<void> } | null = null;
-let doneAt = 0;
+/** While the intro card is up: when it goes. */
+let introUntil = 0;
+/** The intro card is up (TvView shows it). */
+export const tvIntro = () => introUntil > 0;
 /** Moments already on the TV (or there before it started). */
 const seen = new Set<string>();
 let timer: number | null = null;
@@ -49,13 +57,14 @@ export function fullScreen() {
   } catch { /* stays in the window */ }
 }
 
-export function enterTv() {
+export function enterTv(mode: 'live' | 'highlights' = state.tvMode) {
   if (state.tv) return;
   for (const m of state.moments) seen.add(m.id);
   resetDirector();
   setWholeDay(false);
-  update({ tv: true, panel: null, selected: null, trail: null, following: false, followAuto: false, followIds: [] });
-  if (state.date === state.today && state.viewTime !== null && !state.highlights) goLive();
+  introUntil = 0;
+  update({ tv: true, tvMode: mode, panel: null, selected: null, trail: null, following: false, followAuto: false, followIds: [], highlights: null, playing: false });
+  if (state.date === state.today && state.viewTime !== null) goLive();
   fullScreen();
   void keepAwake();
   timer ??= window.setInterval(drive, 1000);
@@ -65,6 +74,7 @@ export function enterTv() {
 export function leaveTv() {
   if (!state.tv) return;
   if (timer !== null) { clearInterval(timer); timer = null; }
+  introUntil = 0;
   void wakeLock?.release().catch(() => {});
   wakeLock = null;
   try { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); } catch { /* fine */ }
@@ -84,24 +94,50 @@ function replayOf(m: Moment) {
 /** Worth stopping the live picture for: a card-worthy moment or any air. */
 const replayable = (m: Moment) => m.feed || m.kind === 'air';
 
+/** Start the highlights (again), the intro card first. */
+function loopHighlights() {
+  if (!pickHighlights().length) return;
+  if (!introUntil) {
+    introUntil = performance.now() + INTRO_MS;
+    // The whole day behind the card.
+    if (state.highlights) update({ highlights: null, playing: false });
+    setWholeDay(true);
+    update({});
+    return;
+  }
+  if (performance.now() < introUntil) return;
+  introUntil = 0;
+  setWholeDay(false);
+  playHighlights();
+}
+
+/** Anyone out riding right now. */
+const someoneRiding = () => ridingNowCount() > 0;
+
 function drive() {
   if (!state.tv || !state.date || state.dayLoading) return;
+  const today = state.date === state.today;
+  const liveMode = state.tvMode === 'live' && today;
   const h = state.highlights;
+  // Live and highlights: someone set off again, so back to live (an instant replay finishes first).
+  if (liveMode && (introUntil || (h && !h.moment)) && someoneRiding()) {
+    introUntil = 0;
+    update({ highlights: null, playing: false });
+    setWholeDay(false);
+    goLive();
+    return;
+  }
+  if (introUntil) { loopHighlights(); return; }
   if (h && !h.done) return;
   if (h?.done) {
-    // An instant replay ends back on the live picture; the day's highlights rest on "Done for the day", then play again.
-    if (h.moment) { update({ highlights: null, playing: false }); if (state.date === state.today) goLive(); return; }
-    doneAt ||= performance.now();
-    if (performance.now() - doneAt > END_MS) { doneAt = 0; watchAgain(); }
+    // An instant replay ends back on the live picture; the highlights start over, the intro first.
+    if (h.moment) { update({ highlights: null, playing: false }); if (today) goLive(); return; }
+    loopHighlights();
     return;
   }
-  doneAt = 0;
   if (state.playing) return;
-  if (!showingLive()) {
-    // An earlier day: its highlights, over and over.
-    if (state.date !== state.today && pickHighlights().length) playHighlights();
-    return;
-  }
+  if (!liveMode) { loopHighlights(); return; }
+  if (!showingLive()) goLive();
   // Something just happened: show it again.
   const now = serverNow();
   for (const m of state.moments) {
@@ -111,19 +147,20 @@ function drive() {
     const r = replayOf(m);
     if (r.list[0].riders.length) { playStretch(r.list, { rate: r.rate, moment: m }); return; }
   }
-  // The day is over: wrap up with its highlights instead of following anyone home.
-  if (highlightsReady()) playHighlights();
+  // Nobody riding: the day's highlights, over and over.
+  if (!someoneRiding()) loopHighlights();
 }
 
 subscribe(() => {
   if (state.tv) drive();
 });
 
-// Opening a link with ?tv goes straight into it once the day is on screen.
-if (new URLSearchParams(location.search).has('tv')) {
+// Opening a link with ?tv goes straight into it once the day is on screen (?tv=highlights: highlights only).
+const tvParam = new URLSearchParams(location.search).get('tv');
+if (tvParam !== null) {
   const off = subscribe(() => {
     if (state.tv || !state.pkg || !state.date || state.dayLoading) return;
     off();
-    enterTv();
+    enterTv(tvParam === 'highlights' ? 'highlights' : 'live');
   });
 }

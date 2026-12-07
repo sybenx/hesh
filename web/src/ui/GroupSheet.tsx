@@ -33,7 +33,7 @@ export function GroupSheet() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
-  const back = () => update({ panel: 'you' });
+  const back = () => update({ panel: 'settings' });
   const close = () => update({ panel: null });
   useEscape(() => (confirm ? setConfirm(null) : close()), open);
 
@@ -107,7 +107,7 @@ export function GroupSheet() {
       <div class="scrim" onClick={close} />
       <section class="dialog glass group-sheet" role="dialog" aria-label="Group settings">
         <header class="dialog-head">
-          <button class="icon-btn" aria-label="Back to You" onClick={back}><IconChevron size={18} dir="left" /></button>
+          <button class="icon-btn" aria-label="Back to Settings" onClick={back}><IconChevron size={18} dir="left" /></button>
           <h2 class="grow">Group</h2>
           <button class="icon-btn" aria-label="Close" onClick={close}><IconClose size={18} /></button>
         </header>

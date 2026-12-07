@@ -21,7 +21,7 @@ import { RidingNow, SaveOffer, usePlayer } from './Timeline';
 import { FollowBanner } from './Together';
 import { TrailCard } from './TrailCard';
 import { TopBar } from './TopBar';
-import { TvView } from './TvView';
+import { TvPick, TvView } from './TvView';
 // Entry screens (web entry builder):
 import { GroupSheet } from './GroupSheet';
 import { EntryScreens } from './EntryScreens';
@@ -113,6 +113,7 @@ export function App() {
       <EntryScreens />
       <GroupSheet />
 
+      <TvPick />
       <Toast />
       {s.tv && <TvView />}
     </>

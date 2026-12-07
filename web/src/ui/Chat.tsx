@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Media } from '../api';
 import { sendMessage } from '../live';
 import { isLive, markChatRead, serverNow, state, update, viewT, type ChatItem } from '../store';
-import { dayName, localDate } from '../time';
+import { localDate } from '../time';
 import { canSharePhotos, sharePhoto } from '../upload';
 import { Avatar, useEscape, useStore } from './common';
 import { IconCamera, IconChevron, IconSend } from './icons';
@@ -135,7 +135,6 @@ export function Chat() {
   }
 
   const lines = linesUpTo(live ? Infinity : T, true);
-  const dayWord = s.date && s.today ? (s.date === s.today ? 'Today' : dayName(s.date, s.today, 'long')) : null;
   const submit = (e: Event) => {
     e.preventDefault();
     if (!text.trim()) return;
@@ -147,7 +146,6 @@ export function Chat() {
       <div class="chat-sheet-bg" aria-hidden="true" onClick={close} />
       <button type="button" class="chat-hide glass" aria-label="Close chat" onClick={close}><IconChevron dir="down" size={20} /></button>
       <div class="chat-float open" ref={list} aria-label="Chat">
-        {dayWord && lines.length > 0 && <p class="chat-day">{dayWord}</p>}
         {!lines.length && <p class="chat-empty glass">{s.me ? 'No messages yet. Say hi.' : 'No messages yet.'}</p>}
         {lines.map((l) => <Bubble key={l.kind === 'msg' ? l.m.id : l.p.id} line={l} />)}
       </div>

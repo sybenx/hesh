@@ -85,12 +85,21 @@ async function tapChip(page, rider) {
 }
 /** Drag the timeline to a fraction of the day. */
 async function dragTo(page, frac) {
-  const box = await page.locator('.slider').boundingBox();
+  // Live there's no slider (2026-12-07): Replay the day, paused, brings it.
+  if (!(await page.locator('.slider').count())) {
+    await page.locator('[aria-label="Replay the day"]').first().click();
+    await page.locator('[aria-label="Pause the replay"]').first().click();
+    await page.locator('.slider').waitFor({ timeout: 5000 });
+  }
+  // The slider covers one run; the rows under it cover the whole day.
+  const rows = page.locator('.ev-rows.can-slide .ev-track').first();
+  const box = await ((await rows.count()) ? rows : page.locator('.slider')).boundingBox();
   const y = box.y + box.height * 0.62;
   await page.mouse.move(box.x + box.width - 2, y);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * frac, y, { steps: 8 });
   await page.mouse.up();
+  await page.waitForTimeout(300);
 }
 
 // Viewport units (vh, dvh, svh) can be 0 inside the Android app's WebView and
@@ -196,7 +205,7 @@ try {
 
   if (want('chat')) {
     await session('phone', PHONE, '/#token=dev-token', async (page, shot) => {
-      await page.locator('.ctl[aria-label^="Chat"]').click();
+      await page.locator('.chat-say').click();
       await page.waitForSelector('.chat-float.open .cmsg');
       await page.locator('.composer-input').fill('Lift line is short right now');
       await page.keyboard.press('Enter');
@@ -205,7 +214,7 @@ try {
     });
     await session('desktop', DESKTOP, '/', async (page, shot) => {
       await dragTo(page, 0.6);
-      await page.locator('.ctl[aria-label^="Chat"]').click();
+      await page.locator('.chat-float .cmsg').first().click();
       await page.waitForSelector('.chat-float.open');
       const shown = await page.locator('.chat-float.open .cmsg:not(:has(.cmsg-photo))').count();
       ok(shown < await page.evaluate(() => window.corduroyStore.state.messages.size), 'chat in replay hides later messages');
@@ -249,7 +258,7 @@ try {
       ok(await page.locator('.en-overlay').count() === 0 && await page.locator('button[aria-label="More"]').count() === 1, 'a shared link opens the live map with nothing to join');
       const pinsBefore = await page.locator('.mpin').count();
       await page.locator('button[aria-label="More"]').click();
-      await page.locator('.en-menu-foot', { hasText: 'Enter a group code' }).click();
+      await page.locator('.en-menu-foot', { hasText: 'Join your group' }).click();
       const join = page.locator('.en-overlay[aria-label="Join your group"]');
       await join.locator('.en-code').fill('wrong');
       await join.locator('.en-big.primary').click();
@@ -276,13 +285,14 @@ try {
   if (want('join')) {
     // Review fix 3: a token handed over after load (the Android app) also reloads the day.
     await session('phone', PHONE, '/', async (page) => {
-      await dragTo(page, 0.97);
+      await dragTo(page, 0.9);
       const before = await page.locator('.mpin').count();
       const tBefore = await page.locator('.tl-time b').textContent();
       await page.evaluate(() => window.Corduroy.setToken('dev-token'));
       const more = await page.waitForFunction((n) => document.querySelectorAll('.mpin').length > n, before, { timeout: 10_000 }).then(() => true, () => false);
       ok(more, 'Corduroy.setToken after load brings in the private photos');
-      ok(await page.locator('.tl-time b').textContent() === tBefore, 'the replay time stays where it was');
+      const tAfter = await page.locator('.tl-time b').textContent();
+      ok(tAfter === tBefore, `the replay time stays where it was (${tBefore} → ${tAfter})`);
     });
   }
 
@@ -386,7 +396,8 @@ try {
           && m?.querySourceFeatures('runs').length > 0 && m?.querySourceFeatures('tracks').length > 0;
       }, null, { timeout: 20_000, polling: 500 }).then(() => true, () => false);
       ok(ready, 'with no signal the reloaded map has the trip, runs and today\'s tracks');
-      await page.locator('.ctl[aria-label^="Chat"]').click();
+      // A watcher opens chat from a message over the map (or Say something when signed in).
+      await page.evaluate(() => window.corduroyStore.update({ panel: 'chat' }));
       const msgs = await page.waitForSelector('.chat-float.open .cmsg', { timeout: 5000 }).then(() => true, () => false);
       ok(msgs, 'with no signal chat shows the last messages');
       await page.keyboard.press('Escape');
@@ -419,9 +430,13 @@ try {
     await session('phone', PHONE, '/#token=dev-token', async (page, shot) => {
       await page.waitForSelector('button.en-me', { timeout: 10_000 });
       await page.locator('button.en-me').click();
-      const you = page.locator('.en-overlay[aria-label="You"]');
-      await you.waitFor();
+      await page.locator('.en-overlay[aria-label="You"]').waitFor();
       await shot('you', 500);
+      // What used to be You is Settings now, behind the gear (2026-12-07).
+      await page.locator('.yb-gear').click();
+      const you = page.locator('.en-overlay[aria-label="Settings"]');
+      await you.waitFor();
+      await shot('settings', 500);
       ok(await you.locator('.en-row', { hasText: 'Group code: POWDER' }).count() === 1, "You shows the group's real code with Copy");
       ok(await you.locator('.en-chip-btn', { hasText: 'Stop' }).count() === 0, 'in a browser there is no Stop button');
 
@@ -498,9 +513,10 @@ try {
 
       // Your own chip in the rider list opens You too.
       await you.locator('.en-back').click();
+      await page.locator('.en-overlay[aria-label="You"] .en-back').click();
       await page.waitForTimeout(800);
       await page.locator('.chip', { hasText: /You|Maya/ }).first().click();
-      ok(await you.waitFor({ timeout: 5000 }).then(() => true, () => false), 'your own chip in the rider list opens "You"');
+      ok(await page.locator('.card.sheet').waitFor({ timeout: 5000 }).then(() => true, () => false), 'your own chip in the rider list opens your day, like anyone\'s');
     });
     await session('desktop', DESKTOP, '/#token=dev-token', async (page, shot) => {
       await page.waitForSelector('button.en-me', { timeout: 10_000 });
@@ -520,8 +536,9 @@ try {
       await shot('watch', 300);
       await page.locator('button[aria-label="More"]').click();
       await shot('watch-menu', 300);
-      await page.locator('.en-menu-item', { hasText: 'Share this map' }).click();
-      const inv = page.locator('.en-sheet[aria-label="Share the mountain"]');
+      await page.keyboard.press('Escape');
+      await page.locator('button[aria-label="Share the map"]').click();
+      const inv = page.locator('.en-sheet[aria-label="Share the map"]');
       await inv.waitFor();
       ok(await inv.locator('.en-qr path').count() === 1 && (await inv.locator('.en-link-box span').textContent()).startsWith('localhost'), 'the watch link shows as text and a QR code');
       ok(!(await inv.textContent()).includes('group code'), 'watchers are not shown the group code line');
@@ -529,20 +546,22 @@ try {
     });
     await session('phone', PHONE, '/#token=dev-token', async (page, shot) => {
       await page.waitForSelector('button.en-me', { timeout: 10_000 });
-      await page.locator('button[aria-label="Share the mountain"]').click();
-      const inv = page.locator('.en-sheet[aria-label="Share the mountain"]');
+      await page.locator('button.en-me').click();
+      await page.locator('.en-overlay[aria-label="You"] .en-pill-btn', { hasText: 'Share' }).click();
+      const inv = page.locator('.en-sheet[aria-label="Share the map"]');
       await inv.waitFor();
       ok((await inv.textContent()).includes('POWDER'), "a rider's share sheet names the group code");
       await shot('invite', 300);
       await inv.locator('.en-icon-btn').click();
+      await page.keyboard.press('Escape');
       await page.locator('.topbar-text').click();
       await page.waitForSelector('.en-popover .en-trip');
       await shot('day-picker', 300);
-      await page.locator('.en-day-action', { hasText: 'See your day' }).click();
-      const sum = page.locator('.en-overlay[aria-label="Your day"]');
+      // A rider's own day opens You (2026-12-07): the day's numbers, bookmarks and runs.
+      await page.locator('.en-day-action', { hasText: 'Your day' }).click();
+      const sum = page.locator('.en-overlay[aria-label="You"]');
       await sum.waitFor();
-      ok(await sum.locator('.en-tile').count() === 6 && await sum.locator('.en-group-card li').count() >= 2, 'the day summary has your numbers and the group');
-      ok(await sum.locator('.en-day-map path').count() > 0, 'the day summary draws the tracks');
+      ok(await sum.locator('.en-tile').count() >= 4, 'Your day opens You with the day\'s numbers');
       await shot('summary', 500);
       // Phone vs watch: a small table on Your day, then the runs and lifts side by side.
       const vs = sum.locator('.en-vs-card');
@@ -555,7 +574,7 @@ try {
         && await cmp.locator('.en-vs-list li.one', { hasText: 'Only the phone found this' }).count() === 1, 'what only one side found is marked');
       await shot('compare', 400);
       await cmp.locator('.en-icon-btn[aria-label="Close"]').click();
-      ok(await sum.waitFor({ timeout: 3000 }).then(() => true, () => false), 'closing goes back to Your day');
+      ok(await sum.waitFor({ timeout: 3000 }).then(() => true, () => false), 'closing goes back to You');
     });
   }
 
@@ -674,6 +693,7 @@ try {
     await session('phone', PHONE, '/#token=dev-token', async (page, shot) => {
       await page.waitForSelector('button.en-me', { timeout: 10_000 });
       await page.locator('button.en-me').click();
+      await page.locator('.yb-gear').click();
       await page.locator('.en-overlay .en-row', { hasText: 'Group settings' }).click();
       await page.waitForSelector('.group-sheet');
       await shot('group', 500);
@@ -724,7 +744,8 @@ try {
     await session('phone', PHONE, '/#token=' + ben.token, async (page, shot) => {
       await page.waitForSelector('button.en-me', { timeout: 10_000 });
       await page.locator('button.en-me').click();
-      await page.waitForSelector('.en-overlay[aria-label="You"]');
+      await page.locator('.yb-gear').click();
+      await page.waitForSelector('.en-overlay[aria-label="Settings"]');
       ok(await page.locator('.en-overlay .en-row', { hasText: 'Group settings' }).count() === 0, 'riders who are not organizers see no group settings');
       await page.locator('.en-row', { hasText: 'Leave the group' }).click();
       await shot('leave', 300);

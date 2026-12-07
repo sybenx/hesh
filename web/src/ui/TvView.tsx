@@ -1,16 +1,20 @@
-// The TV view's picture on top of the map (tv.ts drives it): a lower third
-// for who is on screen, or the moment that just happened, with one big
-// number; everyone's whereabouts along the bottom; the Replay frame around an
-// instant replay; "Done for the day" when the highlights finish; and Leave TV
-// view after a tap or a mouse move.
+// The TV view's picture on top of the map (tv.ts drives it): LIVE while it
+// follows whoever is riding; a lower third for who is on screen, or the
+// moment that just happened, with one big number; in Live and highlights,
+// where everyone is along the bottom; the Replay frame around an instant
+// replay; the intro card each time the highlights start; and Leave TV view
+// after a tap or a mouse move. The TV names everyone, never "You".
+// Also TvPick: Play on a TV's two choices.
 import { useEffect, useState } from 'preact/hooks';
 import type { Moment } from '../api';
 import { placeOf, showingLive } from '../derive';
-import { riderNow } from '../replay';
-import { state, viewT } from '../store';
-import { fullScreen, leaveTv } from '../tv';
+import { lookOfLive, riderNow, type RiderNow } from '../replay';
+import { state, update, viewT } from '../store';
+import { enterTv, fullScreen, leaveTv, tvIntro } from '../tv';
 import { bestBits } from './bestBits';
-import { useStore } from './common';
+import { useEscape, useStore } from './common';
+import { IconChevron, IconClose, IconTv } from './icons';
+import { dayName } from '../time';
 import { rankingFor } from './compareData';
 import { fmt, statusLine } from './format';
 import { momentText } from './MomentCard';
@@ -105,50 +109,110 @@ function LowerThird({ t }: { t: Third }) {
   );
 }
 
-/** Everyone else out today along the bottom: color, name, where they are. */
-function RiderBar({ skip }: { skip: string[] }) {
-  const live = showingLive();
-  const ids = [...state.riders.keys()].filter((id) => !skip.includes(id) && (state.tracks.has(id) || state.lastSeen.has(id)));
+/** Where everyone is right now, from what their phones last said (even while the highlights play an earlier moment). */
+function liveNow(id: string): RiderNow {
+  const ls = state.lastSeen.get(id);
+  return { pos: null, look: lookOfLive(ls), t: ls?.t ?? null, spd: ls?.speed_mps ?? null, alt: null, ls };
+}
+
+/** Everyone out today along the bottom: color, name, where they are now. */
+function RiderBar() {
+  const ids = [...state.riders.keys()].filter((id) => state.tracks.has(id) || state.lastSeen.has(id));
   if (!ids.length) return null;
   return (
     <div class="tv-bar">
       {ids.map((id) => {
-        const now = riderNow(id);
-        const where = now.look === 'riding' ? placeOf(id, now)?.name ?? statusLine(now, live) : statusLine(now, live);
+        const now = liveNow(id);
+        const where = now.look === 'riding' ? (state.viewTime === null ? placeOf(id)?.name : null) ?? statusLine(now, true) : statusLine(now, true);
         return <div key={id} class="tv-seg"><b style={{ background: colorOf(id) }} />{nameOf(id)}<span>{where}</span></div>;
       })}
     </div>
   );
 }
 
-/** When the highlights are over: the day in a line and one number each. */
-function EndCard() {
-  const ids = [...state.stats.values()].filter((st) => st.run_count > 0).map((st) => st.rider_id).filter((id) => state.riders.has(id));
+/** Short words for the intro card's rows, from each person's best bit. */
+const SHORT: Array<[string, string]> = [
+  ['Fastest in the group', 'Fastest'], ['Biggest air', 'Biggest air'], ['Longest run', 'Longest run'],
+  ['First black run', 'First black run'], ['First blue run', 'First blue run'], ['Top speed', 'Top speed'],
+];
+
+/** Each time the highlights start: the day's bests, one person each. */
+function IntroCard() {
+  const s = state;
+  const ids = [...s.stats.values()].filter((st) => st.run_count > 0).map((st) => st.rider_id).filter((id) => s.riders.has(id));
   if (!ids.length) return null;
   // Side by side only for riders who said yes to comparing (bestBits keeps that rule).
   const bits = bestBits(ids, rankingFor());
+  const all = ids.map((id) => {
+    const bit = bits.get(id) ?? '';
+    const [label, value] = bit.includes(': ') ? bit.split(': ', 2) as [string, string] : [bit, ''];
+    const k = SHORT.findIndex(([l]) => l === label);
+    // A longest run shows its length; the name stays for the map.
+    const v = label === 'Longest run' && value.includes(', ') ? value.slice(value.lastIndexOf(', ') + 2) : value;
+    return { id, label: k >= 0 ? SHORT[k][1] : label, value: v, order: k < 0 ? 99 : k };
+  }).filter((r) => r.label && r.value).sort((a, b) => a.order - b.order);
+  // One of each kind first (Fastest, Biggest air...), then repeats if there's room.
+  const seen = new Set<string>();
+  const firsts = all.filter((r) => !seen.has(r.label) && !!seen.add(r.label));
+  const rows = [...firsts, ...all.filter((r) => !firsts.includes(r))].slice(0, 4).sort((a, b) => a.order - b.order);
   let together = 0;
-  for (const m of state.moments) if (m.kind === 'together') together = Math.max(together, m.value ?? 0);
-  const runs = [...state.stats.values()].reduce((a, st) => a + st.run_count, 0);
+  for (const m of s.moments) if (m.kind === 'together') together = Math.max(together, m.value ?? 0);
+  const runs = [...s.stats.values()].reduce((a, st) => a + st.run_count, 0);
   const sub = together >= 2 ? `${together} runs together` : `${runs} ${runs === 1 ? 'run' : 'runs'}${ids.length > 1 ? ' in all' : ''}`;
+  const title = s.date === s.today ? "Today's highlights" : `Highlights from ${dayName(s.date!, s.today, 'long')}`;
   return (
-    <div class="tv-end">
-      <div class="tv-end-title">Done for the day</div>
+    <div class="tv-end tv-intro">
+      <div class="tv-end-title">{title}</div>
       <div class="tv-end-sub">{sub}</div>
       <div class="tv-end-rows">
-        {ids.slice(0, 4).map((id) => {
-          const bit = bits.get(id);
-          const [label, value] = bit && bit.includes(': ') ? bit.split(': ', 2) : [bit ?? '', ''];
-          return (
-            <div key={id} class="tv-end-row">
-              <i style={{ background: colorOf(id) }} />
-              <div class="tv-end-who"><b>{nameOf(id)}</b><small>{label}</small></div>
-              {value && <div class="tv-end-num" style={{ background: colorOf(id) }}>{value}</div>}
-            </div>
-          );
-        })}
+        {rows.map((r) => (
+          <div key={r.id} class="tv-end-row">
+            <i style={{ background: colorOf(r.id) }} />
+            <div class="tv-end-who"><b>{nameOf(r.id)}</b><small>{r.label}</small></div>
+            <div class="tv-end-num" style={{ background: colorOf(r.id) }}>{r.value}</div>
+          </div>
+        ))}
       </div>
     </div>
+  );
+}
+
+/** Play on a TV: today there's a choice; an earlier day only has its highlights, so they just start. */
+export function playOnTv() {
+  if (state.date === state.today) update({ panel: 'tv-pick' });
+  else { update({ panel: null }); enterTv('highlights'); }
+}
+
+/** Play on a TV: what it shows. */
+export function TvPick() {
+  const s = useStore();
+  const open = s.panel === 'tv-pick';
+  const close = () => update({ panel: null });
+  useEscape(close, open);
+  if (!open) return null;
+  const today = s.date === s.today;
+  const go = (mode: 'live' | 'highlights') => { update({ panel: null }); enterTv(mode); };
+  return (
+    <>
+      <div class="scrim" onClick={close} />
+      <section class="tv-pick" role="dialog" aria-label="Play on a TV">
+        <i class="tv-pick-grip" aria-hidden="true" />
+        <div class="tv-pick-head">
+          <h2><IconTv size={22} />Play on a TV</h2>
+          <button type="button" class="icon-btn" aria-label="Close" onClick={close}><IconClose size={18} /></button>
+        </div>
+        {today && (
+          <button type="button" class="tv-pick-row is-first" onClick={() => go('live')}>
+            <span><b>Live and highlights</b><small>Whoever is riding, and the highlights when nobody is</small></span>
+            <IconChevron dir="right" size={18} />
+          </button>
+        )}
+        <button type="button" class="tv-pick-row" onClick={() => go('highlights')}>
+          <span><b>Highlights only</b><small>The day's highlights, over and over</small></span>
+          <IconChevron dir="right" size={18} />
+        </button>
+      </section>
+    </>
   );
 }
 
@@ -185,16 +249,19 @@ export function TvView() {
   const replaying = !!h?.moment && !h.done;
   const playingDay = !!h && !h.done && !h.moment;
   const progress = h && !h.done ? listProgress(h.list, h.i, T) : 0;
-  const ending = !!h?.done && !h.moment;
+  const intro = tvIntro();
+  const liveMode = s.tvMode === 'live' && s.date === s.today;
+  const live = liveMode && !h && !intro && showingLive();
   return (
     <div class="tv-view" onPointerDown={() => { fullScreen(); setLeave(true); }} onPointerMove={() => setLeave(true)}>
-      <div class="tv-vignette" />
+      <div class={`tv-vignette${intro ? ' is-intro' : ''}`} />
       {replaying && <div class="tv-frame" />}
+      {live && <div class="tv-replay tv-live"><i class="tv-live-dot" />LIVE</div>}
       {(replaying || playingDay) && (
         <div class="tv-replay"><span>{replaying ? 'Replay' : h?.date === s.today ? "Today's highlights" : 'Highlights'}</span><i><b style={{ width: `${progress * 100}%` }} /></i></div>
       )}
-      {ending ? <EndCard /> : third && <LowerThird t={third} />}
-      {!ending && <RiderBar skip={third?.ids ?? []} />}
+      {intro ? <IntroCard /> : third && <LowerThird t={third} />}
+      {liveMode && !intro && !live && <RiderBar />}
       {leave && (
         <button type="button" class="tv-leave" onPointerDown={(e) => e.stopPropagation()} onClick={leaveTv}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>

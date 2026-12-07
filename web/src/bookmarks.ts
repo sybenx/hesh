@@ -47,6 +47,7 @@ function addLocal(ev: Event) {
   state.events.set(ev.rider_id, list);
   justDropped = ev.id;
   changed();
+  toast('Bookmarked', 2000);
 }
 
 /** The one just dropped: its pin falls in. */
@@ -71,7 +72,7 @@ export function addBookmark(): boolean {
   addLocal({ id: ev.id, rider_id: me, t: ev.t, type: 'bookmark' as Event['type'] });
   void keepTrying(() => sendJson('POST', '/api/events', { events: [ev] }, { auth: true }), {
     label: 'bookmark',
-    onGiveUp: () => toast("That bookmark didn't save."),
+    onGiveUp: () => toast("That bookmark didn't save. Try again."),
   });
   return true;
 }

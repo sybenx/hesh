@@ -1,7 +1,12 @@
 // The card in place of the timeline while the day's highlights play: what is
-// playing, the way to the whole map, and the last few earlier days.
+// playing, the way to the whole map, Play on a TV, and a couple of earlier
+// days. Done: Watch again, and one line for each person.
 import { earlierDays, openDay, seeWholeMap, watchAgain, type Highlight } from '../highlights';
 import { state } from '../store';
+import { bestBits } from './bestBits';
+import { rankingFor } from './compareData';
+import { IconTv } from './icons';
+import { playOnTv } from './TvView';
 import { dayName } from '../time';
 import { Avatar, useStore } from './common';
 import { fmt } from './format';
@@ -27,13 +32,40 @@ function titleOf(date: string, today: string | null): string {
   return name === 'Yesterday' ? "Yesterday's highlights" : `Highlights from ${name}`;
 }
 
+/** Done: one line for each person, their best bit of the day. */
+function TheGroup() {
+  const s = state;
+  const me = s.me?.rider.id;
+  const ids = [...s.stats.values()].filter((st) => st.run_count > 0 && s.riders.has(st.rider_id)).map((st) => st.rider_id);
+  if (!ids.length) return null;
+  ids.sort((a, b) => (a === me ? -1 : b === me ? 1 : (s.riders.get(a)?.name ?? '').localeCompare(s.riders.get(b)?.name ?? '')));
+  const bits = bestBits(ids, rankingFor());
+  return (
+    <div class="hl-group">
+      <h3 class="hl-label">The group</h3>
+      <ol>
+        {ids.map((id) => {
+          const r = s.riders.get(id)!;
+          return (
+            <li key={id}>
+              <Avatar r={r} size={34} />
+              <span><b>{id === me ? 'You' : r.name}</b>{bits.get(id) && <small>{bits.get(id)}</small>}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
 export function HighlightsCard() {
   const s = useStore();
   const h = s.highlights!;
   const cur = h.done ? null : h.list[h.i];
-  const days = earlierDays();
+  const days = earlierDays(2);
+  const tv = playOnTv;
   return (
-    <section class="card glass hl-card" aria-label="Highlights">
+    <section class={`card glass hl-card${h.done ? ' is-done' : ''}`} aria-label="Highlights">
       <div class="hl-body">
         <div class="hl-head">
           <h2 class="hl-title">{titleOf(h.date, s.today)}</h2>
@@ -50,13 +82,18 @@ export function HighlightsCard() {
         <div class="hl-actions">
           {h.done && <button class="btn primary" onClick={watchAgain}>Watch again</button>}
           <button class="btn" onClick={seeWholeMap}>See the whole map</button>
+          {h.done
+            ? <button class="btn hl-tv-only" aria-label="Play on a TV" onClick={tv}><IconTv /></button>
+            : <button class="btn" onClick={tv}><IconTv /> Play on a TV</button>}
         </div>
+        {h.done && <TheGroup />}
       </div>
       {days.length > 0 && (
         <div class="hl-days">
+          <h3 class="hl-label">Other days</h3>
           {days.map(({ trip, date }) => (
             <button type="button" key={trip.id + date} class="hl-day" onClick={() => openDay(trip, date)}>
-              <span>{dayName(date, s.today, 'long')}</span>
+              <span>{dayName(date, s.today)}</span>
               <small>{trip.resort.name}</small>
             </button>
           ))}
