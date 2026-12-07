@@ -75,7 +75,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * A browser asks to be signed in by a phone already in the group (0.9.4).
+         * A browser asks to be signed in by a phone already in the group (0.9.5).
          * @description Scan to sign in, like a messaging app's web version. A browser that
          *     has no token (a laptop, a TV) calls this and shows `code` as a QR
          *     code of `<map origin>/link/<code>` (the server serves the map there).
@@ -110,7 +110,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * The browser asks whether its link was approved (0.9.4).
+         * The browser asks whether its link was approved (0.9.5).
          * @description `waiting` until a phone approves; then `done` with `join`, once. A
          *     later check, or one after `expires_at`, gets `404`.
          */
@@ -132,7 +132,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A signed-in phone signs the waiting browser in as its own rider (0.9.4). */
+        /** A signed-in phone signs the waiting browser in as its own rider (0.9.5). */
         post: operations["approveLink"];
         delete?: never;
         options?: never;
@@ -561,7 +561,7 @@ export interface paths {
          *     a `StreamEvent` whose `type` repeats the event name.
          *
          *     The token is optional. A token from this group adds private media and
-         *     `LastSeen.away` (0.9.4); without one, `away` is never sent. Browsers send it
+         *     `LastSeen.away` (0.9.5); without one, `away` is never sent. Browsers send it
          *     through `fetch` streaming, since `EventSource` cannot set headers;
          *     viewers without the code can use plain `EventSource`.
          */
@@ -1136,7 +1136,7 @@ export interface components {
          *     right by it), or to a run reached from such a run. Runs no lift leads
          *     to are left out. Lift status comes from `ResortStatus` by `osm_ids`.
          *
-         *     `town` (0.9.5): town.pmtiles, vector tiles (MVT, `minzoom` 11 to
+         *     `town` (0.9.6): town.pmtiles, vector tiles (MVT, `minzoom` 11 to
          *     `maxzoom` 15, overzoomed past it) of the streets, buildings and
          *     places around the resort, out to the near zone (boundary plus buffer
          *     plus `away_near_zone_km`), from the same OSM extract. Layers:
@@ -1360,7 +1360,7 @@ export interface components {
          *         auto start geofence marks the spot the same way, so a rider who
          *         sleeps near the mountain records from when they head out the
          *         next morning. Nothing new goes on the wire.
-         *     - **Away (0.9.4):** after the outside rule stops a real session
+         *     - **Away (0.9.5):** after the outside rule stops a real session
          *       (`stopped`, reason `boundary`; drive-bys too), the phone keeps the
          *       group posted on where it is, with no track: every
          *       `away_ping_interval_ms` (or `away_road_interval_ms`, see below) it takes one coarse location (a
@@ -1386,7 +1386,7 @@ export interface components {
          *       when the rider stops it (Stop or Cancel); it also ends, silently,
          *       when a new session starts riding. The rider is not asked and sees
          *       nothing new on the phone.
-         *     - **Zones (0.9.4):** distance is measured past the resort's
+         *     - **Zones (0.9.5):** distance is measured past the resort's
          *       boundary plus buffer (the left resort while away; while Waiting,
          *       the nearest resort whose day is not over). On the ski area:
          *       tracking as always. Near (at most `away_near_zone_km`): the away
@@ -1401,7 +1401,7 @@ export interface components {
          *       with a rough time from straight-line distance and the recent
          *       average speed (to the resort, or to the lodging when heading
          *       back and the lodging is known). No routing, no place names.
-         *     - **Lodging (0.9.4):** where the rider is staying, learned with no
+         *     - **Lodging (0.9.5):** where the rider is staying, learned with no
          *       setup: the phone's first good location of each local day (its
          *       first Start, auto start, waiting check or away location of that
          *       day), when it is outside every resort's boundary plus buffer, is
@@ -1556,67 +1556,67 @@ export interface components {
              */
             off_area_fix_interval_ms: number;
             /**
-             * @description Away (0.9.4): one coarse location and live ping this often after leaving the ski area (home may be just around the corner). The phone keeps a low-power, low-accuracy location stream running while away rather than waking for each one.
+             * @description Away (0.9.5): one coarse location and live ping this often after leaving the ski area (home may be just around the corner). The phone keeps a low-power, low-accuracy location stream running while away rather than waking for each one.
              * @default 10000
              */
             away_ping_interval_ms: number;
             /**
-             * @description Away (0.9.4): a coarser location is not sent.
+             * @description Away (0.9.5): a coarser location is not sent.
              * @default 2000
              */
             away_max_accuracy_m: number;
             /**
-             * @description Away (0.9.4): staying within this distance of one spot...
+             * @description Away (0.9.5): staying within this distance of one spot...
              * @default 400
              */
             away_still_m: number;
             /**
-             * @description Away (0.9.4): ...for this long ends away pings.
+             * @description Away (0.9.5): ...for this long ends away pings.
              * @default 15
              */
             away_still_min: number;
             /**
-             * @description Zones (0.9.4): past the boundary plus buffer up to this far, the away dot; beyond it, only `far` reports.
+             * @description Zones (0.9.5): past the boundary plus buffer up to this far, the away dot; beyond it, only `far` reports.
              * @default 12
              */
             away_near_zone_km: number;
             /**
-             * @description Zones (0.9.4): one rough location and `far` report this often while away in the far zone.
+             * @description Zones (0.9.5): one rough location and `far` report this often while away in the far zone.
              * @default 420
              */
             away_far_check_s: number;
             /**
-             * @description Lodging (0.9.4): this close to the lodging counts as back.
+             * @description Lodging (0.9.5): this close to the lodging counts as back.
              * @default 250
              */
             lodging_radius_m: number;
             /**
-             * @description Server side (0.9.4). `far` reports this recent are averaged for the speed behind `heading`.
+             * @description Server side (0.9.5). `far` reports this recent are averaged for the speed behind `heading`.
              * @default 30
              */
             heading_window_min: number;
             /**
-             * @description Away (0.9.4): away pings end this many minutes after the left resort's lifts close.
+             * @description Away (0.9.5): away pings end this many minutes after the left resort's lifts close.
              * @default 60
              */
             away_end_after_close_min: number;
             /**
-             * @description Away (0.9.4): ping period on open road (see Away above).
+             * @description Away (0.9.5): ping period on open road (see Away above).
              * @default 60000
              */
             away_road_interval_ms: number;
             /**
-             * @description Away (0.9.4): at or above this speed (72 km/h, 45 mph) on the last two locations counts as open road.
+             * @description Away (0.9.5): at or above this speed (72 km/h, 45 mph) on the last two locations counts as open road.
              * @default 20
              */
             away_road_speed_mps: number;
             /**
-             * @description Away (0.9.4): within this distance past the left resort's boundary plus buffer, always the fast pace.
+             * @description Away (0.9.5): within this distance past the left resort's boundary plus buffer, always the fast pace.
              * @default 3
              */
             away_near_km: number;
             /**
-             * @description Server side (0.9.4). An `away` position older than this is no
+             * @description Server side (0.9.5). An `away` position older than this is no
              *     longer shown.
              * @default 1800
              */
@@ -1690,20 +1690,20 @@ export interface components {
             far?: components["schemas"]["FarReport"];
             /**
              * @description True on the ping that ends away or Waiting because the phone is
-             *     back at its lodging (0.9.4, see Tunables, Lodging). Never with
+             *     back at its lodging (0.9.5, see Tunables, Lodging). Never with
              *     `away` or `far`.
              */
             back_home?: boolean;
             /**
              * @description Where the phone is after leaving the ski area, in the near zone
-             *     (0.9.4, see Tunables, Away and Zones). Never with `far`. Only with `state` `stopped` (reason `boundary`) or
+             *     (0.9.5, see Tunables, Away and Zones). Never with `far`. Only with `state` `stopped` (reason `boundary`) or
              *     `waiting`, never with `fix`. A coarse position is fine. The server
              *     shows it live to the group and never stores it as a track point.
              */
             away?: components["schemas"]["Point"];
         };
         /**
-         * @description A rough check far from the ski area (0.9.4, see Tunables, Zones):
+         * @description A rough check far from the ski area (0.9.5, see Tunables, Zones):
          *     straight-line distances only, never a position. Only with `state`
          *     `waiting` or `stopped` (reason `boundary`).
          */
@@ -1718,7 +1718,7 @@ export interface components {
             lodging_m?: number;
         };
         /**
-         * @description Far from the ski area (0.9.4): which way and roughly how long, for
+         * @description Far from the ski area (0.9.5): which way and roughly how long, for
          *     "On the way · about 1 h 30 min" and "Heading back · about 20 min".
          */
         Heading: {
@@ -2020,7 +2020,7 @@ export interface components {
             /** @description Last position inside the boundary. Absent if none today. */
             fix?: components["schemas"]["Point"];
             /**
-             * @description Where the rider is after leaving the ski area (0.9.4): the latest
+             * @description Where the rider is after leaving the ski area (0.9.5): the latest
              *     `LivePing.away`, younger than `away_hide_after_s`. Sent only to
              *     readers whose token is from this group; never to anyone else.
              *     Near zone only. The map shows a dot there ("Off the slopes") with no line, no
@@ -2041,14 +2041,14 @@ export interface components {
             /** @description Only while `riding` and not stale, and only when the server can tell (0.8.0). */
             activity?: components["schemas"]["LiveActivity"];
             /**
-             * @description Far from the ski area (0.9.4): from recent `far` reports, younger
+             * @description Far from the ski area (0.9.5): from recent `far` reports, younger
              *     than `away_hide_after_s`. Same readers as `away`: this group's
              *     token only. Gone with a ping that has `away`, `fix` or state
              *     `riding`/`paused`, or a `stopped` ping without `far`.
              */
             heading?: components["schemas"]["Heading"];
             /**
-             * @description When the rider got back to their lodging today (0.9.4, a ping
+             * @description When the rider got back to their lodging today (0.9.5, a ping
              *     with `back_home`). Same readers as `away`. The map says
              *     "Ben and Ann are back". Gone once they ride again.
              */
