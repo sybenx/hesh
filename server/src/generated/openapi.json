@@ -2369,7 +2369,7 @@
           },
           "moment_alerts": {
             "type": "boolean",
-            "description": "\"Alert me about jumps and firsts\" (0.9.11), off by default. On,\nthe rider's devices with a push target (`PUT /api/device/push`)\nget each moment that gets a card (`Moment.feed`) as an alert\n(`PushNote` with tag `moment`), right when it is found, unless\nthe moment is their own or they are riding right then (those are\nskipped, not held). Always sent by servers from 0.9.11.\n"
+            "description": "\"Let me know about big moments\" (0.9.11), off by default. On,\nthe rider's devices with a push target (`PUT /api/device/push`)\nget each moment that gets a card (`Moment.feed`) as an alert\n(`PushNote` with tag `moment`), right when it is found, unless\nthe moment is their own or they are riding right then (those are\nskipped, not held). Always sent by servers from 0.9.11.\n"
           }
         }
       },
@@ -2398,7 +2398,7 @@
           },
           "moment_alerts": {
             "type": "boolean",
-            "description": "Alert me about jumps and firsts (0.9.11)."
+            "description": "Let me know about big moments (0.9.11)."
           }
         }
       },
@@ -4996,7 +4996,7 @@
       },
       "PushNote": {
         "type": "object",
-        "description": "The payload of a chat alert, or of a moment alert (0.9.11, see\n`Rider.moment_alerts`). Web push sends it as the JSON message\nbody; FCM sends `title`/`body` as the notification and the whole\nobject as data. Several held messages arrive as one note\n(\"3 new messages\"). A moment alert reads like the moment's card\n(\"DUNK · First blue run\" over \"South Look Ma\"), has tag `moment`,\nurl `/?moment=<moment id>` (a tap plays it), and the moment's id as\n`message_id`.\n",
+        "description": "The payload of a chat alert, or of a moment alert (0.9.11, see\n`Rider.moment_alerts`). Web push sends it as the JSON message\nbody; FCM sends `title`/`body` as the notification and the whole\nobject as data. Several held messages arrive as one note\n(\"3 new messages\"). A moment alert reads like the moment's card\n(\"DUNK · First blue run ever\" over \"South Look Ma\"), has tag `moment`,\nurl `/?moment=<moment id>` (a tap plays it), and the moment's id as\n`message_id`.\n",
         "required": [
           "title",
           "body",

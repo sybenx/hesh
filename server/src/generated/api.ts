@@ -972,7 +972,7 @@ export interface components {
              */
             share_heart_rate?: boolean;
             /**
-             * @description "Alert me about jumps and firsts" (0.9.11), off by default. On,
+             * @description "Let me know about big moments" (0.9.11), off by default. On,
              *     the rider's devices with a push target (`PUT /api/device/push`)
              *     get each moment that gets a card (`Moment.feed`) as an alert
              *     (`PushNote` with tag `moment`), right when it is found, unless
@@ -989,7 +989,7 @@ export interface components {
             compare?: boolean;
             /** @description Share my heart rate with the group (0.9.10). */
             share_heart_rate?: boolean;
-            /** @description Alert me about jumps and firsts (0.9.11). */
+            /** @description Let me know about big moments (0.9.11). */
             moment_alerts?: boolean;
         };
         Group: {
@@ -2581,7 +2581,7 @@ export interface components {
          *     body; FCM sends `title`/`body` as the notification and the whole
          *     object as data. Several held messages arrive as one note
          *     ("3 new messages"). A moment alert reads like the moment's card
-         *     ("DUNK · First blue run" over "South Look Ma"), has tag `moment`,
+         *     ("DUNK · First blue run ever" over "South Look Ma"), has tag `moment`,
          *     url `/?moment=<moment id>` (a tap plays it), and the moment's id as
          *     `message_id`.
          */
