@@ -1343,7 +1343,7 @@ export interface components {
          *     - **Away (0.9.4):** after the outside rule stops a real session
          *       (`stopped`, reason `boundary`; drive-bys too), the phone keeps the
          *       group posted on where it is, with no track: every
-         *       `away_ping_interval_ms` it takes one coarse location (a
+         *       `away_ping_interval_ms` (or `away_road_interval_ms`, see below) it takes one coarse location (a
          *       low-power, low-accuracy location stream: network or balanced
          *       power, never high-accuracy GPS; no barometer, no motion sensor) and
          *       sends a live ping with its current state (`stopped` reason
@@ -1351,10 +1351,18 @@ export interface components {
          *       that has since gone Off sends `stopped` reason `boundary`) and
          *       `away` set to that position. Nothing is recorded or batched and
          *       no `state` event goes out. A fix worse than `away_max_accuracy_m`
-         *       is skipped. Away ends, with one last live ping without `away`, at
-         *       the left resort's day over, when the phone has stayed within
-         *       `away_still_m` of one spot for `away_still_min` (home, a hotel, a
-         *       restaurant), on low battery (at or below `battery_low_pct`, not
+         *       is skipped. It is for the trip back to where people are staying,
+         *       never the drive home. Pace: every `away_ping_interval_ms` near
+         *       the ski area and anywhere slow or stop-and-go (towns, villages);
+         *       every `away_road_interval_ms` on open road, judged by speed alone
+         *       (no map data): the last two locations both at or above
+         *       `away_road_speed_mps` and farther than `away_near_km` past the
+         *       left resort's boundary plus buffer. Away ends, with one last live
+         *       ping without `away`, at whichever comes first: the phone has
+         *       stayed within `away_still_m` of one spot for `away_still_min`
+         *       (the hotel, a restaurant); it is more than `away_max_km` past the
+         *       left resort's boundary plus buffer; `away_end_after_close_min`
+         *       after the left resort's lifts close; on low battery (at or below `battery_low_pct`, not
          *       charging), or when the rider stops it (Stop or Cancel); it also
          *       ends, silently, when a new session starts riding. The rider is not
          *       asked and sees nothing new on the phone.
@@ -1519,9 +1527,34 @@ export interface components {
             away_still_m: number;
             /**
              * @description Away (0.9.4): ...for this long ends away pings.
-             * @default 30
+             * @default 15
              */
             away_still_min: number;
+            /**
+             * @description Away (0.9.4): this far past the left resort's boundary plus buffer ends away pings (the drive home is never shown).
+             * @default 30
+             */
+            away_max_km: number;
+            /**
+             * @description Away (0.9.4): away pings end this many minutes after the left resort's lifts close.
+             * @default 60
+             */
+            away_end_after_close_min: number;
+            /**
+             * @description Away (0.9.4): ping period on open road (see Away above).
+             * @default 60000
+             */
+            away_road_interval_ms: number;
+            /**
+             * @description Away (0.9.4): at or above this speed (72 km/h, 45 mph) on the last two locations counts as open road.
+             * @default 20
+             */
+            away_road_speed_mps: number;
+            /**
+             * @description Away (0.9.4): within this distance past the left resort's boundary plus buffer, always the fast pace.
+             * @default 3
+             */
+            away_near_km: number;
             /**
              * @description Server side (0.9.4). An `away` position older than this is no
              *     longer shown.
