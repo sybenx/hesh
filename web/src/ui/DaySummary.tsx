@@ -12,6 +12,7 @@ import { IcClose, IcDownload, IcShare, shareText, watchLink } from './entryParts
 import { compareFor, rankingFor } from './compareData';
 import { bestBits } from './bestBits';
 import { PhoneVsWatch } from './Compare';
+import { Everyone, stripRange } from './Everyone';
 import './entry.css';
 
 /** "22.4k ft" for big imperial numbers, as the summary tiles have little room. */
@@ -97,6 +98,14 @@ function Tiles({ st }: { st: DayStats }) {
   );
 }
 
+/** When the runs were: your row (everyone's for watchers). A tap plays that run on the map. */
+function DayStrip({ only }: { only: string | null }) {
+  const range = stripRange(only);
+  if (!range) return null;
+  const [lo, hi] = range;
+  return <div class="en-strip-card"><Everyone lo={lo} hi={hi} T={null} only={only} /></div>;
+}
+
 export function DaySummary() {
   const s = useStore();
   const open = s.panel === 'summary';
@@ -146,6 +155,7 @@ export function DaySummary() {
             <button type="button" class="en-icon-btn big" aria-label="Close" onClick={close}><IcClose /></button>
           </div>
           <div class="en-day-card"><DayTracks me={mine ? meId : null} /></div>
+          <DayStrip only={mine ? meId : null} />
           {mine ? <Tiles st={mine} /> : s.me ? <p class="en-text">You weren't out this day. Here is how the group did.</p> : null}
           {vs && <PhoneVsWatch c={vs} />}
           {group.length > 0 && (

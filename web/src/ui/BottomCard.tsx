@@ -93,7 +93,7 @@ export function BottomCard() {
   const replayActions = !showLive && (!!s.me || (s.media.size > 0 && !!s.mediaZipUrl));
   return (
     <section class="card glass" aria-label="Timeline">
-      <Timeline />
+      <Timeline rows={!showLive} />
       {replayActions ? <ReplayActions /> : <RiderStrip />}
     </section>
   );

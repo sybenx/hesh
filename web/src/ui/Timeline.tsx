@@ -2,6 +2,8 @@
 // LIVE or Back to live, and the slider with chat and photo marks. The slider only moves when
 // dragged or playing; the right-hand end of today is live.
 import { useEffect, useRef, useState } from 'preact/hooks';
+import type { Segment } from '../api';
+import { follow } from '../map/follow';
 import { finishHighlights, highlightStep } from '../highlights';
 import { goLive } from '../live';
 import { cachePackage, packageBytes, pkgKey, sizeLabel } from '../offline';
@@ -9,6 +11,7 @@ import { dayRange, playFrom, playStep, ridingNowCount } from '../replay';
 import { isLive, serverNow, state, update, viewT } from '../store';
 import { dayName } from '../time';
 import { useStore } from './common';
+import { Everyone, stripRiders } from './Everyone';
 import { fmt } from './format';
 import { IconDownload, IconPause, IconPlay } from './icons';
 
@@ -36,14 +39,32 @@ const RUN_RATE = 20;
 export function togglePlay() {
   if (state.playing) { update({ playing: false }); return; }
   const [, hi] = dayRange();
+  // After a run picked on the everyone strip, Play goes back to everyone's runs.
+  if (runFollow && !state.followAuto && state.followIds.length === 1 && state.followIds[0] === runFollow) {
+    update({ following: false, followIds: [] });
+  }
+  runFollow = null;
   update({ playing: true, viewTime: playFrom(state.viewTime ?? hi, state.selected) });
+}
+
+/** Playing one run picked on the everyone strip: pause at its end. */
+let stopAt: number | null = null;
+/** Who that run was: the camera follows them until Play is pressed again. */
+let runFollow: string | null = null;
+
+/** Play one rider's run, following them, and pause at its end. */
+export function playRun(riderId: string, seg: Segment) {
+  stopAt = seg.end;
+  runFollow = riderId;
+  update({ viewTime: seg.start, playing: true, selected: null, panel: null, trail: null });
+  follow([riderId]);
 }
 
 /** The replay clock. Mounted once by App, so opening a rider's card doesn't stop it. */
 export function usePlayer() {
   const s = useStore();
   useEffect(() => {
-    if (!s.playing) return;
+    if (!s.playing) { stopAt = null; return; }
     let raf = 0;
     let prev = performance.now();
     const tick = (now: number) => {
@@ -60,6 +81,12 @@ export function usePlayer() {
         return;
       }
       const next = playStep(T, dt * RUN_RATE, state.selected);
+      if (stopAt !== null && (next === null || next >= stopAt)) {
+        // The picked run is over: rest at its end.
+        update({ viewTime: Math.min(stopAt, hi), playing: false });
+        stopAt = null;
+        return;
+      }
       if (next === null || next >= hi) {
         // Past the last run: today goes back to live, another day rests there.
         if (state.date === state.today) update({ viewTime: null, playing: false });
@@ -140,8 +167,9 @@ function Slider({ lo, hi, live }: { lo: number; hi: number; live: boolean }) {
   );
 }
 
-/** The timeline part of the bottom card. */
-export function Timeline() {
+/** The timeline part of the bottom card. With `rows`, everyone's runs under
+ *  the slider, which then lines up with them. */
+export function Timeline({ rows = false }: { rows?: boolean }) {
   const s = useStore();
   const [lo, hi] = dayRange();
   const today = s.date === s.today;
@@ -153,8 +181,9 @@ export function Timeline() {
   if (quiet) for (const ls of s.lastSeen.values()) lastT = Math.max(lastT, ls.t);
   const clock = quiet && lastT ? fmt.clock(lastT) : fmt.clock(live ? serverNow() : T);
   const label = s.dayLoading ? 'Loading the day' : quiet && lastT ? 'Last update' : !live && today ? 'Earlier today' : s.date ? dayName(s.date, s.today, 'long') : '';
+  const strip = rows && stripRiders().length > 0;
   return (
-    <div class="tl">
+    <div class={`tl${strip ? ' has-rows' : ''}`}>
       <div class="tl-head">
         <div class="tl-left">
           {live ? (
@@ -174,7 +203,9 @@ export function Timeline() {
         ) : null}
       </div>
       <Slider lo={lo} hi={hi} live={live} />
-      <div class="tl-ends"><span>{fmt.clock(lo)}</span><span>{today ? 'Now' : fmt.clock(hi)}</span></div>
+      {strip
+        ? <Everyone lo={lo} hi={hi} T={live ? null : T} />
+        : <div class="tl-ends"><span>{fmt.clock(lo)}</span><span>{today ? 'Now' : fmt.clock(hi)}</span></div>}
     </div>
   );
 }
