@@ -108,6 +108,8 @@ export interface State {
   viewTime: number | null;
   selected: string | null;
   following: boolean;
+  /** "Follow riders" on: the camera picks who to show by itself (remembered on this device). */
+  autoCamera: boolean;
   panel: Panel;
   viewer: string | null;
   toast: string | null;
@@ -180,6 +182,7 @@ export const state: State = {
   staleAfterMs: 180_000,
   viewTime: null,
   selected: null,
+  autoCamera: (() => { try { return localStorage.getItem('corduroy.autoCamera') === '1'; } catch { return false; } })(),
   following: false,
   panel: null,
   viewer: null,

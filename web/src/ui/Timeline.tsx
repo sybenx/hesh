@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Segment } from '../api';
 import { follow } from '../map/follow';
-import { finishHighlights, highlightStep } from '../highlights';
+import { finishHighlights, highlightStep, highlightsReady, playHighlights } from '../highlights';
 import { goLive } from '../live';
 import { cachePackage, packageBytes, pkgKey, sizeLabel } from '../offline';
 import { dayRange, playFrom, playStep, ridingNowCount } from '../replay';
@@ -183,6 +183,8 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
   const clock = quiet && lastT ? fmt.clock(lastT) : fmt.clock(live ? serverNow() : T);
   const label = s.dayLoading ? 'Loading the day' : quiet && lastT ? 'Last update' : !live && today ? 'Earlier today' : s.date ? dayName(s.date, s.today, 'long') : '';
   const strip = rows && stripRiders().length > 0;
+  // The day is over: its highlights a tap away (in place of LIVE, which says little by then).
+  const hl = highlightsReady();
   return (
     <div class={`tl${strip ? ' has-rows' : ''}`}>
       <div class="tl-head">
@@ -196,8 +198,11 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
             </button>
           )}
           <div class="tl-time"><b>{clock}</b><small>{label}</small></div>
+          {!live && !s.playing && hl && <button class="hl-btn" onClick={playHighlights}>Highlights</button>}
         </div>
-        {live ? (
+        {live && hl ? (
+          <button class="hl-btn" onClick={playHighlights}>Highlights</button>
+        ) : live ? (
           <span class="live-word" aria-label="Showing live"><i />LIVE</span>
         ) : canGoLive() ? (
           <button class="live-btn is-lit" onClick={() => { update({ playing: false }); goLive(); }}><i />Back to live</button>

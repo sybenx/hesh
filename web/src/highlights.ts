@@ -1,11 +1,11 @@
-// The day's highlights: when the day is over, opening the map plays its best
-// runs instead of dropping everything on a busy map. Each rider's biggest
+// The day's highlights: once the day is over, the Highlights button plays its
+// best runs. They never start by themselves. Each rider's biggest
 // drop and fastest run, and runs ridden together (played once, with all of
 // them), up to six, in time order. The replay player plays them at run speed,
 // the camera follows whoever is on the one playing, and the viewer takes over
 // at once: tapping a rider or a run, or moving the map, leaves them.
 import type { Segment, Trip } from './api';
-import { goLive, onDayShown, openTrip, showDay } from './live';
+import { goLive, openTrip, showDay } from './live';
 import { fitPoints, map, viewerMoveCount } from './map/map';
 import { setWholeDay } from './map/tracks';
 import { riderNow, ridingNowCount } from './replay';
@@ -186,33 +186,28 @@ export function seeWholeMap() {
 
 // ---------------------------------------------------------------- when
 
-/** The first day the map opens on plays today's highlights; a picked earlier day plays its own. */
-let firstDay = true;
-let wanted: string | null = null;
-
-onDayShown((date) => {
-  const first = firstDay;
-  firstDay = false;
-  const picked = wanted === date;
-  if (picked) wanted = null;
-  if (state.date !== date || state.highlights) return;
-  const today = date === state.today;
-  if (today ? !first : !picked) return;
-  if (anyoneRiding()) return;
-  const list = pickHighlights();
-  if (!list.length) return;
-  if (today) {
+/** The shown day has highlights to play: nobody out riding, and today only once the last run is a while ago. */
+export function highlightsReady(): boolean {
+  if (!state.date || state.dayLoading || (state.highlights && !state.highlights.done)) return false;
+  if (anyoneRiding()) return false;
+  if (!pickHighlights().length) return false;
+  if (state.date === state.today) {
     let last = 0;
     for (const segs of state.segments.values()) for (const g of segs) if (g.type === 'run') last = Math.max(last, g.end);
-    if (serverNow() - last < QUIET_MS) return;
+    if (serverNow() - last < QUIET_MS) return false;
   }
-  start(date, list);
-});
+  return true;
+}
 
-/** Open a day from a list (the day picker, the highlights card); an earlier day plays its highlights. */
+/** Play the shown day's highlights. */
+export function playHighlights() {
+  const list = pickHighlights();
+  if (state.date && list.length) start(state.date, list);
+}
+
+/** Open a day from a list (the day picker, the highlights card). */
 export function openDay(t: Trip, d: string) {
-  wanted = d;
-  if (t.id === state.trip?.id) { if (d !== state.date) void showDay(d); else wanted = null; }
+  if (t.id === state.trip?.id) { if (d !== state.date) void showDay(d); }
   else openTrip(t, d);
 }
 

@@ -24,14 +24,30 @@ export function follow(ids: string[]) {
 }
 
 export function stopFollowing() {
-  // Stopping the camera while it picks on its own: it stays off for this day.
-  if (state.followAuto) autoOff = true;
+  // Stopping the camera while it picks on its own turns Follow riders off.
+  if (state.followAuto && state.autoCamera) setAutoCamera(false);
   update({ following: false, followAuto: false, followIds: [] });
+}
+
+/** "Follow riders": the camera picks who to show by itself, live and while the replay plays. */
+export function setAutoCamera(on: boolean) {
+  try { localStorage.setItem('corduroy.autoCamera', on ? '1' : '0'); } catch { /* fine */ }
+  tookOverAt = -Infinity;
+  playStartedAt = performance.now();
+  resetDirector();
+  wide = false;
+  update({ autoCamera: on, following: false, followAuto: false, followIds: [], ...(on ? { selected: null } : {}) });
+  if (!on) return;
+  autoFollow();
+  // Nobody to show right now: the whole mountain until someone rides.
+  if (!state.following) fitResort(true);
 }
 
 // ---------------------------------------------------------------- on its own
 //
-// When nobody is steering, the director (map/director.ts) picks who to show.
+// With Follow riders on, the director (map/director.ts) picks who to show,
+// live and while the replay plays. Off, the map never moves by itself, except
+// that playing the replay follows whoever is on a run, as it always has.
 // A tapped rider, a drag of the map, the timeline or a run picked always
 // wins: the camera steps aside, and comes back once the viewer has let go.
 
@@ -39,8 +55,6 @@ export function stopFollowing() {
 const LET_GO_LIVE_MS = 45_000;
 const LET_GO_REPLAY_MS = 15_000;
 
-/** Stop was pressed while the camera picked on its own: off for this day. */
-let autoOff = false;
 /** The last time the viewer had the camera (performance.now ms). */
 let tookOverAt = -Infinity;
 let playStartedAt = -Infinity;
@@ -48,10 +62,22 @@ let wasPlaying = false;
 
 /** A new day or resort on screen: the camera may pick on its own again. */
 export function resetAutoFollow() {
-  autoOff = false;
   tookOverAt = -Infinity;
   resetDirector();
   if (state.followAuto) update({ followAuto: false, following: false, followIds: [] });
+}
+
+/** Playing the replay with Follow riders off: the tapped rider, else whoever is on a run or lift. */
+function replayTargets(): string[] {
+  const T = viewT();
+  const sel = state.selected;
+  if (sel) return riderNow(sel).pos ? [sel] : [];
+  const out: string[] = [];
+  for (const [id, segs] of state.segments) {
+    if (!state.riders.has(id) || !riderNow(id).pos) continue;
+    if (segs.some((g) => g.type !== 'idle' && g.type !== 'walk' && g.type !== 'hop' && g.start <= T && T <= g.end)) out.push(id);
+  }
+  return out;
 }
 
 /** The day's highlights: whoever is on the one playing. */
@@ -98,8 +124,8 @@ export function autoFollow() {
     return;
   }
   const live = showingLive();
-  // Paused in the replay: the camera rests where it is.
-  const may = !state.dayLoading && !!state.pkg && (live ? !autoOff : state.playing);
+  // Paused in the replay: the camera rests where it is. Live, only with Follow riders on.
+  const may = !state.dayLoading && !!state.pkg && (live ? state.autoCamera : state.playing);
   const hands = Math.max(tookOverAt, viewerTouchedAt());
   const free = (state.playing && hands < playStartedAt) || now - hands > (live ? LET_GO_LIVE_MS : LET_GO_REPLAY_MS);
   if (!may || !free) {
@@ -112,6 +138,12 @@ export function autoFollow() {
     const n = riderNow(sel);
     const ok = n.pos && (live ? n.look === 'riding' : n.look !== 'away');
     take(ok ? [sel] : state.followAuto ? state.followIds : []);
+    return;
+  }
+  if (!state.autoCamera) {
+    // The replay without Follow riders: whoever is on a run, as before.
+    const ids = replayTargets();
+    if (ids.length || !state.followAuto) take(ids);
     return;
   }
   const shot = pickShot();

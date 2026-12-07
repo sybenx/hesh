@@ -630,6 +630,8 @@ html.page #ui { position: static; pointer-events: auto; }
 .live-btn.is-lit { padding: 7px 12px 7px 10px; font-size: 13px; letter-spacing: 0; }
 .replay-btn { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 15px 0 12px; flex: none; border-radius: 999px; background: var(--text); color: #fff; font-size: 15px; font-weight: 650; }
 .replay-btn:active { opacity: 0.85; }
+.hl-btn { height: 34px; padding: 0 12px; flex: none; border-radius: 999px; background: rgba(20, 26, 36, 0.07); color: var(--text); font-size: 14px; font-weight: 650; }
+.hl-btn:active { opacity: 0.8; }
 .tl-ends { color: var(--muted); }
 .slider-bubble { bottom: 30px; }
 

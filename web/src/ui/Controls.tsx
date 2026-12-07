@@ -1,7 +1,8 @@
-// Map buttons, top right: the map menu and the compass; Follow me and chat.
+// Map buttons, top right: the map menu and the compass; Follow me and chat;
+// Follow riders (the camera picks who to show) and Whole day.
 import { useEffect, useState } from 'preact/hooks';
 import { fitPoints, fitResort, hasTerrain, map } from '../map/map';
-import { follow } from '../map/follow';
+import { follow, setAutoCamera } from '../map/follow';
 import { onWholeDay, setWholeDay, wholeDay } from '../map/tracks';
 import { riderNow } from '../replay';
 import { state, update } from '../store';
@@ -59,6 +60,11 @@ export function Controls() {
           {unread > 0 && !chatOpen && <span class="badge">{unread > 9 ? '9+' : unread}</span>}
         </button>
       </div>
+      {s.riders.size > 0 && !!s.pkg && !(s.highlights && !s.highlights.done) && (
+        <button class={`day-pill glass${s.autoCamera ? ' on' : ''}`} aria-pressed={s.autoCamera} onClick={() => setAutoCamera(!s.autoCamera)}>
+          Follow riders
+        </button>
+      )}
       {s.tracks.size > 0 && !(s.highlights && !s.highlights.done) && <WholeDay />}
     </div>
   );
