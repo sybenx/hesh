@@ -13,7 +13,7 @@ import { getToken, onTokenChange, setToken } from '../auth';
 import { state, toast, update } from '../store';
 import { Avatar, useEscape, useStore } from './common';
 import { onColor } from './format';
-import { appChangeServer, appJoined, canChangeServer, inApp } from './entryBridge';
+import { appJoined, inApp } from './entryBridge';
 import {
   AppIcon, IcBack, IcCamera, IcClose, initialsOf, joinDevice, joinError, MountainArt, namesList, shrink, Swatches,
 } from './entryParts';
@@ -111,10 +111,6 @@ export function JoinFlow({ onJoined, onClose }: { onJoined: (res: JoinResponse) 
           </label>
           {error && <p class="en-error" role="alert">{error}</p>}
           <button class="en-big primary" disabled={busy || !code.trim()}>{busy ? 'Checking' : 'Continue'}</button>
-          <p class="en-foot">
-            Server: {location.host}
-            {canChangeServer() && <> · <button type="button" class="en-link" onClick={appChangeServer}>Change</button></>}
-          </p>
         </form>
       </div>
     );

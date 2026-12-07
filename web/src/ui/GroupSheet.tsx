@@ -15,7 +15,7 @@ function plain(e: unknown): string {
     if (e.status === 403) return 'Only organizers can do that.';
     if (e.status === 404) return "That's already gone.";
     if (e.status === 422) return "That didn't work. Check it and try again.";
-    if (e.status >= 500) return 'Something went wrong on the server. Try again in a moment.';
+    if (e.status >= 500) return "Hesh couldn't do that. Try again in a minute.";
   }
   return "Can't reach the map right now. Check the connection and try again.";
 }
@@ -75,9 +75,7 @@ export function GroupSheet() {
     const text = isRider
       ? `Remove ${confirm.rider.name} and everything they recorded?`
       : `Remove the ${confirm.trip.resort.name} trip (${rangeLabel(confirm.trip.start_date, confirm.trip.end_date, localDate(serverNow(), confirm.trip.resort.timezone))}) and everything recorded on it?`;
-    const detail = isRider
-      ? 'Their tracks, photos, videos and messages go away, and their phone stops sending.'
-      : 'Chat messages stay. This is for test trips.';
+    const detail = isRider ? 'Their tracks, photos, videos and messages go away, and their phone stops sending.' : null;
     const go = async () => {
       const ok = await run('confirm', async () => {
         if (confirm.kind === 'rider') { await api.removeRider(confirm.rider.id); await afterGroupChange({ removedRider: confirm.rider.id }); }
@@ -92,7 +90,7 @@ export function GroupSheet() {
           <header class="dialog-head"><h2>{isRider ? 'Remove rider' : 'Remove trip'}</h2></header>
           <div class="dialog-body">
             <p class="confirm-q">{text}</p>
-            <p>{detail}</p>
+            {detail && <p>{detail}</p>}
             {error && <p class="error" role="alert">{error}</p>}
             <button class="btn danger wide" disabled={busy === 'confirm'} onClick={go}>{busy === 'confirm' ? 'Removing' : 'Remove'}</button>
             <button class="btn wide" disabled={busy === 'confirm'} onClick={() => { setConfirm(null); setError(null); }}>Keep</button>

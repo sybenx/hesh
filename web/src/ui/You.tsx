@@ -3,7 +3,7 @@
 // recording, then the day: elevation, your bookmarks, the day's photos, your
 // numbers and every run, other days and personal bests. The gear opens
 // Settings: picture, name, color, the switches, the group code with Copy,
-// adding a Garmin watch day, the server, "Join as someone else" and leaving.
+// adding a Garmin watch day, "Join as someone else" and leaving.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, HttpError, type Rider } from '../api';
 import { setToken } from '../auth';
@@ -21,8 +21,8 @@ import type { DayStats } from '../api';
 import { IconPlay, IconSliders } from './icons';
 import type { components } from '../generated/api';
 import {
-  appAllowPhotos, appChangeServer, appInfo, appInstallUpdate, appOpenSetup, appSetAutoTrack, appSetCellUpload, appShareLog, appSignOut,
-  canChangeServer, inApp, onTrackerState, type AppInfo, type TrackerUiState,
+  appAllowPhotos, appInfo, appInstallUpdate, appOpenSetup, appSetAutoTrack, appSetCellUpload, appShareLog, appSignOut,
+  inApp, onTrackerState, type AppInfo, type TrackerUiState,
 } from './entryBridge';
 import { copyText, IcBack, IcBell, IcCamera, IcChevronDown, IcDownload, IcNext, IcPeople, IcPin, IcShare, riderError, Row, shrink, Swatches, Switch } from './entryParts';
 import './entry.css';
@@ -324,8 +324,6 @@ export function Settings() {
               <Row icon={<IcPeople />} title="Group settings" detail="Name, code and riders"
                 onClick={() => update({ panel: 'group' })} end={<span class="en-row-end"><IcNext /></span>} />
             )}
-            <Row icon={<IcPin />} title="Server" detail={info?.server || location.host}
-              onClick={canChangeServer() ? appChangeServer : undefined} end={canChangeServer() ? <span class="en-row-end"><IcNext /></span> : undefined} />
             <Row title="Join as someone else" tone="link" onClick={joinAsSomeoneElse} />
             <Row title="Leave the group" tone="danger" onClick={() => { setError(null); setLeaving(true); }} />
           </div>

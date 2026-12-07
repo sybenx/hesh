@@ -173,7 +173,7 @@ export function joinError(e: unknown): string {
     if (e.code === 'name_taken') return 'Someone already has that name. Try another, or pick yourself below.';
     if (e.code === 'color_taken') return 'That color was just taken. Pick another.';
     if (e.code === 'rate_limited') return `Too many tries. Wait ${e.retryAfter ? Math.ceil(e.retryAfter / 60) + ' min' : 'a minute'} and try again.`;
-    if (e.status >= 500) return 'Something went wrong on the server. Try again in a moment.';
+    if (e.status >= 500) return "Hesh couldn't do that. Try again in a minute.";
   }
   return "Can't reach the map right now. Check the connection.";
 }
@@ -185,7 +185,7 @@ export function riderError(e: unknown): string {
     if (e.code === 'too_large') return 'That picture is too big. Try another one.';
     if (e.code === 'invalid') return e.serverMessage && /color/i.test(e.serverMessage) ? 'Pick one of the group colors.' : "That didn't work. Check the name and try again.";
     if (e.status === 401) return 'This phone needs to join again.';
-    if (e.status >= 500) return 'Something went wrong on the server. Try again in a moment.';
+    if (e.status >= 500) return "Hesh couldn't do that. Try again in a minute.";
   }
   return "Can't reach the map right now. Check the connection and try again.";
 }

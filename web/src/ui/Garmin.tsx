@@ -61,7 +61,7 @@ function fitError(e: unknown): string {
     if (e.code === 'too_large' || e.status === 413) return 'That file is too big for one go.';
     if (e.code === 'invalid' || e.status === 422) return "That isn't a watch file Hesh can read. Pick the .fit file.";
     if (e.status === 401) return 'This phone needs to join again.';
-    if (e.status >= 500) return 'Something went wrong on the server. Try again in a moment.';
+    if (e.status >= 500) return "Hesh couldn't do that. Try again in a minute.";
   }
   return "Can't reach the map right now. Check the connection and try again.";
 }

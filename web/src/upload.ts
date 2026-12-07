@@ -61,9 +61,8 @@ export async function sharePhoto(file: File) {
       original: { bytes: file.size, mime: file.type || 'image/jpeg', sha256: await sha256(file) },
     });
     await sendVariant(id, 'preview', pre.blob, up.preview?.offset ?? 0);
-    toast('Photo added. Sending the full size');
+    toast('Photo added.');
     await sendVariant(id, 'original', file, up.original?.offset ?? 0);
-    toast('Photo added');
   } catch (e) {
     console.warn('photo', e);
     if (e instanceof HttpError && e.status === 422) toast("That photo is from a day nobody was riding.");

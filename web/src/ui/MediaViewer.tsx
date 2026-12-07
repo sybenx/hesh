@@ -29,7 +29,7 @@ function Video({ m }: { m: Media }) {
     return (
       <div class="viewer-media">
         <img src={m.preview_url ?? undefined} alt="" class="viewer-img" />
-        <p class="viewer-note">The video is still uploading. It shows up here when it's in.</p>
+        <p class="viewer-note">This video is still on its way.</p>
       </div>
     );
   }
