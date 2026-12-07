@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { PROCESSING_VERSION } from '../src/processing/index.js';
 import { DEFAULT_PALETTE } from '../src/store.js';
 import { IN, join, ndjson, setup, track, type T } from './helpers.js';
 
@@ -112,6 +113,24 @@ describe('processing catch-up', () => {
     });
     expect(t.ctx.processor.catchUp()).toBe(1);
     t.ctx.processor.flush();
+    expect(t.ctx.processor.catchUp()).toBe(0);
+  });
+
+  it('queues days processed by an older version of track processing (0.9.4)', async () => {
+    const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    await t.app.inject({
+      method: 'POST', url: '/api/points/batch', payload: ndjson(track(5)),
+      headers: { ...a.auth, 'content-encoding': 'gzip', 'x-batch-id': randomUUID() },
+    });
+    t.ctx.processor.flush();
+    const version = () => (t.ctx.db.prepare('SELECT proc_version AS v FROM day_stats WHERE rider_id = ?').get(a.rider.id) as { v: number }).v;
+    expect(version()).toBe(PROCESSING_VERSION);
+    expect(t.ctx.processor.catchUp()).toBe(0);
+    // As stored before this version: processed again on the next start.
+    t.ctx.db.prepare('UPDATE day_stats SET proc_version = 0').run();
+    expect(t.ctx.processor.catchUp()).toBe(1);
+    t.ctx.processor.flush();
+    expect(version()).toBe(PROCESSING_VERSION);
     expect(t.ctx.processor.catchUp()).toBe(0);
   });
 });

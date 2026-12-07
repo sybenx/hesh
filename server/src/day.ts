@@ -153,16 +153,22 @@ export const ON_SNOW_BREAK_MS = 15 * 60_000;
 
 /**
  * "On snow" time from one rider's segments, in order: runs and lifts, plus
- * idle stretches between two of them shorter than ON_SNOW_BREAK_MS.
+ * idle stretches between two of them shorter than ON_SNOW_BREAK_MS, plus
+ * walks and hops between two of them however long (0.9.4). Walking from or
+ * to the car, before the first ride or after the last, does not count.
  */
 export function onSnowMs(segs: Array<Pick<Segment, 'type' | 'start' | 'end'>>): number {
+  const ride = (x: Pick<Segment, 'type'>) => x.type === 'run' || x.type === 'lift';
+  const first = segs.findIndex(ride);
+  let last = -1;
+  for (let i = segs.length - 1; i >= 0; i--) if (ride(segs[i])) { last = i; break; }
   let total = 0;
   for (let i = 0; i < segs.length; i++) {
     const s = segs[i];
     const len = Math.max(0, s.end - s.start);
-    if (s.type !== 'idle') { total += len; continue; }
-    const between = segs.slice(0, i).some((x) => x.type !== 'idle') && segs.slice(i + 1).some((x) => x.type !== 'idle');
-    if (between && len < ON_SNOW_BREAK_MS) total += len;
+    if (ride(s)) { total += len; continue; }
+    if (i < first || i > last) continue;
+    if (s.type === 'walk' || s.type === 'hop' || len < ON_SNOW_BREAK_MS) total += len;
   }
   return total;
 }

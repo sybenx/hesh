@@ -11,6 +11,7 @@ let fail = false;
 /** 'idle': the stand-in calls the whole day standing around and keeps every fix. */
 let kind: 'run' | 'idle' = 'run';
 vi.mock('../src/processing/index.js', () => ({
+  PROCESSING_VERSION: 1,
   processRiderDay: (points: ProcPoint[], events: unknown[], features: unknown) => {
     calls.push({ points: points.length, events: events.length, hasFeatures: !!features });
     if (fail) throw new Error('boom');

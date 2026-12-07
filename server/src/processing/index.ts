@@ -1,5 +1,5 @@
 // Track processing: one rider's day of fixes in, merged track, segments
-// (lift, run, idle) with names, and day stats out. Pure, synchronous and
+// (lift, run, walk, hop, idle) with names, and day stats out. Pure, synchronous and
 // deterministic (input order does not matter); never throws on odd input.
 //
 // Pipeline (each step in its own file; every threshold and its reason in params.ts):
@@ -23,7 +23,9 @@
 //  5. runs.ts      Between rides: still versus moving, lift-line shuffling,
 //                  vehicles (power no skier makes); moving stretches joined
 //                  across stops under 4 min are a run when they descend
-//                  enough; the rest is idle.
+//                  enough; steady slow progress on flat, gentle or uphill
+//                  ground on the ski area is a walk, or a hop with many
+//                  short airs; the rest is idle.
 //  6. features.ts  Names: lifts from the matched line; runs by the piste with
 //                  the most distance plus drop (named pistes preferred).
 //  7. stats.ts     Distance (3D, jitter-free) and top speed (checked against
@@ -36,11 +38,12 @@
 //  - segments tile the day from the first to the last fix with no gaps;
 //    every boundary is a fix time. The last one may still be in progress.
 //  - vertical_m: descent for runs, climb for lifts (about 0 for a ride
-//    down), 0 for idle. distance_m: 3D path. top_speed_mps: best speed held
-//    across two fixes.
+//    down) and for walks and hops (0 on the flat or downhill), 0 for idle.
+//    distance_m: 3D path. top_speed_mps: best speed held across two fixes.
 //  - stats count runs only: vertical, distance and top speed skied, run
 //    count, distinct run names in the order first skied, and the longest
 //    jump that happened during a run (at most 3 s; a dropped phone is not air).
+//    Walks and hops count toward none of them.
 import { alignSources, fuseSourceAltitude } from './altitude.js';
 import { bySource, despike, mergeSources, sanitize, type CleanStats, type Fix } from './clean.js';
 import { loadFeatures, matchRun, type Features } from './features.js';
@@ -54,12 +57,23 @@ export type Src = 'phone' | 'garmin' | 'owntracks';
 export interface ProcPoint { t: number; lat: number; lon: number; alt?: number; p?: number; spd?: number; acc?: number; src: Src }
 export interface ProcEvent { t: number; type: 'jump' | 'state'; airtime_ms?: number; state?: 'riding' | 'paused' | 'stopped' | 'waiting' }
 export interface ResortFeatures { runs: GeoJSON.FeatureCollection; lifts: GeoJSON.FeatureCollection }
-export interface ProcSegment { type: 'run' | 'lift' | 'idle'; start: number; end: number; osm_id: string | null; name: string | null; difficulty: string | null; vertical_m: number; distance_m: number; top_speed_mps: number }
+export interface ProcSegment { type: 'run' | 'lift' | 'idle' | 'walk' | 'hop'; start: number; end: number; osm_id: string | null; name: string | null; difficulty: string | null; vertical_m: number; distance_m: number; top_speed_mps: number }
 export interface ProcStats { vertical_m: number; distance_m: number; top_speed_mps: number; run_count: number; named_runs: string[]; biggest_air_ms: number | null }
 export interface ProcResult { merged: ProcPoint[]; segments: ProcSegment[]; stats: ProcStats }
+export interface ProcOptions {
+  /** Is this position on the ski area itself? Walks and hops happen there, not in the village. Without it, anywhere counts. */
+  onArea?: (lat: number, lon: number) => boolean;
+}
 
-export function processRiderDay(points: ProcPoint[], events: ProcEvent[], features: ResortFeatures | null): ProcResult {
-  return run(points, events, features, null).result;
+/**
+ * Bump when a change here should redo days already processed: the server
+ * reprocesses every stored day processed by an older version on startup.
+ * 1: walks and hops (contract 0.9.4).
+ */
+export const PROCESSING_VERSION = 1;
+
+export function processRiderDay(points: ProcPoint[], events: ProcEvent[], features: ResortFeatures | null, opts: ProcOptions = {}): ProcResult {
+  return run(points, events, features, null, opts).result;
 }
 
 /** What the pipeline saw and decided, for troubleshooting a day that came out wrong. */
@@ -75,10 +89,10 @@ export interface Explanation {
 }
 
 /** processRiderDay plus the decisions behind it. Slower; for debugging and tests. */
-export function explainRiderDay(points: ProcPoint[], events: ProcEvent[], features: ResortFeatures | null): Explanation {
+export function explainRiderDay(points: ProcPoint[], events: ProcEvent[], features: ResortFeatures | null, opts: ProcOptions = {}): Explanation {
   const explain: Explain = { candidates: [] };
   const t0 = Date.now();
-  const r = run(points, events, features, explain);
+  const r = run(points, events, features, explain, opts);
   return {
     result: r.result,
     clean: r.clean,
@@ -108,7 +122,7 @@ interface Internal {
   grid: Grid | null;
 }
 
-function run(points: ProcPoint[], events: ProcEvent[], features: ResortFeatures | null, explain: Explain | null): Internal {
+function run(points: ProcPoint[], events: ProcEvent[], features: ResortFeatures | null, explain: Explain | null, opts: ProcOptions): Internal {
   const clean: CleanStats = { input: points?.length ?? 0, invalid: 0, inaccurate: 0, duplicates: 0, spikes: 0, covered: 0 };
   const empty = (merged: ProcPoint[] = []): Internal => ({ result: { merged, segments: [], stats: EMPTY_STATS() }, clean, shift: [0, 0, 0], rides: [], grid: null });
   if (!Array.isArray(points) || !points.length) return empty();
@@ -128,7 +142,7 @@ function run(points: ProcPoint[], events: ProcEvent[], features: ResortFeatures 
   const F = loadFeatures(features, proj);
   const rides = detectLifts(g, F, merged, explain);
   const paused = pausedIntervals(events);
-  const { segs: cellSegs, real } = segmentDay(g, rides, paused);
+  const { segs: cellSegs, real } = segmentDay(g, rides, paused, { hops: hopTimes(events), onArea: opts.onArea ? cellsOnArea(g, merged, opts.onArea) : null });
   const segments = toSegments(g, merged, alts, cellSegs, F, real);
   const stats = dayStats(segments, events);
   return {
@@ -179,6 +193,35 @@ function pausedIntervals(events: ProcEvent[]): Array<[number, number]> {
     while (j < st.length && st[j].state !== 'riding') j++;
     out.push([st[i].t, j < st.length ? st[j].t : Number.MAX_SAFE_INTEGER]);
     i = j - 1;
+  }
+  return out;
+}
+
+/** Times of short airs (hop-sized jumps), sorted. */
+function hopTimes(events: ProcEvent[]): number[] {
+  const out: number[] = [];
+  for (const e of Array.isArray(events) ? events : []) {
+    if (!e || e.type !== 'jump' || !Number.isFinite(e.t) || !Number.isFinite(e.airtime_ms)) continue;
+    const air = e.airtime_ms as number;
+    if (air >= P.AIR_MIN_MS && air <= P.HOP_MAX_AIR_MS) out.push(e.t);
+  }
+  return out.sort((x, y) => x - y);
+}
+
+/** Per observed grid cell, whether its first fix is on the ski area (1) or not (0); -1 where no fix. Cached on a ~10 m grid. */
+function cellsOnArea(g: Grid, fixes: Fix[], onArea: (lat: number, lon: number) => boolean): Int8Array {
+  const out = new Int8Array(g.n).fill(-1);
+  const cache = new Map<string, boolean>();
+  for (let k = 0; k < g.n; k++) {
+    if (g.f0[k] < 0) continue;
+    const o = fixes[g.f0[k]].orig;
+    const key = `${Math.round(o.lat * 10_000)}|${Math.round(o.lon * 10_000)}`;
+    let v = cache.get(key);
+    if (v === undefined) {
+      v = onArea(o.lat, o.lon);
+      cache.set(key, v);
+    }
+    out[k] = v ? 1 : 0;
   }
   return out;
 }
@@ -235,6 +278,9 @@ function toSegments(g: Grid, fixes: Fix[], alts: Float64Array, segs: CellSeg[], 
         name = L.name;
       }
       vertical = silent ? silent.m.climb : hysteresisSum(g, s.a, s.b, 1);
+    } else if (s.type === 'walk' || s.type === 'hop') {
+      // On foot or hopping: only what was climbed is worth telling.
+      vertical = hysteresisSum(g, s.a, s.b, 1);
     } else if (s.type === 'run') {
       if (F) {
         const m = matchRun(g, s.a, s.b, F);

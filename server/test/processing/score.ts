@@ -33,14 +33,39 @@ export interface Score {
   top: { truth: number; pred: number };
   air: { truth: number | null; pred: number | null };
   checks: SegCheck[];
+  /** Seconds of predicted walk or hop that fall in a truth run or lift ride. */
+  travelOnRides: number;
   ms: number;
+}
+
+/**
+ * Walks and hops (0.9.4) are scored as idle here: the scripted walks are
+ * short ones around a base area, and walks and hops have their own tests in
+ * unit.test.ts. What is checked is that none of them takes time from a run
+ * or a lift ride (`travelOnRides`).
+ */
+function travelAsIdle(segs: ProcSegment[]): ProcSegment[] {
+  const out: ProcSegment[] = [];
+  for (const g of segs) {
+    const s = g.type === 'walk' || g.type === 'hop' ? { ...g, type: 'idle' as const, name: null, osm_id: null } : g;
+    const last = out[out.length - 1];
+    if (last && last.type === 'idle' && s.type === 'idle') out[out.length - 1] = { ...last, end: s.end };
+    else out.push(s);
+  }
+  return out;
 }
 
 const dur = (s: { start: number; end: number }) => Math.max(1, s.end - s.start);
 const overlap = (a: { start: number; end: number }, b: { start: number; end: number }) => Math.max(0, Math.min(a.end, b.end) - Math.max(a.start, b.start));
 
-export function score(sc: Scenario, res: ProcResult, ms: number): Score {
+export function score(sc: Scenario, raw: ProcResult, ms: number): Score {
   const tol = sc.tolS * 1000;
+  let travelOnRides = 0;
+  for (const p of raw.segments) {
+    if (p.type !== 'walk' && p.type !== 'hop') continue;
+    for (const t of sc.truth) if (t.type === 'run' || t.type === 'lift') travelOnRides += overlap(t, p) / 1000;
+  }
+  const res: ProcResult = { ...raw, segments: travelAsIdle(raw.segments) };
   // Only what the data covers can be judged.
   const ts = sc.points.map((p) => p.t);
   const t0 = Math.min(...ts);
@@ -121,6 +146,7 @@ export function score(sc: Scenario, res: ProcResult, ms: number): Score {
     top: { truth: sc.truthStats.topSpeed, pred: res.stats.top_speed_mps },
     air: { truth: sc.truthStats.biggestAir, pred: res.stats.biggest_air_ms },
     checks,
+    travelOnRides,
     ms,
   };
 }

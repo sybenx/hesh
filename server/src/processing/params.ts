@@ -342,6 +342,69 @@ export const P = {
   /** Without altitude, only this speed sustained is a vehicle for sure. */
   VEH_NOALT_SPEED: 25,
 
+  // ---------------------------------------------------------------- walks and hops
+  /**
+   * Getting somewhere on foot or by hopping the board (contract 0.9.4): a
+   * stretch between rides where the rider makes steady slow progress on
+   * flat, gentle or uphill ground. A cell counts as slow travel when it is
+   * moving at no more than TRAVEL_CELL_V (by reported speed where there is
+   * one); stops up to TRAVEL_GAP_S (waiting for a friend, catching breath)
+   * and bursts of faster movement up to TRAVEL_BLIP_S (a few meters of
+   * glide) stay inside the stretch. Anything longer ends it.
+   */
+  TRAVEL_CELL_V: 2,
+  TRAVEL_GAP_S: 120,
+  TRAVEL_BLIP_S: 15,
+  /** The stretch needs this much moving time... */
+  TRAVEL_MIN_MOVING_S: 90,
+  /** ...this much ground covered (m)... */
+  TRAVEL_MIN_DIST: 120,
+  /** ...and to get this far from where it began (m): milling around a lodge goes nowhere. */
+  TRAVEL_MIN_REACH: 60,
+  /**
+   * Walking pace (m/s): the median moving speed of a walk lies in this range
+   * (about 1.5 to 6 km/h). Slower is shuffling in a line; faster is riding.
+   */
+  WALK_V_MIN: 0.4,
+  WALK_V_MAX: 1.7,
+  /**
+   * Flat, gentle or uphill: net descent over the ground covered at most this
+   * share, after allowing for altitude noise (m, by altitude quality).
+   * Without altitude nothing is a walk or a hop.
+   */
+  TRAVEL_MAX_GRADE: 0.12,
+  TRAVEL_DROP_SLACK: { baro: 3, gps: 15 } as Record<string, number>,
+  /**
+   * Walking down a groomer: steeper ground (up to this grade) is still a
+   * walk at walking-downhill pace (median within this range, m/s; walking
+   * downhill is 1-1.4, kids slide at 1.8-2.2, see V_SKI_SLOW). On 2026-12-06
+   * two snowboarders walked 300 m of a 20% slope at a steady 4 km/h. A
+   * sideslip is slower and steeper and stays a run; so does anyone riding
+   * down at 1.5 m/s or more. Holding 1-1.4 m/s down a slope this steep on a
+   * board or skis for minutes would come out as a walk.
+   */
+  WALK_DOWN_MAX_GRADE: 0.25,
+  WALK_DOWN_V_MIN: 0.9,
+  WALK_DOWN_V_MAX: 1.4,
+  /**
+   * A stretch inside what was taken for a run is carved out only when it
+   * lasts at least this long (s): a minute of skating or a short bootpack
+   * stays part of the run.
+   */
+  TRAVEL_IN_RUN_MIN_S: 180,
+  /** Share of a stretch's fixes that must be on the ski area (a walk through the village is not riding). */
+  TRAVEL_ON_AREA_SHARE: 0.5,
+  /**
+   * Hops: a slow stretch with many short airs from the phone's jump
+   * detection, at least HOP_MIN_JUMPS and HOP_MIN_PER_MIN per minute of
+   * moving time. Only airs up to HOP_MAX_AIR_MS count (a hop is short).
+   * Hopping can be a little quicker than walking: up to HOP_V_MAX median.
+   */
+  HOP_MIN_JUMPS: 4,
+  HOP_MIN_PER_MIN: 1,
+  HOP_MAX_AIR_MS: 700,
+  HOP_V_MAX: 2,
+
   // ---------------------------------------------------------------- matching runs
   /** A run cell matches a piste centerline within this (plus accuracy, capped)... */
   RUN_MATCH_R: 40,

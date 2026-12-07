@@ -1,14 +1,16 @@
-// Between lift rides: runs and idle time. Each stretch between two rides is
-// cut into moving and still parts. Moving parts separated by short stops
-// form one candidate run; it is a run when it descends enough (relative to
-// the lift before it, so bunny-hill laps count and a lift-to-lift glide does
-// not). Long stops, lift lines, walks and vehicle rides are idle.
-import { HOLE, hysteresisSum, zNear, zQuality, type Grid } from './grid.js';
+// Between lift rides: runs, walks, hops and idle time. Each stretch between
+// two rides is cut into moving and still parts. Moving parts separated by
+// short stops form one candidate run; it is a run when it descends enough
+// (relative to the lift before it, so bunny-hill laps count and a lift-to-lift
+// glide does not). Steady slow progress on flat, gentle or uphill ground is a
+// walk, or a hop when the phone felt many short airs (contract 0.9.4). Long
+// stops, lift lines, short walks and vehicle rides are idle.
+import { HOLE, hysteresisSum, OBS, zNear, zQuality, type Grid } from './grid.js';
 import { median, newProj } from './geo.js';
 import type { Ride } from './lifts.js';
 import { byQ, P, type AltQ } from './params.js';
 
-export type SegType = 'run' | 'lift' | 'idle';
+export type SegType = 'run' | 'lift' | 'idle' | 'walk' | 'hop';
 
 export interface CellSeg {
   type: SegType;
@@ -21,25 +23,35 @@ const S = 0; // still
 const M = 1; // moving
 const V = 2; // vehicle (moving, but not on skis)
 
+/** What walks and hops are told by, besides the grid. */
+export interface TravelInput {
+  /** Times of the day's short airs (hop-sized jumps), sorted. */
+  hops: number[];
+  /** Per grid cell: 1 on the ski area, 0 off it, -1 unknown. Null: no boundary to judge by. */
+  onArea: Int8Array | null;
+}
+
+const NO_TRAVEL: TravelInput = { hops: [], onArea: null };
+
 export interface DayLabels {
   segs: CellSeg[];
   /** Cells where the rider really moved (skiing, walking, a vehicle), as opposed to GPS wander. */
   real: Uint8Array;
 }
 
-export function segmentDay(g: Grid, rides: Ride[], paused: Array<[number, number]>): DayLabels {
+export function segmentDay(g: Grid, rides: Ride[], paused: Array<[number, number]>, travel: TravelInput = NO_TRAVEL): DayLabels {
   const out: CellSeg[] = [];
   const real = new Uint8Array(g.n);
   let k = 0;
   let prev: Ride | null = null;
   for (const r of rides) {
-    if (r.kb > k) out.push(...labelBlock(g, k, r.kb - 1, prev, r, paused, real));
+    if (r.kb > k) out.push(...labelBlock(g, k, r.kb - 1, prev, r, paused, real, travel));
     out.push({ type: 'lift', a: r.kb, b: r.ku, ride: r });
     for (let j = r.kb; j <= r.ku; j++) real[j] = 1;
     k = r.ku + 1;
     prev = r;
   }
-  if (k <= g.n - 1) out.push(...labelBlock(g, k, g.n - 1, prev, null, paused, real));
+  if (k <= g.n - 1) out.push(...labelBlock(g, k, g.n - 1, prev, null, paused, real, travel));
   // Merge neighbouring idle stretches.
   const merged: CellSeg[] = [];
   for (const s of out) {
@@ -68,7 +80,7 @@ function runsOf(st: Uint8Array): Array<[number, number, number]> {
   return out;
 }
 
-function labelBlock(g: Grid, a: number, b: number, prevRide: Ride | null, nextRide: Ride | null, paused: Array<[number, number]>, real: Uint8Array): CellSeg[] {
+function labelBlock(g: Grid, a: number, b: number, prevRide: Ride | null, nextRide: Ride | null, paused: Array<[number, number]>, real: Uint8Array, travel: TravelInput): CellSeg[] {
   const n = b - a + 1;
   const step = g.stepS;
   const st = new Uint8Array(n);
@@ -130,6 +142,8 @@ function labelBlock(g: Grid, a: number, b: number, prevRide: Ride | null, nextRi
   }
 
   const isRun = new Uint8Array(n);
+  // Laps back to a short lift: never re-judged as a walk.
+  const lapCells = new Uint8Array(n);
   for (const [s0, e0] of groups) {
     let s = s0;
     let e = e0;
@@ -181,13 +195,21 @@ function labelBlock(g: Grid, a: number, b: number, prevRide: Ride | null, nextRi
     while (s < e && g.kind[a + s] !== HOLE && g.v10[a + s] < P.V_MOVE) s++;
     while (e > s && g.kind[a + e] !== HOLE && g.v10[a + e] < P.V_MOVE) e--;
     const ok = lap ? movingSeconds(g, a + s, a + e, st, a) >= P.LAP_MIN_MOVING_S : qualifies(g, a + s, a + e, st, a, prevRide);
-    if (ok) for (let j = s; j <= e; j++) isRun[j] = 1;
+    if (ok) for (let j = s; j <= e; j++) {
+      isRun[j] = 1;
+      if (lap) lapCells[j] = 1;
+    }
   }
-  if (!isRun.includes(1)) shuttleLap(g, a, b, prevRide, nextRide, isRun);
+  if (!isRun.includes(1)) {
+    shuttleLap(g, a, b, prevRide, nextRide, isRun);
+    lapCells.set(isRun);
+  }
+
+  const label = markTravel(g, a, st, isRun, lapCells, prevRide, travel);
 
   // Assemble, folding short stops at the block's ends into the run beside them.
   const segs: CellSeg[] = [];
-  for (const [s, e, v] of runsOf(isRun)) segs.push({ type: v ? 'run' : 'idle', a: a + s, b: a + e });
+  for (const [s, e, v] of runsOf(label)) segs.push({ type: LABELS[v], a: a + s, b: a + e });
   for (let i = 0; i < segs.length; i++) {
     const sg = segs[i];
     if (sg.type !== 'idle') continue;
@@ -393,4 +415,168 @@ function markVehicles(g: Grid, a: number, st: Uint8Array): void {
     } else vehicle = dist / dt >= P.VEH_NOALT_SPEED;
     if (vehicle) for (let i = s; i <= s + w; i++) st[i] = V;
   }
+}
+
+const L_IDLE = 0;
+const L_RUN = 1;
+const L_WALK = 2;
+const L_HOP = 3;
+const LABELS: SegType[] = ['idle', 'run', 'walk', 'hop'];
+
+/** A cell's speed: the phone's reported speed where there is one (steadier), else from positions. */
+function cellSpeed(g: Grid, k: number): number {
+  return Number.isFinite(g.dop[k]) ? g.dop[k] : g.vh[k];
+}
+
+const T_STILL = 0;
+const T_SLOW = 1;
+const T_FAST = 2;
+const T_BREAK = 3;
+
+/**
+ * Walks and hops (contract 0.9.4): stretches of steady slow progress on
+ * flat, gentle or uphill ground, found among the block's idle time and the
+ * slow ends and middles of what was taken for a run. A long one inside a run
+ * is carved out of it; what is left of the run must still qualify on its own.
+ * Returns each cell's label (idle, run, walk, hop).
+ */
+function markTravel(g: Grid, a: number, st: Uint8Array, isRun: Uint8Array, lapCells: Uint8Array, prevRide: Ride | null, travel: TravelInput): Uint8Array {
+  const n = st.length;
+  const step = g.stepS;
+  const label = new Uint8Array(n);
+  for (let i = 0; i < n; i++) label[i] = isRun[i] ? L_RUN : L_IDLE;
+  if (!g.hasAlt) return label;
+  const cls = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const k = a + i;
+    if (lapCells[i] || st[i] === V) cls[i] = T_BREAK;
+    // Only what the phone saw: a stretch filled in across a silence is no walk.
+    else if (g.kind[k] !== OBS || st[i] !== M) cls[i] = T_STILL;
+    else cls[i] = cellSpeed(g, k) <= P.TRAVEL_CELL_V ? T_SLOW : T_FAST;
+  }
+
+  const apply = (s: number, e: number, kind: number) => {
+    for (let i = s; i <= e; i++) label[i] = kind;
+  };
+  const carved: Array<[number, number]> = [];
+  for (let i = 0; i < n; ) {
+    if (cls[i] !== T_SLOW) {
+      i++;
+      continue;
+    }
+    const s = i;
+    let last = i;
+    let fast = 0;
+    for (let j = i + 1; j < n; j++) {
+      const c = cls[j];
+      if (c === T_BREAK) break;
+      if (c === T_SLOW) {
+        last = j;
+        fast = 0;
+        continue;
+      }
+      fast = c === T_FAST ? fast + 1 : 0;
+      if (fast * step > P.TRAVEL_BLIP_S || (j - last) * step > P.TRAVEL_GAP_S) break;
+    }
+    i = last + 1;
+    // A short slow bit of a run (slowing down at its end, a minute of
+    // skating) stays in the run and splits the stretch; a long one is judged
+    // with the rest and carved out if it is a walk or hop.
+    for (let p = s; p <= last; ) {
+      let sub = last;
+      for (let j = p; j <= last; j++) {
+        if (label[j] !== L_RUN) continue;
+        let r = j;
+        while (r + 1 <= last && label[r + 1] === L_RUN) r++;
+        if ((r - j + 1) * step < P.TRAVEL_IN_RUN_MIN_S) {
+          sub = j - 1;
+          break;
+        }
+        j = r;
+      }
+      let ps = p;
+      let pe = sub;
+      while (ps <= pe && cls[ps] !== T_SLOW) ps++;
+      while (pe >= ps && cls[pe] !== T_SLOW) pe--;
+      if (ps <= pe) {
+        const kind = judgeTravel(g, a, ps, pe, cls, travel);
+        if (kind) {
+          let inRun = false;
+          for (let j = ps; j <= pe; j++) if (label[j] === L_RUN) inRun = true;
+          apply(ps, pe, kind);
+          if (inRun) carved.push([ps, pe]);
+        }
+      }
+      if (sub === last) break;
+      let r = sub + 1;
+      while (r + 1 <= last && label[r + 1] === L_RUN) r++;
+      p = r + 1;
+    }
+  }
+
+  // What is left of a run a walk or hop was carved out of must still be a run.
+  if (carved.length) {
+    for (const [s, e, v] of runsOf(label)) {
+      if (v !== L_RUN) continue;
+      const touched = carved.some(([cs, ce]) => cs === e + 1 || ce === s - 1);
+      if (touched && !qualifies(g, a + s, a + e, st, a, prevRide)) apply(s, e, L_IDLE);
+    }
+  }
+  return label;
+}
+
+/** Is cells s..e of the block (starting and ending slow) a walk, a hop, or neither (0)? */
+function judgeTravel(g: Grid, a: number, s: number, e: number, cls: Uint8Array, travel: TravelInput): number {
+  const step = g.stepS;
+  const k0 = a + s;
+  const k1 = a + e;
+  const speeds: number[] = [];
+  let movingCells = 0;
+  let path = 0;
+  let reach = 0;
+  let on = 0;
+  let off = 0;
+  let prev = -1;
+  for (let i = s; i <= e; i++) {
+    const k = a + i;
+    if (cls[i] === T_SLOW) speeds.push(cellSpeed(g, k));
+    if (cls[i] === T_SLOW || cls[i] === T_FAST) movingCells++;
+    if (travel.onArea) {
+      if (travel.onArea[k] === 1) on++;
+      else if (travel.onArea[k] === 0) off++;
+    }
+    if (g.kind[k] === HOLE) continue;
+    reach = Math.max(reach, Math.hypot(g.x[k] - g.x[k0], g.y[k] - g.y[k0]));
+    if (prev >= 0 && cls[i] !== T_STILL) path += Math.hypot(g.x[k] - g.x[prev], g.y[k] - g.y[prev]);
+    prev = k;
+  }
+  if (speeds.length * step < P.TRAVEL_MIN_MOVING_S) return 0;
+  if (path < P.TRAVEL_MIN_DIST || reach < P.TRAVEL_MIN_REACH) return 0;
+  if (on + off > 0 && on < P.TRAVEL_ON_AREA_SHARE * (on + off)) return 0;
+  const q = zQuality(g, k0, k1);
+  if (!q) return 0;
+  const drop = zNear(g, k0, 2) - zNear(g, k1, 2);
+  if (!Number.isFinite(drop)) return 0;
+  const grade = (drop - byQ(P.TRAVEL_DROP_SLACK, q)) / path;
+  const v = median(speeds);
+  if (v < P.WALK_V_MIN) return 0;
+  const hops = countBetween(travel.hops, g.tc[k0] - g.step / 2, g.tc[k1] + g.step / 2);
+  if (grade <= P.TRAVEL_MAX_GRADE && hops >= P.HOP_MIN_JUMPS && hops >= (P.HOP_MIN_PER_MIN * movingCells * step) / 60 && v <= P.HOP_V_MAX) return L_HOP;
+  if (grade <= P.TRAVEL_MAX_GRADE && v <= P.WALK_V_MAX) return L_WALK;
+  if (grade <= P.WALK_DOWN_MAX_GRADE && v >= P.WALK_DOWN_V_MIN && v <= P.WALK_DOWN_V_MAX) return L_WALK;
+  return 0;
+}
+
+/** How many of the sorted times fall in [t0, t1]. */
+function countBetween(ts: number[], t0: number, t1: number): number {
+  let lo = 0;
+  let hi = ts.length;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (ts[m] < t0) lo = m + 1;
+    else hi = m;
+  }
+  let c = 0;
+  for (let i = lo; i < ts.length && ts[i] <= t1; i++) c++;
+  return c;
 }

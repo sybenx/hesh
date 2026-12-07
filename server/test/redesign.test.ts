@@ -194,6 +194,20 @@ describe('on snow', () => {
     ])).toBe(30 * min);
     expect(onSnowMs([])).toBe(0);
   });
+
+  it('counts walks and hops between rides in full, not walks to and from the car (0.9.4)', () => {
+    expect(onSnowMs([
+      { type: 'walk', start: 0, end: 10 * min }, // from the car
+      { type: 'lift', start: 10 * min, end: 20 * min },
+      { type: 'run', start: 20 * min, end: 30 * min },
+      { type: 'walk', start: 30 * min, end: 50 * min }, // across the mountain
+      { type: 'idle', start: 50 * min, end: 55 * min },
+      { type: 'hop', start: 55 * min, end: 60 * min },
+      { type: 'run', start: 60 * min, end: 70 * min },
+      { type: 'walk', start: 70 * min, end: 80 * min }, // back to the car
+    ])).toBe(60 * min);
+    expect(onSnowMs([{ type: 'walk', start: 0, end: 10 * min }])).toBe(0);
+  });
 });
 
 describe('trips for the day picker', () => {

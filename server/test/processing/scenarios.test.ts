@@ -34,6 +34,8 @@ describe('scenarios', () => {
       expect(s.missed.filter((t) => t.type === 'lift').map((t) => `${t.type} ${t.name}`)).toEqual([]);
       expect(s.missed.filter((t) => t.type === 'run').length).toBeLessThanOrEqual(sc.runSlack);
       expect(s.falsePos.map((p) => `${p.type} ${p.name}`)).toEqual([]);
+      // A walk or hop never takes time from a run or a lift ride.
+      expect(s.travelOnRides).toBeLessThanOrEqual(10);
       expect(s.runs.truth - s.runs.pred).toBeGreaterThanOrEqual(0);
       expect(s.runs.truth - s.runs.pred).toBeLessThanOrEqual(sc.runSlack);
       // Boundaries: at most one scored segment outside the tolerance.

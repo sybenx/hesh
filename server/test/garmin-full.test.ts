@@ -7,6 +7,7 @@ import { IN, join, ndjson, setup, track, type T } from './helpers.js';
 
 // Stand-in for the real module's merge rule: Garmin wins where it overlaps the phone.
 vi.mock('../src/processing/index.js', () => ({
+  PROCESSING_VERSION: 1,
   processRiderDay: (points: ProcPoint[]) => {
     const g = points.filter((p) => p.src === 'garmin').map((p) => p.t);
     const lo = Math.min(...g), hi = Math.max(...g);

@@ -3,7 +3,7 @@
 import type { DB, Seq } from './db.js';
 import type { Hub } from './hub.js';
 import { resortFeatures } from './packages.js';
-import { processRiderDay, type ProcEvent, type ProcPoint, type ProcSegment, type ProcStats, type Src } from './processing/index.js';
+import { PROCESSING_VERSION, processRiderDay, type ProcEvent, type ProcOptions, type ProcPoint, type ProcSegment, type ProcStats, type Src } from './processing/index.js';
 import type { Store } from './store.js';
 import type { GeoJsonPolygon } from './contract.js';
 import { inside } from './geo.js';
@@ -47,15 +47,19 @@ export class Processor {
     this.pending.set(id, { key, timer, first });
   }
 
-  /** Queues every rider-day with points newer than its last processing. */
+  /**
+   * Queues every rider-day with points newer than its last processing, and
+   * every day processed by an older version of track processing
+   * (PROCESSING_VERSION), so a change to it reaches days already stored.
+   */
   catchUp(): number {
     const rows = this.db.prepare(
       `SELECT p.rider_id AS riderId, p.trip_id AS tripId, p.day AS day, r.group_id AS groupId
        FROM (SELECT rider_id, trip_id, day, MAX(seq) AS s FROM points WHERE trip_id != '' GROUP BY rider_id, trip_id, day) p
        JOIN riders r ON r.id = p.rider_id
        LEFT JOIN day_stats d ON d.rider_id = p.rider_id AND d.trip_id = p.trip_id AND d.day = p.day
-       WHERE d.processed_seq IS NULL OR d.processed_seq < p.s`,
-    ).all() as DayKey[];
+       WHERE d.processed_seq IS NULL OR d.processed_seq < p.s OR d.proc_version < ?`,
+    ).all(PROCESSING_VERSION) as DayKey[];
     for (const k of rows) this.schedule(k);
     return rows.length;
   }
@@ -94,12 +98,15 @@ export class Processor {
       });
       const started = Date.now();
       const features = resortFeatures(this.packagesDir, resort);
-      const result = processRiderDay(points, events, features);
+      const boundary = parseBoundary(resort.boundary);
+      // Walks and hops happen on the ski area itself, not in the village (0.9.4).
+      const opts: ProcOptions = boundary ? { onArea: (lat, lon) => inside(lon, lat, boundary) } : {};
+      const result = processRiderDay(points, events, features, opts);
       // Phone and watch on their own too, when the day has both (0.8.4).
       const bySource: Array<{ src: number; segments: ProcSegment[]; stats: ProcStats }> = [];
       if (rows.some((r) => r.src === 0) && rows.some((r) => r.src === 1)) {
         for (const src of [0, 1]) {
-          const own = processRiderDay(points.filter((pt) => pt.src === SRC_NAMES[src]), events, features);
+          const own = processRiderDay(points.filter((pt) => pt.src === SRC_NAMES[src]), events, features, opts);
           bySource.push({ src, segments: own.segments, stats: own.stats });
         }
       }
@@ -108,7 +115,7 @@ export class Processor {
       // Which stored fixes the merged track uses, and any better altitude.
       const mergedBy = new Map<string, ProcPoint>();
       for (const m of result.merged) mergedBy.set(`${SRC_NAMES.indexOf(m.src)}|${m.t}`, m);
-      const onSnow = offAreaFilter(resort.boundary, result.segments);
+      const onSnow = offAreaFilter(boundary, result.segments);
       const seq = this.seq.next();
       const update = this.db.prepare('UPDATE points SET merged = ?, alt_best = ?, seq = ? WHERE rider_id = ? AND src = ? AND t = ?');
       let processedUntil = 0;
@@ -130,14 +137,15 @@ export class Processor {
         result.segments.forEach((s, i) => ins.run(key.riderId, key.tripId, key.day, i, s.type, s.start, s.end, s.osm_id, s.name, s.difficulty, s.vertical_m, s.distance_m, s.top_speed_mps));
         const st = result.stats;
         this.db.prepare(
-          `INSERT INTO day_stats (rider_id, trip_id, day, vertical_m, distance_m, top_speed_mps, run_count, named_runs, biggest_air_ms, processed_until, processed_seq, seq, reset_seq)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO day_stats (rider_id, trip_id, day, vertical_m, distance_m, top_speed_mps, run_count, named_runs, biggest_air_ms, processed_until, processed_seq, seq, reset_seq, proc_version)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(rider_id, trip_id, day) DO UPDATE SET vertical_m = excluded.vertical_m, distance_m = excluded.distance_m,
              top_speed_mps = excluded.top_speed_mps, run_count = excluded.run_count, named_runs = excluded.named_runs,
              biggest_air_ms = excluded.biggest_air_ms, processed_until = excluded.processed_until,
              processed_seq = excluded.processed_seq, seq = excluded.seq,
-             reset_seq = CASE WHEN excluded.reset_seq > 0 THEN excluded.reset_seq ELSE day_stats.reset_seq END`,
-        ).run(key.riderId, key.tripId, key.day, st.vertical_m, st.distance_m, st.top_speed_mps, st.run_count, JSON.stringify(st.named_runs), st.biggest_air_ms, processedUntil, seq, seq, removed ? seq : 0);
+             reset_seq = CASE WHEN excluded.reset_seq > 0 THEN excluded.reset_seq ELSE day_stats.reset_seq END,
+             proc_version = excluded.proc_version`,
+        ).run(key.riderId, key.tripId, key.day, st.vertical_m, st.distance_m, st.top_speed_mps, st.run_count, JSON.stringify(st.named_runs), st.biggest_air_ms, processedUntil, seq, seq, removed ? seq : 0, PROCESSING_VERSION);
         this.db.prepare('DELETE FROM source_days WHERE rider_id = ? AND trip_id = ? AND day = ?').run(key.riderId, key.tripId, key.day);
         const insSrc = this.db.prepare('INSERT INTO source_days (rider_id, trip_id, day, src, stats, segments) VALUES (?, ?, ?, ?, ?, ?)');
         for (const s of bySource) insSrc.run(key.riderId, key.tripId, key.day, s.src, JSON.stringify(s.stats), JSON.stringify(s.segments));
@@ -179,17 +187,21 @@ export class Processor {
   }
 }
 
+function parseBoundary(json: string): GeoJsonPolygon | null {
+  try { return JSON.parse(json) as GeoJsonPolygon; } catch { return null; }
+}
+
 /**
  * Contract 0.9.3: time off the ski area is not part of the merged track. A
  * fix outside the boundary itself (in the buffer: the village, the road in)
- * stays out unless it falls inside a run or lift. Answers are cached on a
- * ~10 m grid, as fixes off the ski area mostly sit in one place.
+ * stays out unless it falls inside a run or lift (walks and hops are mostly
+ * on the ski area by definition; their few fixes off it stay out too).
+ * Answers are cached on a ~10 m grid, as fixes off the ski area mostly sit
+ * in one place.
  */
-function offAreaFilter(boundaryJson: string, segments: ProcSegment[]): (t: number, lat: number, lon: number) => boolean {
-  let boundary: GeoJsonPolygon | null = null;
-  try { boundary = JSON.parse(boundaryJson) as GeoJsonPolygon; } catch { boundary = null; }
+function offAreaFilter(boundary: GeoJsonPolygon | null, segments: ProcSegment[]): (t: number, lat: number, lon: number) => boolean {
   if (!boundary) return () => true;
-  const rides = segments.filter((g) => g.type !== 'idle');
+  const rides = segments.filter((g) => g.type === 'run' || g.type === 'lift');
   const cache = new Map<string, boolean>();
   return (t, lat, lon) => {
     for (const g of rides) if (t >= g.start && t <= g.end) return true;

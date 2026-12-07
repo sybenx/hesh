@@ -319,6 +319,12 @@ const MIGRATIONS: string[] = [
   ALTER TABLE resorts ADD COLUMN map_building INTEGER NOT NULL DEFAULT 0;
   CREATE UNIQUE INDEX resorts_ski_area ON resorts(ski_area_id) WHERE ski_area_id IS NOT NULL;
   `,
+  // 12: contract 0.9.4. Which version of track processing made a day's
+  // segments and stats (PROCESSING_VERSION): days made by an older one are
+  // processed again on startup.
+  `
+  ALTER TABLE day_stats ADD COLUMN proc_version INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 /** Opens the database and brings it up to date (`upTo`: stop at that version, for tests). */

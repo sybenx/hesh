@@ -2,11 +2,12 @@
 import { describe, expect, it } from 'vitest';
 import { baroAltitude } from '../../src/processing/altitude.js';
 import { despike, sanitize, type CleanStats } from '../../src/processing/clean.js';
-import { explainRiderDay, processRiderDay, type ProcPoint, type ProcResult, type ResortFeatures } from '../../src/processing/index.js';
+import { explainRiderDay, processRiderDay, type ProcEvent, type ProcPoint, type ProcResult, type ResortFeatures } from '../../src/processing/index.js';
 import { topSpeed } from '../../src/processing/stats.js';
-import { Rng } from './synth/rider.js';
+import { Rider, Rng } from './synth/rider.js';
 import { marathonDay, phoneInLodge, scenarios } from './synth/scenarios.js';
-import { featureCollections, toLatLon } from './synth/world.js';
+import { phone } from './synth/sensors.js';
+import { featureCollections, LIFTS, PISTES, toLatLon, type XY } from './synth/world.js';
 
 const all = scenarios();
 const byName = (n: string) => all.find((s) => s.name === n)!;
@@ -36,7 +37,7 @@ function sparseLaps(withSpeed: boolean): ProcPoint[] {
 
 function checkShape(r: ProcResult): void {
   for (const s of r.segments) {
-    expect(['run', 'lift', 'idle']).toContain(s.type);
+    expect(['run', 'lift', 'idle', 'walk', 'hop']).toContain(s.type);
     for (const v of [s.start, s.end, s.vertical_m, s.distance_m, s.top_speed_mps]) expect(Number.isFinite(v)).toBe(true);
     expect(s.vertical_m).toBeGreaterThanOrEqual(0);
     expect(s.distance_m).toBeGreaterThanOrEqual(0);
@@ -439,6 +440,125 @@ describe('features', () => {
     expect(a).toEqual(b);
     expect(a.segments.every((s) => s.name === null && s.osm_id === null)).toBe(true);
     expect(a.segments.map((s) => s.type)).toEqual(processRiderDay(sc.points, sc.events, sc.features).segments.map((s) => s.type));
+  });
+});
+
+/**
+ * Up Eagle Express, down the top of Juniper to the Ridge Road cat track,
+ * then `across` along the cat track (about 2% down over 560 m), then on
+ * down Ridge Road and Big Dipper. Returns what the phone recorded, with
+ * the rider's jumps, and when the stretch across began and ended.
+ */
+function acrossTheFlats(seed: number, across: (r: Rider) => void): { points: ProcPoint[]; events: ProcEvent[]; t0: number; t1: number } {
+  const r = new Rider(T0, [-905, 1320], seed);
+  r.queue(60, LIFTS.eagle.pts[0]);
+  r.ride(LIFTS.eagle);
+  r.ski([[-990, 3280], [-840, 2800], [-1056, 2350]], { name: 'Juniper' });
+  r.stand(20);
+  const t0 = r.t;
+  across(r);
+  const t1 = r.t;
+  r.ski([[-500, 2320], [-100, 2270], [250, 2210], [500, 2150]], { endStop: false });
+  r.ski(PISTES.connector.pts, { endStop: false });
+  r.ski([[500, 1980], [560, 1800], [420, 1100], [200, 500], [20, 30]], {});
+  r.stand(60);
+  const ph = phone(r, { seed: seed + 100 });
+  const jumps: ProcEvent[] = r.jumps.map((j) => ({ t: j.t, type: 'jump', airtime_ms: j.airtime_ms }));
+  return { points: ph.points, events: [...ph.events, ...jumps], t0, t1 };
+}
+
+const RIDGE_EAST: XY[] = [[-1056, 2350], [-780, 2335], [-500, 2320]];
+const overlapS = (s: { start: number; end: number }, t0: number, t1: number) => Math.max(0, Math.min(s.end, t1) - Math.max(s.start, t0)) / 1000;
+
+describe('walks and hops (0.9.4)', () => {
+  const features = featureCollections();
+
+  it('tells a walk across a flat stretch from the runs either side, and counts it toward no total', () => {
+    for (const seed of [3, 4, 5]) {
+      const day = acrossTheFlats(seed, (r) => r.move(RIDGE_EAST, 1.1, { pauseEvery: 60, pauseS: 20 }));
+      const res = processRiderDay(day.points, day.events, features);
+      checkShape(res);
+      const walks = res.segments.filter((s) => s.type === 'walk');
+      expect(walks, `seed ${seed}`).toHaveLength(1);
+      expect(overlapS(walks[0], day.t0, day.t1), `seed ${seed}`).toBeGreaterThan(0.8 * (day.t1 - day.t0) / 1000);
+      expect(walks[0].distance_m).toBeGreaterThan(450);
+      expect(walks[0].vertical_m).toBeLessThan(10);
+      // Juniper above it, Ridge Road and Big Dipper below it: two runs, and no run time on the walk.
+      expect(res.stats.run_count, `seed ${seed}`).toBe(2);
+      for (const run of res.segments.filter((s) => s.type === 'run')) expect(overlapS(run, day.t0, day.t1)).toBeLessThan(20);
+      const runs = res.segments.filter((s) => s.type === 'run');
+      expect(res.stats.distance_m).toBeCloseTo(runs.reduce((a, s) => a + s.distance_m, 0), 0);
+      expect(res.stats.vertical_m).toBeCloseTo(runs.reduce((a, s) => a + s.vertical_m, 0), 0);
+    }
+  });
+
+  it('calls it a hop when the phone felt many short airs on the way, and those airs are not the day\'s biggest air', () => {
+    for (const seed of [3, 4, 5]) {
+      const day = acrossTheFlats(seed, (r) => {
+        const from = r.t;
+        r.move(RIDGE_EAST, 1.5, { pauseEvery: 45, pauseS: 15 });
+        for (let t = from + 4000; t < r.t - 2000; t += 3000) r.jumps.push({ t, airtime_ms: 260 + ((t / 1000) % 7) * 20 });
+      });
+      const res = processRiderDay(day.points, day.events, features);
+      const hops = res.segments.filter((s) => s.type === 'hop');
+      expect(hops, `seed ${seed}`).toHaveLength(1);
+      expect(overlapS(hops[0], day.t0, day.t1)).toBeGreaterThan(0.8 * (day.t1 - day.t0) / 1000);
+      expect(res.segments.some((s) => s.type === 'walk')).toBe(false);
+      expect(res.stats.run_count).toBe(2);
+      expect(res.stats.biggest_air_ms).toBeNull();
+    }
+  });
+
+  it('calls a steady 4 km/h down a 20% slope a walk, as on 2026-12-06', () => {
+    for (const seed of [3, 4, 5]) {
+      const r = new Rider(T0, [-905, 1320], seed);
+      r.queue(60, LIFTS.eagle.pts[0]);
+      r.ride(LIFTS.eagle);
+      r.stand(30);
+      const t0 = r.t;
+      r.move([[-990, 3280], [-840, 2800]], 1.15, { pauseEvery: 90, pauseS: 15 });
+      const t1 = r.t;
+      r.ski([[-840, 2800], [-1080, 2300], [-890, 1800], [-905, 1320]], { name: 'Juniper' });
+      r.stand(60);
+      const ph = phone(r, { seed: seed + 100 });
+      const res = processRiderDay(ph.points, ph.events, features);
+      const walks = res.segments.filter((s) => s.type === 'walk');
+      expect(walks, `seed ${seed}`).toHaveLength(1);
+      expect(overlapS(walks[0], t0, t1)).toBeGreaterThan(0.8 * (t1 - t0) / 1000);
+      expect(res.stats.run_count).toBe(1);
+    }
+  });
+
+  it('keeps a sideslip and a slow careful run down a 20% slope runs', () => {
+    for (const [seed, steady] of [[3, 0.7], [4, 0.7], [5, 1.6], [6, 1.6]]) {
+      const r = new Rider(T0, [-905, 1320], seed);
+      r.queue(60, LIFTS.eagle.pts[0]);
+      r.ride(LIFTS.eagle);
+      r.ski([[-990, 3280], [-840, 2800]], { name: 'Juniper', steady, turnA: 0 });
+      r.ski([[-840, 2800], [-1080, 2300], [-890, 1800], [-905, 1320]], { name: 'Juniper' });
+      r.stand(60);
+      const ph = phone(r, { seed: seed + 100 });
+      const res = processRiderDay(ph.points, ph.events, features);
+      expect(res.segments.filter((s) => s.type === 'walk' || s.type === 'hop'), `seed ${seed}`).toEqual([]);
+      expect(res.stats.run_count).toBe(1);
+    }
+  });
+
+  it('finds no walk or hop in lift lines, on carpets, in a lodge, in a car or in a run with a bootpack', () => {
+    for (const name of ['lift-line', 'chairlift', 'magic-carpet', 'magic-carpet-saver', 'lift-stall', 'skate-hike', 'cat-track', 'under-chair-no-speed', 'car', 'jumps', 'lodge']) {
+      const sc = name === 'lodge' ? phoneInLodge() : byName(name);
+      const res = processRiderDay(sc.points, sc.events, sc.features);
+      expect(res.segments.filter((s) => s.type === 'walk' || s.type === 'hop').map((s) => s.type), name).toEqual([]);
+    }
+  });
+
+  it('leaves a walk off the ski area idle', () => {
+    const day = acrossTheFlats(3, (r) => r.move(RIDGE_EAST, 1.1, { pauseEvery: 60, pauseS: 20 }));
+    const [, lonCut] = toLatLon(-800, 0);
+    // The ski area ends partway along the cat track: most of the walk is off it.
+    const res = processRiderDay(day.points, day.events, features, { onArea: (_lat, lon) => lon < lonCut });
+    expect(res.segments.some((s) => s.type === 'walk')).toBe(false);
+    expect(processRiderDay(day.points, day.events, features, { onArea: () => true }).segments.some((s) => s.type === 'walk')).toBe(true);
   });
 });
 

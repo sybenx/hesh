@@ -49,6 +49,10 @@ describe('robustness', () => {
         }
         a.fp += s.falsePos.length;
         for (const p of s.falsePos) a.fails.push(`k${k} extra ${p.type} ${p.name ?? ''} at ${new Date(p.start).toISOString().slice(11, 19)}`);
+        if (s.travelOnRides > 10) {
+          a.fp++;
+          a.fails.push(`k${k} walk or hop over ${s.travelOnRides.toFixed(0)} s of runs or lifts`);
+        }
         if (s.runs.pred === s.runs.truth) a.countExact++;
         else a.fails.push(`k${k} run count ${s.runs.pred} vs ${s.runs.truth}`);
         a.names[1] += s.names.checked;
