@@ -89,12 +89,24 @@ function Table({ c }: { c: RiderCompare }) {
   );
 }
 
+/**
+ * Why your day's own numbers match neither column: the day is the watch's
+ * track, filled in from the phone wherever the watch has nothing (server
+ * processing/clean.ts mergeSources), worked out again as one.
+ */
+function MergedNote({ id }: { id: string }) {
+  const st = state.stats.get(id);
+  if (!st) return null;
+  return <p class="en-vs-note">Your day ({fmt.height(st.vertical_m)} downhill) uses the watch, and the phone wherever the watch has nothing.</p>;
+}
+
 /** The "Phone vs watch" card on Your day and Your numbers (`from` is where its page goes back to). */
 export function PhoneVsWatch({ c, from = 'summary' }: { c: RiderCompare; from?: Panel }) {
   return (
     <div class="en-group-card en-vs-card">
       <h3 class="en-label">Phone vs watch</h3>
       <Table c={c} />
+      <MergedNote id={c.rider_id} />
       <button type="button" class="en-day-action" onClick={() => { backTo = from; update({ panel: 'compare' }); }}>
         <span>See runs and lifts side by side</span>
         <IcNext />

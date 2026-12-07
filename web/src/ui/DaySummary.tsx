@@ -6,7 +6,7 @@ import type { DayStats } from '../api';
 import { serverNow, state, update } from '../store';
 import { dayName, localDate } from '../time';
 import { Avatar, useEscape, useStore } from './common';
-import { fmt } from './format';
+import { fmt, mediaWords } from './format';
 import { highestOf } from '../derive';
 import { IcClose, IcDownload, IcShare, shareText, watchLink } from './entryParts';
 import { compareFor, rankingFor } from './compareData';
@@ -116,9 +116,7 @@ export function DaySummary() {
   const bits = bestBits([...ids], ranked);
   const top = Math.max(1, ...ranked.map((id) => s.stats.get(id)!.vertical_m));
   const today = localDate(serverNow(), s.trip.resort.timezone);
-  const info = s.trip.day_info?.find((d) => d.date === s.date);
-  const zip = info ? info.media_zip_url : s.mediaZipUrl;
-  const count = info ? info.media_count : s.media.size;
+  const { n: count, zip, words } = mediaWords();
   const resort = s.trip.resort.name;
 
   const share = () => {
@@ -178,7 +176,7 @@ export function DaySummary() {
           <div class="en-summary-actions">
             <button type="button" class="en-mid primary" onClick={share}><IcShare />Share</button>
             {zip && count > 0 && (
-              <a class="en-mid" href={zip} download><IcDownload size={18} />Save {count === 1 ? 'the photo' : `${count} photos`}</a>
+              <a class="en-mid" href={zip} download><IcDownload size={18} />Save {words}</a>
             )}
           </div>
         </div>

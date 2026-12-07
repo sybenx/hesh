@@ -147,3 +147,22 @@ export function onColor(hex: string): string {
   const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
   return 0.299 * r + 0.587 * g + 0.114 * b > 170 ? '#1b1f26' : '#ffffff';
 }
+
+/**
+ * The shown day's photos and videos, counted one way everywhere (the viewer,
+ * Save on the day page and in the day picker): the ones you can look at.
+ */
+export function shownMedia() {
+  return [...state.media.values()].filter((m) => m.preview_url).sort((a, b) => a.taken_at - b.taken_at);
+}
+
+/** "6 photos", "the video", "5 photos and videos": what Save would save. */
+export function mediaWords(): { n: number; zip: string | null; words: string } {
+  const list = shownMedia();
+  const videos = list.filter((m) => m.kind === 'video').length;
+  const n = list.length;
+  const words = videos === 0 ? (n === 1 ? 'the photo' : `${n} photos`)
+    : videos === n ? (n === 1 ? 'the video' : `${n} videos`)
+    : `${n} photos and videos`;
+  return { n, zip: state.mediaZipUrl, words };
+}

@@ -11,7 +11,7 @@ import { afterGroupChange } from '../live';
 import { enablePush, isHomeScreenApp, isIphone, pushState, pushSupported } from '../push';
 import { avatarOf, serverNow, state, toast, update } from '../store';
 import { Avatar, useEscape, useStore } from './common';
-import { fmt } from './format';
+import { fmt, mediaWords } from './format';
 import { bookmarkPlace, bookmarksOf, replayBookmark } from '../bookmarks';
 import { Bests, Elevation, OtherDays, Runs, Tiles, Watch } from './Numbers';
 import { PhoneVsWatch } from './Compare';
@@ -390,12 +390,10 @@ function Bookmarks({ id }: { id: string }) {
 
 /** Save the shown day's photos, when there are any. */
 function SavePhotos() {
-  const s = useStore();
-  const info = s.trip?.day_info?.find((d) => d.date === s.date);
-  const zip = info ? info.media_zip_url : s.mediaZipUrl;
-  const count = info ? info.media_count : s.media.size;
-  if (!zip || !count) return null;
-  return <a class="en-mid yb-save" href={zip} download><IcDownload size={18} />Save {count === 1 ? 'the photo' : `${count} photos`}</a>;
+  useStore();
+  const { n, zip, words } = mediaWords();
+  if (!zip || !n) return null;
+  return <a class="en-mid yb-save" href={zip} download><IcDownload size={18} />Save {words}</a>;
 }
 
 /** You: your picture, the day, recording, and the day's numbers. */
