@@ -247,34 +247,36 @@ export function baseStyle(glyphs: string): StyleSpecification {
         id: 'tracks-casing', type: 'line', source: 'tracks',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         filter: ['<=', ['get', 't1'], 1e15],
-        paint: { 'line-color': '#ffffff', 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 15, 8, 17, 11] },
+        // The see-through highlighter in the rider's color; none under lifts.
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.42, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['case', ['==', ['get', 'kind'], 'lift'], 0, 5], 15, ['case', ['==', ['get', 'kind'], 'lift'], 0, 11], 17, ['case', ['==', ['get', 'kind'], 'lift'], 0, 16]] },
       },
       {
         id: 'tracks', type: 'line', source: 'tracks',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         filter: ['<=', ['get', 't1'], 1e15],
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2.2, 15, 4.5, 17, 7] },
+        // A thin core in the trail's color (the rider's on lifts and unsorted stretches).
+        paint: { 'line-color': ['coalesce', ['get', 'core'], ['get', 'color']], 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.2, 15, 2.2, 17, 3.2] },
       },
       {
         id: 'tracks-edge-casing', type: 'line', source: 'tracks-edge',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#ffffff', 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 15, 8, 17, 11] },
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.42, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 5, 15, 11, 17, 16] },
       },
       // Live points since the last full redraw, folded in every few minutes.
       {
         id: 'tracks-tail-casing', type: 'line', source: 'tracks-tail',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#ffffff', 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 15, 8, 17, 11] },
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.42, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 5, 15, 11, 17, 16] },
       },
       {
         id: 'tracks-tail', type: 'line', source: 'tracks-tail',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2.2, 15, 4.5, 17, 7] },
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.2, 15, 2.2, 17, 3.2] },
       },
       {
         id: 'tracks-edge', type: 'line', source: 'tracks-edge',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2.2, 15, 4.5, 17, 7] },
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.2, 15, 2.2, 17, 3.2] },
       },
       // Labels on top.
       {
