@@ -1,4 +1,5 @@
 import maplibregl, { type LngLatBoundsLike, type GeoJSONSource, type Map as MLMap } from 'maplibre-gl';
+import { addTown, removeTown } from './town';
 import { clearArea, setArea } from '../area';
 import { Protocol } from 'pmtiles';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -128,6 +129,7 @@ export function clearResort() {
   for (const id of ['contours', 'terrain', 'imagery']) if (map.getSource(id)) map.removeSource(id);
   resetContours();
   removeTrees(map);
+  removeTown(map);
   clearCables(map);
   clearBase();
   hasTerrain = false;
@@ -248,6 +250,8 @@ export async function showResort(pkg: ResortPackage) {
 
   // Woods (optional file): drawn in the Snow look only.
   if (trees?.features.length) addTrees(map, trees);
+  // Town around the resort (0.9.5, optional): streets, shops, lodging, names.
+  if (pkg.files.town) addTown(map, absUrl(pkg.files.town.url), pkg.files.town.minzoom ?? 11, pkg.files.town.maxzoom ?? 15);
   applyLook(map, pkg);
   resortBounds = boundsOf(boundary) ?? new maplibregl.LngLatBounds(pkg.bbox.slice(0, 2) as [number, number], pkg.bbox.slice(2, 4) as [number, number]);
   // The overview frames the runs and lifts (what people look at), not the
