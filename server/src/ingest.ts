@@ -74,6 +74,7 @@ export class Ingest {
   private insertPoint;
   private insertEvent;
   private upsertLastSeen;
+  private insertLiveLog;
 
   constructor(
     private db: DB,
@@ -92,6 +93,7 @@ export class Ingest {
       `INSERT OR IGNORE INTO events (id, rider_id, trip_id, day, t, type, airtime_ms, state, reason, low_power, seq, created_at, fault)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
+    this.insertLiveLog = db.prepare('INSERT OR IGNORE INTO live_log (rider_id, received_at, t, fix_t, state, batt) VALUES (?, ?, ?, ?, ?, ?)');
     this.upsertLastSeen = db.prepare(
       `INSERT INTO last_seen (rider_id, t, state, reason, low_power, batt, fix, src, anchor_lat, anchor_lon, moved_at, stale, state_since, fault,
          resort_id, speed_mps, activity, recording_since, day_over_at, arrived_at, away, away_at, far, back_at)
@@ -186,7 +188,15 @@ export class Ingest {
     }
     const r = this.storePoints(rider, SRC.phone, valid);
     const result: BatchResult = { accepted: r.accepted, duplicates: r.duplicates, dropped: r.dropped, rejected: rejected + r.rejected };
-    this.db.prepare('INSERT OR IGNORE INTO batches (id, rider_id, lines, result, created_at) VALUES (?, ?, ?, ?, ?)').run(batchId, rider.id, lines, JSON.stringify(result), Date.now());
+    // The batch's time span, for the log of how far behind the full track was.
+    let firstT: number | null = null, lastT: number | null = null;
+    const now = Date.now();
+    for (const p of valid) {
+      if (!validTime(p.t, now)) continue;
+      if (firstT === null || p.t < firstT) firstT = p.t;
+      if (lastT === null || p.t > lastT) lastT = p.t;
+    }
+    this.db.prepare('INSERT OR IGNORE INTO batches (id, rider_id, lines, result, created_at, first_t, last_t) VALUES (?, ?, ?, ?, ?, ?, ?)').run(batchId, rider.id, lines, JSON.stringify(result), Date.now(), firstT, lastT);
     for (const t of r.touched.values()) this.hub.broadcast(t.groupId, { type: 'day_updated', trip_id: t.tripId, date: t.day, rider_id: t.riderId });
     return result;
   }
@@ -369,6 +379,7 @@ export class Ingest {
     // Back to waiting before a lift ride: everything since arrival was a drive-by.
     if (ping.state === 'waiting' && session.continues && wasOn && prev?.arrived_at) this.driveBy(rider, prev.arrived_at - DRIVE_BY_LEAD_MS, at);
     this.upsertLastSeen.run(row);
+    this.insertLiveLog.run(rider.id, now, ping.t ?? null, ping.fix?.t ?? null, ping.state, ping.batt);
     this.broadcastPing(group.id, row, tun, now);
     return this.view(row, tun, now);
   }

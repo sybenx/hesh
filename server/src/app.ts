@@ -11,7 +11,7 @@ import type { Config } from './config.js';
 import { API_VERSION, errorDetails, validator, type ErrorCode, type LivePing } from './contract.js';
 import { buildDay, todaysLastSeen } from './day.js';
 import { openDb, Seq, type DB } from './db.js';
-import { Hub } from './hub.js';
+import { Hub, type Client } from './hub.js';
 import { Ingest, SRC } from './ingest.js';
 import { packageDir, resortPackage } from './packages.js';
 import { Processor } from './processor.js';
@@ -494,7 +494,7 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
       });
       res.flushHeaders?.();
       // A token from this group adds private media and where riders are after leaving (0.9.4).
-      const client = { res, groupId: g.id, riderId: a && a.group.id === g.id ? a.rider.id : null };
+      const client: Client = { res, groupId: g.id, riderId: a && a.group.id === g.id ? a.rider.id : null };
       const snapshot: Record<string, unknown> = {
         type: 'snapshot',
         server_time: now,
@@ -503,7 +503,18 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
       };
       if (current) snapshot.trip = store.tripView(current, now);
       hub.send(client, snapshot as never);
-      const remove = hub.add(client);
+      const unhook = hub.add(client);
+      let closed = false;
+      const remove = () => {
+        if (closed) return;
+        closed = true;
+        unhook();
+        try {
+          const agent = String(req.headers['user-agent'] ?? '').slice(0, 200) || null;
+          db.prepare('INSERT INTO stream_log (group_id, rider_id, opened_at, closed_at, pings, agent) VALUES (?, ?, ?, ?, ?, ?)')
+            .run(g.id, client.riderId, now, Date.now(), client.pings ?? 0, agent);
+        } catch { /* the log never breaks the stream */ }
+      };
       req.raw.on('close', remove);
       res.on('close', remove);
     });

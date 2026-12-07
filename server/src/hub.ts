@@ -7,6 +7,8 @@ export interface Client {
   groupId: string;
   /** Rider whose token opened the stream, if any (adds private media later). */
   riderId: string | null;
+  /** Pings sent to this connection, for the stream log. */
+  pings?: number;
 }
 
 export class Hub {
@@ -52,7 +54,11 @@ export class Hub {
     if (set) {
       const frame = Hub.frame(ev);
       const memberFrame = members ? Hub.frame(members) : frame;
-      for (const c of set) if (!c.res.writableEnded) c.res.write(c.riderId ? memberFrame : frame);
+      for (const c of set) {
+        if (c.res.writableEnded) continue;
+        c.res.write(c.riderId ? memberFrame : frame);
+        if (ev.type === 'ping') c.pings = (c.pings ?? 0) + 1;
+      }
     }
     for (const l of this.listeners) {
       try { l(groupId, ev); } catch { /* a listener never breaks the stream */ }

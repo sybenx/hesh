@@ -221,7 +221,7 @@ describe('tracker config', () => {
     expect(c.tunables).toEqual({
       fix_interval_ms: 1000, pause_after_still_s: 120, outside_stop_s: 300, outside_min_accuracy_m: 50,
       day_over_after_min: 90, live_interval_s: 45, stale_after_s: 180, battery_low_pct: 20,
-      battery_low_fix_interval_ms: 30000, off_area_fix_interval_ms: 30000, away_ping_interval_ms: 10000, away_max_accuracy_m: 2000, away_still_m: 400, away_still_min: 15, away_end_after_close_min: 60, away_road_interval_ms: 60000, away_road_speed_mps: 20, away_near_km: 3, away_near_zone_km: 12, away_far_check_s: 420, lodging_radius_m: 250, heading_window_min: 30, away_hide_after_s: 1800, battery_stop_pct: 10, jump_min_airtime_ms: 250, jump_freefall_g: 0.35, jump_contact_g: 0.6, jump_max_airtime_ms: 4000,
+      battery_low_fix_interval_ms: 30000, off_area_fix_interval_ms: 30000, away_ping_interval_ms: 10000, away_max_accuracy_m: 2000, away_still_m: 400, away_still_min: 15, away_end_after_close_min: 60, away_road_interval_ms: 60000, away_road_speed_mps: 20, away_near_km: 3, away_near_zone_km: 12, away_far_check_s: 420, lodging_radius_m: 250, heading_window_min: 30, away_hide_after_s: 1800, battery_stop_pct: 10, jump_min_airtime_ms: 250, jump_min_speed_mps: 0.5, hop_min_airtime_ms: 150, jump_freefall_g: 0.35, jump_contact_g: 0.6, jump_max_airtime_ms: 4000,
       batch_max_points: 3600, max_chunk_bytes: 8388608, trip_gap_days: 3,
       paused_stale_after_s: 900, move_radius_m: 30, move_speed_mps: 1.5, good_fix_accuracy_m: 20,
       record_max_accuracy_m: 100, paused_check_min_s: 30, paused_check_max_s: 300, gps_window_s: 30,
@@ -250,6 +250,10 @@ describe('live pings', () => {
     await t.app.inject({ method: 'POST', url: '/api/live', headers: a.auth, payload: { t: Date.now(), batt: 79, state: 'riding', fix } });
     const n = t.ctx.db.prepare('SELECT COUNT(*) AS n FROM points WHERE rider_id = ? AND src = 0').get(a.rider.id) as { n: number };
     expect(n.n).toBe(1);
+    // Both pings are logged as they arrived, with the battery.
+    const log = t.ctx.db.prepare('SELECT fix_t, state, batt FROM live_log WHERE rider_id = ? ORDER BY received_at').all(a.rider.id);
+    expect(log.map((r) => (r as { batt: number }).batt).sort()).toEqual([79, 80]);
+    expect(log[0]).toMatchObject({ fix_t: fix.t, state: 'riding' });
     const day = (await t.app.inject(`/api/trips/${t.trip.id}/days/${t.today}`)).json();
     expect(day.last_seen).toHaveLength(1);
     expect(day.last_seen[0]).toMatchObject({ rider_id: a.rider.id, state: 'riding', batt: 79, stale: false, fix: { lat: IN.lat, lon: IN.lon } });
@@ -381,6 +385,7 @@ describe('points batch', () => {
     let res = await batch(a.auth, ndjson(lines), id);
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ accepted: 10, duplicates: 0, dropped: 0, rejected: 4 });
+    expect(t.ctx.db.prepare('SELECT first_t, last_t FROM batches WHERE id = ?').get(id)).toEqual({ first_t: pts[0].t, last_t: pts[9].t });
     res = await batch(a.auth, ndjson(lines), id);
     expect(res.json()).toEqual({ accepted: 0, duplicates: 14, dropped: 0, rejected: 0 });
     // A new batch overlapping the first stores only the new fixes.

@@ -338,6 +338,33 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE riders ADD COLUMN compare INTEGER;
   `,
+  // 15: logs for how live tracking went (no contract change, nothing reads
+  // them over the API). Every live ping as it arrived: how late positions
+  // reach the server, gaps between them, the battery through the day. Each
+  // points batch's time span: how far behind the full track was. Each map
+  // that watched live: how long it stayed connected and how many pings it got.
+  `
+  ALTER TABLE batches ADD COLUMN first_t INTEGER;
+  ALTER TABLE batches ADD COLUMN last_t INTEGER;
+  CREATE TABLE stream_log (
+    group_id TEXT NOT NULL,
+    rider_id TEXT,
+    opened_at INTEGER NOT NULL,
+    closed_at INTEGER NOT NULL,
+    pings INTEGER NOT NULL,
+    agent TEXT
+  );
+  CREATE INDEX stream_log_opened ON stream_log(opened_at);
+  CREATE TABLE live_log (
+    rider_id TEXT NOT NULL,
+    received_at INTEGER NOT NULL,
+    t INTEGER,
+    fix_t INTEGER,
+    state TEXT NOT NULL,
+    batt INTEGER,
+    PRIMARY KEY (rider_id, received_at)
+  ) WITHOUT ROWID;
+  `,
 ];
 
 /** Opens the database and brings it up to date (`upTo`: stop at that version, for tests). */

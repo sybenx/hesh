@@ -52,6 +52,22 @@ const data = (frame: string) => JSON.parse(frame.split('\n').find((l) => l.start
 const eventName = (frame: string) => frame.split('\n').find((l) => l.startsWith('event: '))?.slice(7);
 
 describe('stream', () => {
+  it('logs each map that watched: when, how long, and how many pings it got', async () => {
+    const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    await readStream(`${base}/api/stream`, (f) => f.some((x) => eventName(x) === 'ping'), async () => {
+      await t.app.inject({ method: 'POST', url: '/api/live', headers: a.auth, payload: { t: Date.now(), batt: 76, state: 'riding', fix: { t: Date.now() - 500, lat: IN.lat, lon: IN.lon } } });
+    });
+    const deadline = Date.now() + 2000;
+    let rows: Array<{ pings: number; rider_id: string | null; closed_at: number; opened_at: number }> = [];
+    while (!rows.length && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 25));
+      rows = t.ctx.db.prepare('SELECT pings, rider_id, opened_at, closed_at FROM stream_log').all() as typeof rows;
+    }
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ pings: 1, rider_id: null });
+    expect(rows[0].closed_at).toBeGreaterThanOrEqual(rows[0].opened_at);
+  });
+
   it('sends a snapshot, keepalives, pings, events, riders and day updates', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
     await t.app.inject({ method: 'POST', url: '/api/live', headers: a.auth, payload: { t: Date.now(), batt: 77, state: 'paused' } });
