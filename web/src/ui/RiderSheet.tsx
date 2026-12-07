@@ -108,7 +108,7 @@ export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
           <h2>{r.name}</h2>
           <p class={`status is-${now.look}`}>{status}</p>
         </div>
-        {onFold && <button class="icon-btn" aria-label="Back to the timeline" aria-expanded={true} onClick={onFold}><IconChevron dir="down" size={18} /></button>}
+        {onFold && <button class="icon-btn" aria-label="Show less" aria-expanded={true} onClick={onFold}><IconChevron dir="down" size={18} /></button>}
         <button class="icon-btn" aria-label="Close" onClick={onFold ? closeRider : () => update({ selected: null })}><IconClose size={18} /></button>
       </div>
       <div class="sheet-body">
