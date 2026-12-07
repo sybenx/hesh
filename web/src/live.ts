@@ -4,7 +4,7 @@
 import { api, HttpError, uuid, type Day, type LastSeen, type Media, type Message, type Moment, type ResortStatus, type StreamEvent, type Trip } from './api';
 import { getToken, onTokenChange } from './auth';
 import { LiveStream } from './stream';
-import { changed, mergeTrack, serverNow, state, toast, update, type ChatItem } from './store';
+import { changed, mergeTrack, serverNow, state, subscribe, toast, update, type ChatItem } from './store';
 import { map, refitIfUntouched, showResort } from './map/map';
 import { applyStatus } from './map/status';
 import { openOnViewer, resetAutoFollow } from './map/follow';
@@ -574,6 +574,30 @@ export function watchMoment(m: Moment) {
   const one = m.rider_ids.length === 1 && state.riders.has(m.rider_ids[0]) ? m.rider_ids[0] : null;
   update({ viewTime: m.start, selected: one, following: false, followIds: [], followAuto: false, playing: true, panel: null });
 }
+
+/** A tap on a moment alert (`/?moment=<id>`, or the service worker's message) plays it once today is on screen. */
+let askedMoment: string | null = new URLSearchParams(location.search).get('moment');
+
+export function openMoment(id: string) {
+  askedMoment = id;
+  playAskedMoment();
+}
+
+function playAskedMoment() {
+  if (!askedMoment || !state.pkg || !state.date || state.dayLoading) return;
+  const m = state.moments.find((x) => x.id === askedMoment);
+  askedMoment = null;
+  const q = new URLSearchParams(location.search);
+  if (q.has('moment')) {
+    q.delete('moment');
+    const rest = q.toString();
+    history.replaceState(history.state, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
+  }
+  // An alert from an earlier day finds nothing here: the map just opens.
+  if (m && state.date === state.today) watchMoment(m);
+}
+
+subscribe(playAskedMoment);
 
 // ---------------------------------------------------------------- chat
 

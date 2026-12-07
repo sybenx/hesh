@@ -234,7 +234,13 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const w of wins) {
-      if (new URL(w.url).origin === self.location.origin) { await w.focus(); w.postMessage({ type: 'open-chat' }); return; }
+      if (new URL(w.url).origin === self.location.origin) {
+        await w.focus();
+        // A moment alert plays the moment; a chat alert opens the chat.
+        const moment = new URL(target).searchParams.get('moment');
+        w.postMessage(moment ? { type: 'open-moment', id: moment } : { type: 'open-chat' });
+        return;
+      }
     }
     await self.clients.openWindow(target);
   })());

@@ -55,21 +55,22 @@ function momentThird(m: Moment, T: number): Third | null {
   if (!who) return null;
   if (m.kind === 'waiting' && m.rider_ids.length >= 2) {
     const min = Math.max(1, Math.round((Math.min(T, m.end) - m.t) / 60_000));
-    return { ids: m.rider_ids.slice(0, 1), title: `${nameOf(m.rider_ids[0])} has been waiting for ${names(m.rider_ids.slice(1))}`, big: { n: String(min), unit: 'min' } };
+    // Live it's still going on; in a replay or the highlights it's over.
+    const now = showingLive() && !state.highlights && T < m.end;
+    return { ids: m.rider_ids.slice(0, 1), title: `${nameOf(m.rider_ids[0])} ${now ? 'is waiting' : 'waited'} for ${names(m.rider_ids.slice(1))}`, big: { n: String(min), unit: 'min' } };
   }
   const text = momentText(m);
   if (!text) return null;
   const v = m.value ?? 0;
-  const on = m.place ? ` on ${m.place}` : '';
+  const on = m.place ? ` on the ${m.place} run` : '';
   switch (m.kind) {
     case 'air':
       return { ids: m.rider_ids, title: `${who} · Big air${on}`, big: { n: (v / 1000).toFixed(1), unit: 'seconds' } };
     case 'top_speed':
-      return { ids: m.rider_ids, title: `${who} · New top speed${on}`, big: split(fmt.speed(v)) };
+      return { ids: m.rider_ids, title: `${who} · Fastest today${on}`, big: split(fmt.speed(v)) };
     case 'made_it_down':
-      return m.place
-        ? { ids: m.rider_ids, title: `${who} · Made it down ${m.place}`, big: null }
-        : { ids: m.rider_ids, title: `${who} · Made it down, top to bottom`, big: split(fmt.height(v)) };
+      // A learner's long, careful run.
+      return { ids: m.rider_ids, title: `${who} · Top to bottom${m.place ? ` · ${m.place}` : ''}`, big: split(fmt.height(v)) };
     default:
       // Firsts, met up and milestones read as they do on the phone's card.
       return { ids: m.rider_ids, title: `${who} · ${text.what}${text.line ? ` · ${text.line}` : ''}`, big: null };
@@ -129,7 +130,7 @@ function EndCard() {
   let together = 0;
   for (const m of state.moments) if (m.kind === 'together') together = Math.max(together, m.value ?? 0);
   const runs = [...state.stats.values()].reduce((a, st) => a + st.run_count, 0);
-  const sub = together >= 2 ? `${together} runs together` : `${runs} ${runs === 1 ? 'run' : 'runs'}${ids.length > 1 ? ' between them' : ''}`;
+  const sub = together >= 2 ? `${together} runs together` : `${runs} ${runs === 1 ? 'run' : 'runs'}${ids.length > 1 ? ' in all' : ''}`;
   return (
     <div class="tv-end">
       <div class="tv-end-title">Done for the day</div>

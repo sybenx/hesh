@@ -520,3 +520,39 @@ export class Moments {
     });
   }
 }
+
+const FIRST_NAMES: Record<string, string> = {
+  intermediate: 'First blue run ever', advanced: 'First black run ever', expert: 'First double black ever', freeride: 'First off-piste run ever',
+};
+
+/**
+ * A moment as a phone alert (0.9.11), worded like its card on the map
+ * (web ui/MomentCard.tsx momentText): "DUNK · First blue run" over
+ * "South Look Ma". Null for a moment that gets no card.
+ */
+export function momentAlert(m: Moment, nameOf: (id: string) => string, imperial: boolean): { title: string; body: string } | null {
+  const n = m.rider_ids.map(nameOf).filter(Boolean);
+  if (!n.length) return null;
+  const who = n.length === 1 ? n[0] : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
+  const v = m.value ?? 0;
+  const on = m.place ? ` on the ${m.place} run` : '';
+  const speed = (mps: number) => (imperial ? `${Math.round(mps * 2.23694)} mph` : `${Math.round(mps * 3.6)} km/h`);
+  const height = (h: number) => (imperial ? `${Math.round(h * 3.28084).toLocaleString('en-US')} ft` : `${Math.round(h).toLocaleString('en-US')} m`);
+  let what: string, line: string | null;
+  switch (m.kind) {
+    case 'air': what = 'Big air'; line = `${(v / 1000).toFixed(1)} seconds in the air${on}`; break;
+    case 'top_speed': what = 'Fastest today'; line = `${speed(v)}${on}`; break;
+    case 'first':
+      if (!FIRST_NAMES[m.what ?? '']) return null;
+      what = FIRST_NAMES[m.what ?? '']; line = m.place; break;
+    case 'made_it_down': what = 'Top to bottom'; line = m.place ? `${m.place}, ${height(v)}` : height(v); break;
+    case 'met_up': what = 'Met up'; line = m.place ? `Near ${m.place}` : null; break;
+    case 'milestone':
+      if (m.what === 'vertical') { what = `${height(v)} down today`; line = null; break; }
+      if (m.what === 'runs') { what = `${v} runs today`; line = null; break; }
+      if (m.what === 'days') { what = `${v} days on the snow`; line = null; break; }
+      return null;
+    default: return null;
+  }
+  return line ? { title: `${who} · ${what}`, body: line } : { title: who, body: what };
+}

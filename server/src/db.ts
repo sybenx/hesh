@@ -408,6 +408,11 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX watch_days_day ON watch_days(trip_id, day);
   `,
+  // 18: contract 0.9.11. "Let me know about big moments" (off by default):
+  // moment cards as phone alerts (push.ts).
+  `
+  ALTER TABLE riders ADD COLUMN moment_alerts INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 /** Opens the database and brings it up to date (`upTo`: stop at that version, for tests). */

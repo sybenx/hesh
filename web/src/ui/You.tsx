@@ -143,7 +143,7 @@ export function You() {
   const colors = palette.includes(me.color) ? palette : [me.color, ...palette];
   const code = groupCode();
 
-  const change = async (what: string, u: { name?: string; color?: string; media_public?: boolean; compare?: boolean; share_heart_rate?: boolean }) => {
+  const change = async (what: string, u: { name?: string; color?: string; media_public?: boolean; compare?: boolean; share_heart_rate?: boolean; moment_alerts?: boolean }) => {
     setBusy(what); setError(null);
     try { saveRider(await api.updateMe(u)); if (what === 'name') setEditing(false); }
     catch (e) { setError(riderError(e)); if (what === 'name') setName(me.name); }
@@ -282,6 +282,18 @@ export function You() {
             {me.compare !== undefined && (
               <Switch title="Compare me with the others" detail="Your day shows next to everyone else who said yes." checked={me.compare === true} disabled={busy === 'compare'}
                 onChange={(on) => void change('compare', { compare: on })} />
+            )}
+            {me.moment_alerts !== undefined && (app || pushSupported()) && (
+              <Switch title="Let me know about big moments" checked={me.moment_alerts} disabled={busy === 'moments'}
+                onChange={(on) => void (async () => {
+                  // In a browser the alerts need its permission first; the app has its own.
+                  if (on && !app && pushState() !== 'on') {
+                    const r = await enablePush();
+                    if (r === 'blocked') { toast("Alerts are blocked in this browser's settings."); return; }
+                    if (r === 'failed') { toast("Alerts aren't available here."); return; }
+                  }
+                  await change('moments', { moment_alerts: on });
+                })()} />
             )}
             {me.share_heart_rate !== undefined && (
               <Switch title="Share my heart rate with the group" checked={me.share_heart_rate} disabled={busy === 'hr'}

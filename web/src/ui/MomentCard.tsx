@@ -18,28 +18,29 @@ function names(ids: string[]): string {
 }
 
 const FIRST: Record<string, string> = {
-  intermediate: 'First blue run', advanced: 'First black run', expert: 'First double black', freeride: 'First off-piste run',
+  intermediate: 'First blue run ever', advanced: 'First black run ever', expert: 'First double black ever', freeride: 'First off-piste run ever',
 };
 
 /** What happened, and the line under it. Null for a kind this page doesn't know. */
 export function momentText(m: Moment): { what: string; line: string | null } | null {
   const v = m.value ?? 0;
-  const on = m.place ? ` on ${m.place}` : '';
+  const on = m.place ? ` on the ${m.place} run` : '';
   switch (m.kind) {
     case 'air':
       return { what: 'Big air', line: `${(v / 1000).toFixed(1)} seconds in the air${on}` };
     case 'top_speed':
       // The rider's own best so far today.
-      return { what: 'New top speed', line: `${fmt.speed(v)}${on}` };
+      return { what: 'Fastest today', line: `${fmt.speed(v)}${on}` };
     case 'first':
       // A first we can't name plainly (an extreme run) gets no card.
       return FIRST[m.what ?? ''] ? { what: FIRST[m.what ?? ''], line: m.place } : null;
     case 'made_it_down':
-      return { what: 'Made it down', line: m.place ?? `${fmt.height(v)}, top to bottom` };
+      // A learner's long, careful run.
+      return { what: 'Top to bottom', line: m.place ? `${m.place}, ${fmt.height(v)}` : fmt.height(v) };
     case 'met_up':
       return { what: 'Met up', line: m.place ? `Near ${m.place}` : null };
     case 'milestone':
-      if (m.what === 'vertical') return { what: `${fmt.height(v)} downhill today`, line: null };
+      if (m.what === 'vertical') return { what: `${fmt.height(v)} down today`, line: null };
       if (m.what === 'runs') return { what: `${v} runs today`, line: null };
       if (m.what === 'days') return { what: `${v} days on the snow`, line: null };
       return null;

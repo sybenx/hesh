@@ -15,6 +15,7 @@ export function registerServiceWorker() {
   });
   navigator.serviceWorker.addEventListener('message', (e) => {
     if (e.data?.type === 'open-chat') update({ panel: 'chat' });
+    if (e.data?.type === 'open-moment' && typeof e.data.id === 'string') void import('./live').then((l) => l.openMoment(e.data.id));
   });
   // Hand over what this first visit already loaded, so the next open works offline.
   void navigator.serviceWorker.ready.then(() => setTimeout(() => void saveShell(), 4000));

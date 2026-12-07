@@ -1,12 +1,16 @@
 // Chat alerts: web push for the home-screen web app, FCM for Android.
 // Pushes to a rider who is riding wait on the server until they pause, stop
-// or go quiet, so nobody's phone buzzes mid-run.
+// or go quiet, so nobody's phone buzzes mid-run. Moment alerts (0.9.11) go
+// to riders who turned them on, for each moment that gets a card; riding,
+// they are skipped rather than held (the card is old news by the lift).
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import webpush from 'web-push';
 import type { DB } from './db.js';
 import type { Hub } from './hub.js';
 import type { Message } from './messages.js';
+import type { Moment } from './contract.js';
+import { momentAlert } from './moments.js';
 import type { Store } from './store.js';
 import { isStale } from './ingest.js';
 import { TUNABLE_DEFAULTS } from './contract.js';
@@ -103,6 +107,7 @@ export class Push {
   ) {
     hub.listen((groupId, ev) => {
       if (ev.type === 'message' && ev.message) this.onMessage(groupId, ev.message);
+      if (ev.type === 'moment' && ev.moment) this.onMoment(groupId, ev.moment, ev.trip_id ?? null);
       if (ev.type === 'ping' && ev.ping && (ev.ping.state !== 'riding' || ev.ping.stale)) this.release(ev.ping.rider_id);
     });
   }
@@ -127,6 +132,20 @@ export class Push {
       } else {
         void this.send(r.id, [m]);
       }
+    }
+  }
+
+  onMoment(groupId: string, m: Moment, tripId: string | null): void {
+    if (!m.feed) return;
+    const trip = tripId ? this.store.getTrip(tripId) : undefined;
+    const tz = trip ? this.store.getResort(trip.resort_id)?.timezone : undefined;
+    const name = (id: string) => this.store.getRider(id)?.name ?? '';
+    const text = momentAlert(m, name, usesImperial(tz));
+    if (!text) return;
+    const note: Note = { title: text.title, body: text.body, tag: 'moment', url: `/?moment=${encodeURIComponent(m.id)}`, message_id: m.id };
+    for (const r of this.store.ridersOf(groupId)) {
+      if (!r.moment_alerts || m.rider_ids.includes(r.id) || this.riding(r.id)) continue;
+      void this.deliver(r.id, note);
     }
   }
 
@@ -155,7 +174,10 @@ export class Push {
   }
 
   async send(riderId: string, msgs: Message[]): Promise<void> {
-    const note = this.note(msgs);
+    await this.deliver(riderId, this.note(msgs));
+  }
+
+  private async deliver(riderId: string, note: Note): Promise<void> {
     for (const d of this.targets(riderId)) {
       try {
         if (d.push_kind === 'webpush' && d.push_sub) await this.transport.webpush(JSON.parse(d.push_sub), note);
@@ -169,4 +191,10 @@ export class Push {
       }
     }
   }
+}
+
+/** Feet and mph where the resort is in the US (moment alerts are written on the server). */
+const US_ZONES = /^(America\/(New_York|Chicago|Denver|Los_Angeles|Phoenix|Boise|Anchorage|Juneau|Sitka|Nome|Yakutat|Metlakatla|Adak|Detroit|Menominee|Indiana\/.*|Kentucky\/.*|North_Dakota\/.*)|Pacific\/Honolulu)$/;
+export function usesImperial(tz: string | undefined): boolean {
+  return !tz || US_ZONES.test(tz);
 }

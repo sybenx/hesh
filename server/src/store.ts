@@ -14,7 +14,7 @@ export const DEFAULT_PALETTE = [
 ];
 
 export interface GroupRow { id: string; name: string; code_salt: string; code_hash: string; palette: string; tunables: string; created_at: number; code?: string | null }
-export interface RiderRow { id: string; group_id: string; name: string; color: string; avatar_path: string | null; media_public: number; organizer: number; created_at: number; updated_at: number; compare?: number | null; share_hr?: number }
+export interface RiderRow { id: string; group_id: string; name: string; color: string; avatar_path: string | null; media_public: number; organizer: number; created_at: number; updated_at: number; compare?: number | null; share_hr?: number; moment_alerts?: number }
 export interface DeviceRow { id: string; rider_id: string; platform: string; device_name: string | null; token_hash: string; created_at: number }
 export interface ResortRow { id: string; name: string; timezone: string; lifts_close: string; buffer_m: number; boundary: string; package_version: string; hidden: number; status_url: string | null; ski_area_id?: string | null; map_building?: number; created_at: number; updated_at: number }
 export interface TripRow { id: string; group_id: string; resort_id: string; start_date: string; end_date: string; created_at: number }
@@ -132,6 +132,7 @@ export class Store {
       media_public: !!r.media_public,
       compare: r.compare == null ? null : !!r.compare,
       share_heart_rate: r.share_hr === undefined ? true : !!r.share_hr,
+      moment_alerts: !!r.moment_alerts,
     };
   }
 
@@ -159,7 +160,7 @@ export class Store {
     return row;
   }
 
-  updateRider(id: string, patch: { name?: string; color?: string; media_public?: boolean; compare?: boolean; share_heart_rate?: boolean }): RiderRow {
+  updateRider(id: string, patch: { name?: string; color?: string; media_public?: boolean; compare?: boolean; share_heart_rate?: boolean; moment_alerts?: boolean }): RiderRow {
     const r = this.getRider(id)!;
     const next = {
       name: patch.name ?? r.name,
@@ -167,10 +168,11 @@ export class Store {
       media_public: patch.media_public === undefined ? r.media_public : patch.media_public ? 1 : 0,
       compare: patch.compare === undefined ? r.compare ?? null : patch.compare ? 1 : 0,
       share_hr: patch.share_heart_rate === undefined ? r.share_hr ?? 1 : patch.share_heart_rate ? 1 : 0,
+      moment_alerts: patch.moment_alerts === undefined ? r.moment_alerts ?? 0 : patch.moment_alerts ? 1 : 0,
       updated_at: Math.max(Date.now(), r.updated_at + 1),
     };
     this.db.transaction(() => {
-      this.db.prepare('UPDATE riders SET name = ?, color = ?, media_public = ?, compare = ?, share_hr = ?, updated_at = ? WHERE id = ?').run(next.name, next.color, next.media_public, next.compare, next.share_hr, next.updated_at, id);
+      this.db.prepare('UPDATE riders SET name = ?, color = ?, media_public = ?, compare = ?, share_hr = ?, moment_alerts = ?, updated_at = ? WHERE id = ?').run(next.name, next.color, next.media_public, next.compare, next.share_hr, next.moment_alerts, next.updated_at, id);
       if (patch.media_public !== undefined) {
         // Changing the rider setting clears per-item choices.
         this.db.prepare('UPDATE media SET public_override = NULL WHERE rider_id = ? AND public_override IS NOT NULL').run(id);

@@ -125,6 +125,33 @@ describe('push', () => {
     expect(t.pushes.filter((p) => p.to.endsWith('/bob')).at(-1)?.note.body).toBe('Anyone seen Bob?');
   });
 
+  it('sends moment cards to riders who asked, never their own, skipping anyone riding', async () => {
+    const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    const b = await join(t, 'Bob', DEFAULT_PALETTE[1]);
+    const c = await join(t, 'Cat', DEFAULT_PALETTE[2]);
+    const d = await join(t, 'Dan', DEFAULT_PALETTE[3]);
+    for (const [r, n] of [[a, 'ann'], [b, 'bob'], [c, 'cat'], [d, 'dan']] as const) {
+      await t.app.inject({ method: 'PUT', url: '/api/device/push', headers: r.auth, payload: sub(n) });
+    }
+    let res = await t.app.inject({ method: 'GET', url: '/api/me', headers: a.auth });
+    expect(res.json().rider.moment_alerts).toBe(false);
+    for (const r of [a, b, c]) {
+      res = await t.app.inject({ method: 'PATCH', url: '/api/me', headers: r.auth, payload: { moment_alerts: true } });
+      expect(res.json().moment_alerts).toBe(true);
+    }
+    await ping(c, 'riding');
+    const m = { id: randomUUID(), kind: 'first' as const, t: Date.now() - 2000, start: Date.now() - 60_000, end: Date.now() - 2000, rider_ids: [a.rider.id], lat: null, lon: null, place: 'South Look Ma', what: 'intermediate', value: null, feed: true };
+    t.ctx.hub.broadcast(t.group.id, { type: 'moment', moment: m, trip_id: t.trip.id, date: t.trip.start_date });
+    t.ctx.hub.broadcast(t.group.id, { type: 'moment', moment: { ...m, id: randomUUID(), feed: false }, trip_id: t.trip.id, date: t.trip.start_date });
+    await new Promise((r) => setTimeout(r, 10));
+    // Ann's own moment: not to Ann. Cat is riding: skipped. Dan never asked.
+    expect(t.pushes.map((p) => p.to)).toEqual(['https://push.example.com/bob']);
+    expect(t.pushes[0].note).toEqual({ title: 'Ann · First blue run ever', body: 'South Look Ma', tag: 'moment', url: `/?moment=${m.id}`, message_id: m.id });
+    await ping(c, 'paused');
+    await new Promise((r) => setTimeout(r, 10));
+    expect(t.pushes).toHaveLength(1);
+  });
+
   it('forgets targets the push service says are gone', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
     const b = await join(t, 'Bob', DEFAULT_PALETTE[1]);
