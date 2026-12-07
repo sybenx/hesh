@@ -1343,8 +1343,9 @@ export interface components {
          *     - **Away (0.9.4):** after the outside rule stops a real session
          *       (`stopped`, reason `boundary`; drive-bys too), the phone keeps the
          *       group posted on where it is, with no track: every
-         *       `away_ping_interval_ms` it takes one coarse location (network or
-         *       low-power, no GPS window, no barometer, no motion sensor) and
+         *       `away_ping_interval_ms` it takes one coarse location (a
+         *       low-power, low-accuracy location stream: network or balanced
+         *       power, never high-accuracy GPS; no barometer, no motion sensor) and
          *       sends a live ping with its current state (`stopped` reason
          *       `boundary`, or `waiting` when auto start waits again; a phone
          *       that has since gone Off sends `stopped` reason `boundary`) and
@@ -1502,8 +1503,8 @@ export interface components {
              */
             off_area_fix_interval_ms: number;
             /**
-             * @description Away (0.9.4): one coarse location and live ping this often after leaving the ski area. Platforms may stretch it (Android Doze, iOS).
-             * @default 30000
+             * @description Away (0.9.4): one coarse location and live ping this often after leaving the ski area (home may be just around the corner). The phone keeps a low-power, low-accuracy location stream running while away rather than waking for each one.
+             * @default 10000
              */
             away_ping_interval_ms: number;
             /**
