@@ -1,9 +1,9 @@
-// Map buttons, top right: the map menu and the compass; Follow me and chat;
-// Follow riders (the camera picks who to show) and Whole day.
+// Map buttons down the right edge: the map menu, and the compass only while
+// the map is turned; Follow me (or Show everyone) and chat. Follow riders
+// sits in the timeline (Timeline.tsx), Show every run in the map menu.
 import { useEffect, useState } from 'preact/hooks';
 import { fitPoints, fitResort, hasTerrain, map } from '../map/map';
-import { follow, setAutoCamera } from '../map/follow';
-import { onWholeDay, setWholeDay, wholeDay } from '../map/tracks';
+import { follow } from '../map/follow';
 import { riderNow } from '../replay';
 import { isLive, state, update } from '../store';
 import { unreadCount } from './Chat';
@@ -23,7 +23,7 @@ export function showEveryone() {
 }
 
 /** Follow riders: offered while someone is out (or rewatching), and always once it is on, so it can be turned off. */
-function showFollowRiders(on: boolean): boolean {
+export function showFollowRiders(on: boolean): boolean {
   if (on) return true;
   if (!state.riders.size) return false;
   if (!(isLive() && state.date === state.today)) return state.tracks.size > 0;
@@ -35,7 +35,7 @@ export function Controls() {
   const s = useStore();
   // The compass turns with the map: redrawn only when it turns a whole degree,
   // not on every frame of a turn.
-  const [bearing, setBearing] = useState(0);
+  const [bearing, setBearing] = useState(() => Math.round(map.getBearing()));
   useEffect(() => {
     const on = () => setBearing(Math.round(map.getBearing()));
     map.on('rotate', on);
@@ -51,10 +51,12 @@ export function Controls() {
       <div class="ctl-group glass">
         <button class={`ctl${s.panel === 'menu' ? ' on' : ''}`} title="Map" aria-label="Map look, offline and runs" aria-expanded={s.panel === 'menu'}
           onClick={() => update({ panel: s.panel === 'menu' ? null : 'menu' })}><IconMountain /></button>
-        <button class="ctl" aria-label="Face north"
-          onClick={() => map.easeTo({ bearing: 0, pitch: hasTerrain ? map.getPitch() : 0, duration: 500, freezeElevation: true })}>
-          <IconCompass bearing={bearing} />
-        </button>
+        {bearing !== 0 && (
+          <button class="ctl" aria-label="Face north"
+            onClick={() => map.easeTo({ bearing: 0, pitch: hasTerrain ? map.getPitch() : 0, duration: 500, freezeElevation: true })}>
+            <IconCompass bearing={bearing} />
+          </button>
+        )}
       </div>
       <div class="ctl-group glass">
         {mePos ? (
@@ -69,23 +71,6 @@ export function Controls() {
           {unread > 0 && !chatOpen && <span class="badge">{unread > 9 ? '9+' : unread}</span>}
         </button>
       </div>
-      {showFollowRiders(s.autoCamera) && !!s.pkg && !(s.highlights && !s.highlights.done) && (
-        <button class={`day-pill glass${s.autoCamera ? ' on' : ''}`} aria-pressed={s.autoCamera} onClick={() => setAutoCamera(!s.autoCamera)}>
-          Follow riders
-        </button>
-      )}
-      {s.tracks.size > 0 && !(s.highlights && !s.highlights.done) && <WholeDay />}
     </div>
-  );
-}
-
-/** Every line at full strength, not just each person's last couple of runs. */
-function WholeDay() {
-  const [on, setOn] = useState(wholeDay());
-  useEffect(() => onWholeDay(() => setOn(wholeDay())), []);
-  return (
-    <button class={`day-pill glass${on ? ' on' : ''}`} aria-pressed={on} onClick={() => setWholeDay(!on)}>
-      Whole day
-    </button>
   );
 }

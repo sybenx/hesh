@@ -1,21 +1,18 @@
 // Watching: a shared link opens the live map with nothing to join. The top
-// bar ends with Share and, for a watcher, a More button whose menu has
-// Get the app and "Skiing with them? Join your group". A rider
-// sees their avatar (You) there instead.
+// bar ends with, for a watcher, a More button whose menu has Share the map,
+// Get the app and "Skiing with them? Join your group". A rider sees their
+// avatar (You) there instead; You has Share.
 import { update } from '../store';
 import { Avatar, useEscape, useStore } from './common';
 import { inApp } from './entryBridge';
 import { IcDownload, IcMore, IcPhone, IcShare } from './entryParts';
 import './entry.css';
 
-/** The end of the top bar: Share, then You or More. MERGE: TopBar.tsx renders this. */
+/** The end of the top bar: You or More. MERGE: TopBar.tsx renders this. */
 export function TopBarActions() {
   const s = useStore();
   return (
     <>
-      <button type="button" class="en-round" aria-label="Share the map" onClick={() => update({ panel: s.panel === 'invite' ? null : 'invite' })}>
-        <IcShare />
-      </button>
       {s.me ? (
         <button type="button" class="en-me" aria-label={`You (${s.me.rider.name})`} onClick={() => update({ panel: 'you' })}>
           <Avatar r={s.me.rider} size={30} />
@@ -50,6 +47,9 @@ export function WatchMenu() {
             <IcDownload /><span><b>Get the app</b><small>Faster, and it works with no signal</small></span>
           </a>
         )}
+        <button type="button" role="menuitem" class="en-menu-item" onClick={() => update({ panel: 'invite' })}>
+          <IcShare /><span><b>Share the map</b></span>
+        </button>
         <button type="button" role="menuitem" class="en-menu-foot" onClick={() => update({ panel: 'join' })}>
           Skiing with them? <b>Join your group</b>
         </button>

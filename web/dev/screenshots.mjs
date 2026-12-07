@@ -328,11 +328,11 @@ try {
     const control = (b) => fetch(BASE + '/dev/control', { method: 'POST', body: JSON.stringify(b) });
     const isStream = (r) => r.url().includes('/api/stream');
     await session('phone', PHONE, '/?silence_ms=5000', async (page) => {
-      await page.waitForSelector('.pill.live', { timeout: 15_000 });
+      await page.waitForSelector('.live-word', { timeout: 15_000 });
       const reopened = page.waitForRequest(isStream, { timeout: 15_000 }).then(() => true, () => false);
       await control({ freeze: true });
       ok(await reopened, 'a silent stream is reopened (viewer without a token)');
-      ok(await page.waitForSelector('.pill.live', { timeout: 15_000 }).then(() => true, () => false), 'and the map is Live again');
+      ok(await page.waitForSelector('.live-word', { timeout: 15_000 }).then(() => true, () => false), 'and the map is Live again');
       const setVis = (v) => page.evaluate((v) => {
         Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
         document.dispatchEvent(new Event('visibilitychange'));
@@ -390,7 +390,7 @@ try {
       const msgs = await page.waitForSelector('.chat-float.open .cmsg', { timeout: 5000 }).then(() => true, () => false);
       ok(msgs, 'with no signal chat shows the last messages');
       await page.keyboard.press('Escape');
-      ok(await page.locator('.pill.warn', { hasText: 'Offline' }).count() === 1, 'top bar says Offline');
+      ok(await page.locator('.topbar-warn', { hasText: 'Offline' }).count() === 1, 'top bar says Offline');
       await shot('offline', 500);
       await ctx.setOffline(false);
     });
@@ -405,10 +405,10 @@ try {
       const topUp = await page.waitForRequest((r) => /\/days\/\d{4}-\d{2}-\d{2}\?since=/.test(r.url()), { timeout: 15_000 }).catch(() => null);
       ok(!!topUp, 'day topped up after day_updated');
       stopMock();
-      await page.waitForSelector('.pill.warn', { timeout: 60_000 });
+      await page.waitForSelector('.topbar-warn', { timeout: 60_000 });
       await shot('reconnecting', 300);
       await startMock('full');
-      await page.waitForSelector('.pill.live', { timeout: 45_000 }).then(() => ok(true, 'back to Live after the server returns'), () => ok(false, 'back to Live after the server returns'));
+      await page.waitForSelector('.live-word', { timeout: 45_000 }).then(() => ok(true, 'back to Live after the server returns'), () => ok(false, 'back to Live after the server returns'));
     });
   }
 

@@ -1,5 +1,6 @@
-/* Design tokens for Hesh, made by dev/make-tokens.mjs from the design
-   system's tokens.json (Hesh v1). Edit the tokens, not this file. */
+/* Design tokens for Hesh. First made by dev/make-tokens.mjs from the design
+   system's tokens.json (Hesh v1); the type scale below was cut to seven sizes
+   by hand on 2026-12-07, so rerunning make-tokens would undo it. */
 :root {
   /* color */
   --brand-navy: #10294d;
@@ -88,41 +89,49 @@
   --size-topbar: 52px;
   /* type */
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* Seven text sizes, nothing in between. Pick a size by role, never a px value:
+     display (welcome page), headline (big numbers, a screen's name), sheet-title,
+     title (a card's name, big buttons), body (rows, buttons), secondary (under
+     a name, small buttons), caption (labels, times). Inputs stay 16px so phones
+     don't zoom in when typing. Badges and avatar letters size themselves. */
   --fs-display: 30px;
+  --fs-headline: 22px;
+  --fs-sheet-title: 19px;
+  --fs-title: 17px;
+  --fs-body: 15px;
+  --fs-secondary: 14px;
+  --fs-caption: 12px;
+  --fs-input: 16px;
   --lh-display: 34px;
   --fw-display: 700;
   --ls-display: -0.02em;
-  --fs-sheet-title: 19px;
   --lh-sheet-title: 24px;
   --fw-sheet-title: 700;
   --ls-sheet-title: -0.01em;
-  --fs-title: 17px;
   --lh-title: 22px;
   --fw-title: 700;
-  --fs-bar-title: 16px;
+  --lh-body: 20px;
+  --fw-body: 400;
+  --lh-secondary: 19px;
+  --fw-secondary: 400;
+  --lh-caption: 16px;
+  --fw-caption: 400;
+  /* Older role names, kept pointing at the scale. */
+  --fs-bar-title: var(--fs-title);
   --lh-bar-title: 20px;
   --fw-bar-title: 650;
   --ls-bar-title: -0.01em;
-  --fs-lede: 16.5px;
+  --fs-lede: var(--fs-title);
   --lh-lede: 24px;
   --fw-lede: 400;
-  --fs-body: 15px;
-  --lh-body: 20px;
-  --fw-body: 400;
-  --fs-button: 14.5px;
+  --fs-button: var(--fs-body);
   --lh-button: 20px;
   --fw-button: 600;
-  --fs-secondary: 14px;
-  --lh-secondary: 19px;
-  --fw-secondary: 400;
-  --fs-caption: 12.5px;
-  --lh-caption: 16px;
-  --fw-caption: 400;
-  --fs-label: 12px;
+  --fs-label: var(--fs-caption);
   --lh-label: 16px;
   --fw-label: 650;
   --ls-label: 0.05em;
-  --fs-pill: 12px;
+  --fs-pill: var(--fs-caption);
   --lh-pill: 16px;
   --fw-pill: 650;
   --ls-pill: 0.02em;

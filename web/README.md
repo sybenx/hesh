@@ -93,8 +93,8 @@ Pages:
   up (test areas, small hills). The runs and lifts are framed at that
   bearing (not a north-up box), in 3D with the usual tilt. Kept per resort
   and package version on the device, so the next open faces the right way at
-  once; the first open turns once the heights are in. The compass still
-  turns the map to north; "Show the whole mountain" goes back to the view
+  once; the first open turns once the heights are in. The compass shows
+  under the map button only while the map is turned, and turns it to north; "Show the whole mountain" goes back to the view
   from the base. Rotating stays free.
 - **From where you are**: when you're out riding at the resort (your own
   dot, live), the map opens on you and Follow me centers on you, both turned
@@ -119,8 +119,16 @@ Pages:
   (shown when the resort has a `status_url`) calls
   `window.CorduroyApp.openStatus(resortId)` inside the Android app, else
   opens the resort's page in a new tab.
+- **The map at rest** (2026-12-07): one row of top bar (resort and day, what's
+  open, Update lifts, then You or More), round map buttons down the right
+  edge under it (map, find me, chat; nothing with words), and the bottom card.
+  A new feature doesn't add a permanent button over the map without folding
+  or removing one. Text sizes come only from the seven in `tokens.css`.
 - **Live is the right-hand end of the timeline.** The bottom card holds the
-  time, the day's slider (chat and photo marks on it) and LIVE. The slider only
+  play button, the time, Follow riders (while someone is out, or rewatching;
+  on a past day it moves to a row of its own under the clock), the day's
+  slider (chat and photo marks on it) and LIVE (not while offline: Last update
+  says it). Show all of the day's tracks is a switch in the map menu. The slider only
   moves when dragged. LIVE lights up when the view is in the past and jumps
   back to now. The top bar's day name opens the trip's days; a past day opens
   at its end.
@@ -143,9 +151,9 @@ Pages:
   URL plus `download=1`; the whole day uses `media_zip_url`. Media URLs are
   never built here.
 - **Watching** needs nothing: a shared link opens the live map with no join
-  prompt. The top bar ends with Share and, for a watcher, a More menu: Share
-  this map, Get the app, and "Skiing with them? Enter a group code".
-- **Share the mountain** (Share in the top bar or You): one watch link for
+  prompt. The top bar ends, for a watcher, with a More menu: Sign in with
+  your phone, Get the app, Share the map, and "Skiing with them? Join your group".
+- **Share the mountain** (Share in You, or Share the map in a watcher's More menu): one watch link for
   everyone, as text with Copy, a QR code and the phone's share sheet. Riders
   also see the group code line.
 - **You** (joined riders): a page from your avatar in the top bar or your

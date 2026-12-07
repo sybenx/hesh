@@ -1,8 +1,11 @@
 // The mountain button's menu (MapMenu): Hide closed runs,
-// Snow, Trail map or Satellite, 3D, the map saved for no signal, the whole mountain.
+// Snow, Trail map or Satellite, 3D, Show all of the day's tracks (every line at
+// full strength), the map saved for no signal, the whole mountain.
 import { fitResort, map, set3d, terrainAvailable } from '../map/map';
 import { setLook } from '../map/snow';
 import { setHideClosed } from '../map/status';
+import { onWholeDay, setWholeDay, wholeDay } from '../map/tracks';
+import { useEffect, useState } from 'preact/hooks';
 import { cachePackage, canSaveOffline, packageBytes, pkgKey, sizeLabel } from '../offline';
 import { state, update } from '../store';
 import { useEscape, useStore } from './common';
@@ -24,6 +27,13 @@ function Switch({ label, hint, on, set }: { label: string; hint?: string; on: bo
       <i aria-hidden="true" />
     </label>
   );
+}
+
+/** Every line at full strength, not just each person's last couple of runs. */
+function EveryRun() {
+  const [on, setOn] = useState(wholeDay());
+  useEffect(() => onWholeDay(() => setOn(wholeDay())), []);
+  return <Switch label="Show all of the day's tracks" on={on} set={setWholeDay} />;
 }
 
 export function MapMenu() {
@@ -64,9 +74,10 @@ export function MapMenu() {
             <span key={d}><DiffMark d={d} />{w}</span>
           ))}
         </div>
-        {terrainAvailable && (
+        {(terrainAvailable || s.tracks.size > 0) && (
           <div class="menu-sep top">
-            <Switch label="3D terrain" on={s.want3d} set={set3d} />
+            {terrainAvailable && <Switch label="3D terrain" on={s.want3d} set={set3d} />}
+            {s.tracks.size > 0 && !(s.highlights && !s.highlights.done) && <EveryRun />}
           </div>
         )}
         {pkg && saved && (

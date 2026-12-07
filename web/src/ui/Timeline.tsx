@@ -1,9 +1,9 @@
-// The day's timeline: Replay, or play and pause while looking back, the clock,
-// LIVE or Back to live, and the slider with chat and photo marks. The slider only moves when
+// The day's timeline: play and pause, the clock, Follow riders (the camera
+// picks who to show), LIVE or Back to live, and the slider with chat and photo marks. The slider only moves when
 // dragged or playing; the right-hand end of today is live.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Segment } from '../api';
-import { follow } from '../map/follow';
+import { follow, setAutoCamera } from '../map/follow';
 import { finishHighlights, highlightStep, highlightsReady, playHighlights } from '../highlights';
 import { goLive } from '../live';
 import { cachePackage, packageBytes, pkgKey, sizeLabel } from '../offline';
@@ -11,6 +11,7 @@ import { dayRange, playFrom, playStep, ridingNowCount } from '../replay';
 import { isLive, serverNow, state, update, viewT } from '../store';
 import { dayName } from '../time';
 import { useStore } from './common';
+import { showFollowRiders } from './Controls';
 import { momentMarks } from './MomentCard';
 import { Everyone, stripRiders } from './Everyone';
 import { fmt } from './format';
@@ -170,6 +171,15 @@ function Slider({ lo, hi, live }: { lo: number; hi: number; live: boolean }) {
 
 /** The timeline part of the bottom card. With `rows`, everyone's runs under
  *  the slider, which then lines up with them. */
+/** The camera picks who to show (map/director.ts); remembered on this device. */
+function FollowRiders({ on }: { on: boolean }) {
+  return (
+    <button class={`hl-btn${on ? ' on' : ''}`} aria-pressed={on} onClick={() => setAutoCamera(!on)}>
+      Follow riders
+    </button>
+  );
+}
+
 export function Timeline({ rows = false }: { rows?: boolean }) {
   const s = useStore();
   const [lo, hi] = dayRange();
@@ -181,33 +191,39 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
   let lastT = 0;
   if (quiet) for (const ls of s.lastSeen.values()) lastT = Math.max(lastT, ls.t);
   const clock = quiet && lastT ? fmt.clock(lastT) : fmt.clock(live ? serverNow() : T);
-  const label = s.dayLoading ? 'Loading the day' : quiet && lastT ? 'Last update' : !live && today ? 'Earlier today' : s.date ? dayName(s.date, s.today, 'long') : '';
+  // Live needs no day name: LIVE says it.
+  const label = s.dayLoading ? 'Loading the day' : quiet && lastT ? 'Last update' : live ? '' : today ? 'Earlier today' : s.date ? dayName(s.date, s.today, 'long') : '';
   const strip = rows && stripRiders().length > 0;
   // The day is over: its highlights a tap away (in place of LIVE, which says little by then).
   const hl = highlightsReady();
+  const followBtn = showFollowRiders(s.autoCamera) && !!s.pkg && !(s.highlights && !s.highlights.done);
   return (
     <div class={`tl${strip ? ' has-rows' : ''}`}>
       <div class="tl-head">
         <div class="tl-left">
-          {live ? (
-            <button class="replay-btn" onClick={togglePlay}><IconPlay /> Replay</button>
-          ) : (
-            <button class="round dark" aria-label={s.playing ? 'Pause the replay' : 'Play the replay'} aria-pressed={s.playing}
-              onClick={togglePlay}>
-              {s.playing ? <IconPause /> : <IconPlay />}
-            </button>
-          )}
-          <div class="tl-time"><b>{clock}</b><small>{label}</small></div>
-          {!live && !s.playing && hl && <button class="hl-btn" onClick={playHighlights}>Highlights</button>}
+          <button class="round dark" aria-label={live ? 'Replay the day' : s.playing ? 'Pause the replay' : 'Play the replay'} aria-pressed={!live && s.playing}
+            onClick={togglePlay}>
+            {!live && s.playing ? <IconPause /> : <IconPlay />}
+          </button>
+          <div class="tl-time"><b>{clock}</b>{label && <small>{label}</small>}</div>
         </div>
+        {/* Not while offline or loading: the dots aren't moving, and the clock needs its word. */}
+        {live && !label && followBtn && <FollowRiders on={s.autoCamera} />}
         {live && hl ? (
           <button class="hl-btn" onClick={playHighlights}>Highlights</button>
         ) : live ? (
-          <span class="live-word" aria-label="Showing live"><i />LIVE</span>
+          quiet ? null : <span class="live-word" aria-label="Showing live"><i />LIVE</span>
         ) : canGoLive() ? (
           <button class="live-btn is-lit" onClick={() => { update({ playing: false }); goLive(); }}><i />Back to live</button>
         ) : null}
       </div>
+      {/* Looking back there's no room beside the clock: the chips get a row of their own. */}
+      {!live && ((!s.playing && hl) || followBtn) && (
+        <div class="tl-chips">
+          {!s.playing && hl && <button class="hl-btn" onClick={playHighlights}>Highlights</button>}
+          {followBtn && <FollowRiders on={s.autoCamera} />}
+        </div>
+      )}
       <Slider lo={lo} hi={hi} live={live} />
       {strip
         ? <Everyone lo={lo} hi={hi} T={live ? null : T} marks={momentMarks()} />
