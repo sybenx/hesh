@@ -1,10 +1,10 @@
 // Wires the server to the store: picks the trip, loads the resort and the
 // chosen day, follows the live stream, tops the day up when late data lands,
 // and keeps chat and photos current.
-import { api, HttpError, uuid, type Day, type Media, type Message, type ResortStatus, type StreamEvent, type Trip } from './api';
+import { api, HttpError, uuid, type Day, type LastSeen, type Media, type Message, type ResortStatus, type StreamEvent, type Trip } from './api';
 import { getToken, onTokenChange } from './auth';
 import { LiveStream } from './stream';
-import { changed, mergeTrack, serverNow, state, update, type ChatItem } from './store';
+import { changed, mergeTrack, serverNow, state, toast, update, type ChatItem } from './store';
 import { map, refitIfUntouched, showResort } from './map/map';
 import { applyStatus } from './map/status';
 import { openOnViewer, resetAutoFollow } from './map/follow';
@@ -430,6 +430,7 @@ function onEvent(e: StreamEvent) {
       const cur = state.lastSeen.get(ls.rider_id);
       if (cur && ls.t < cur.t && ls.stale === cur.stale) break;
       state.lastSeen.set(ls.rider_id, ls);
+      if (cur) moments(cur, ls);
       const f = ls.fix;
       if (f && state.trip && state.date && localDate(f.t, state.trip.resort.timezone) === state.date) {
         mergeTrack(ls.rider_id, { t: [f.t], lat: [f.lat], lon: [f.lon], alt: [f.alt ?? null], spd: [f.spd ?? null] });
@@ -544,6 +545,36 @@ export async function loadMe() {
     state.riders.set(me.rider.id, me.rider);
   } catch (e) {
     if (e instanceof HttpError && e.status === 401) update({ me: null });
+  }
+}
+
+/** Names in a sentence: "Ben", "Ben and Ann", "Ben, Ann and Dunk". */
+function namesOf(ids: string[]): string {
+  const names = ids.map((id) => state.riders.get(id)?.name).filter((n): n is string => !!n);
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+const backIds: string[] = [];
+let backTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Arriving at the mountain, and getting back where they're staying (0.9.4). */
+function moments(cur: LastSeen, ls: LastSeen) {
+  if (ls.rider_id === state.me?.rider.id) return;
+  const wasOff = cur.state === 'waiting' || !!cur.heading || !!cur.away;
+  if (wasOff && ls.state === 'riding' && !ls.stale) {
+    const n = namesOf([ls.rider_id]);
+    if (n) toast(`${n} is here`);
+  }
+  if (cur.back_at == null && ls.back_at != null) {
+    // People usually walk in together: one line for everyone back within a minute.
+    if (!backIds.includes(ls.rider_id)) backIds.push(ls.rider_id);
+    if (backTimer === null) {
+      backTimer = setTimeout(() => {
+        const n = namesOf(backIds.splice(0));
+        backTimer = null;
+        if (n) toast(`${n} ${n.includes(' and ') ? 'are' : 'is'} back`, 5000);
+      }, 60_000);
+    }
   }
 }
 

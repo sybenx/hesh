@@ -83,6 +83,32 @@ const REASON: Record<string, string> = {
   low_battery: 'Stopped, battery low',
 };
 
+/** A rough time: "about 20 min", "about 1 h 30 min". */
+export function roughTime(sec: number): string {
+  const min = sec / 60;
+  if (min < 60) return `about ${Math.max(5, Math.round(min / 5) * 5)} min`;
+  const total = Math.round(min / 10) * 10;
+  const h = Math.floor(total / 60), m = total % 60;
+  return m ? `about ${h} h ${m} min` : `about ${h} h`;
+}
+
+/**
+ * Off the mountain (0.9.4), live only: back where they're staying, on the way,
+ * heading back, or off the slopes nearby. Null when none of these applies.
+ */
+export function offMountainLine(now: RiderNow): string | null {
+  const ls = now.ls;
+  if (!ls) return null;
+  if (ls.back_at != null) return 'Back';
+  const h = ls.heading;
+  if (h) {
+    const word = h.direction === 'toward' ? 'On the way' : 'Heading back';
+    return h.eta_s != null ? `${word} · ${roughTime(h.eta_s)}` : word;
+  }
+  if (now.look === 'away' && ls.away) return 'Off the slopes';
+  return null;
+}
+
 /** One short line about what a rider is doing, live or at the replay time. */
 export function statusLine(now: RiderNow, live: boolean): string {
   const ls = now.ls;
@@ -95,6 +121,8 @@ export function statusLine(now: RiderNow, live: boolean): string {
     return now.spd != null && now.spd > 0.8 ? `Riding · ${fmt.speed(now.spd)}` : 'Riding';
   }
   if (!ls) return 'Not out today';
+  const off = offMountainLine(now);
+  if (off) return off;
   if (ls.stale) return `Last seen ${fmt.ago(ls.t)}`;
   const since = ls.state_since != null ? minutes(serverNow() - ls.state_since) : null;
   if (ls.state === 'paused') return since ? `On a break for ${since}` : 'Taking a break';

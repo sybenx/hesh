@@ -92,6 +92,8 @@ export function riderNow(id: string): RiderNow {
     // Left the ski area (0.9.4): a dot where they are now, no line, no speed.
     // Only group members ever get `away`.
     if (ls?.away) return { pos: { lon: ls.away.lon, lat: ls.away.lat }, look: 'away', t: ls.away.t, spd: null, alt: null, ls };
+    // Far away or back where they're staying (0.9.4): no dot at all; the strip says so.
+    if (ls?.heading || ls?.back_at != null) return { pos: null, look: 'away', t: ls.t, spd: null, alt: null, ls };
     // Waiting (0.8): away from every mountain, so no dot; the strip says so.
     if (look === 'waiting') return { pos: null, look, t: ls?.t ?? null, spd: null, alt: null, ls };
     return { pos, look, t, spd: look === 'riding' ? (ls?.speed_mps ?? ls?.fix?.spd ?? null) : null, alt: ls?.fix?.alt ?? (tr?.alt[tr.alt.length - 1] ?? null), ls };

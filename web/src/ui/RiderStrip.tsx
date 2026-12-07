@@ -7,7 +7,7 @@ import { focusOn } from '../map/map';
 import { riderNow, type Look, type RiderNow } from '../replay';
 import { state, update } from '../store';
 import { Avatar } from './common';
-import { fmt } from './format';
+import { fmt, offMountainLine } from './format';
 
 const ORDER: Record<Look, number> = { riding: 0, away: 1, waiting: 1, paused: 2, stopped: 3, stale: 4, none: 5 };
 
@@ -29,6 +29,8 @@ function myWord(): { text: string; tone: Tone } | null {
 function wordFor(id: string, now: RiderNow, live: boolean): { text: string; tone: Tone } {
   const ls = now.ls;
   if (live && ls) {
+    const off = offMountainLine(now);
+    if (off) return { text: off, tone: '' };
     if (ls.stale) return { text: fmt.ago(ls.t), tone: '' };
     if (ls.fault === 'location_off') return { text: 'Stopped, location off', tone: 'alert' };
     if (ls.fault) return { text: "Can't record", tone: 'alert' };
