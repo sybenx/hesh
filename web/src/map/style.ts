@@ -247,15 +247,15 @@ export function baseStyle(glyphs: string): StyleSpecification {
         id: 'tracks-casing', type: 'line', source: 'tracks',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         filter: ['<=', ['get', 't1'], 1e15],
-        // The see-through highlighter in the rider's color; none under lifts.
+        // Each person's line: a see-through highlighter in their color; none under lifts.
         paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.42, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['case', ['==', ['get', 'kind'], 'lift'], 0, 5], 15, ['case', ['==', ['get', 'kind'], 'lift'], 0, 11], 17, ['case', ['==', ['get', 'kind'], 'lift'], 0, 16]] },
       },
       {
         id: 'tracks', type: 'line', source: 'tracks',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         filter: ['<=', ['get', 't1'], 1e15],
-        // A thin core in the trail's color (the rider's on lifts and unsorted stretches).
-        paint: { 'line-color': ['coalesce', ['get', 'core'], ['get', 'color']], 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.2, 15, 2.2, 17, 3.2] },
+        // Only lifts get a solid line: a thin straight one. Runs are the highlighter alone.
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['case', ['==', ['get', 'kind'], 'lift'], 1.2, 0], 15, ['case', ['==', ['get', 'kind'], 'lift'], 2.2, 0], 17, ['case', ['==', ['get', 'kind'], 'lift'], 3.2, 0]] },
       },
       {
         id: 'tracks-edge-casing', type: 'line', source: 'tracks-edge',
@@ -271,12 +271,12 @@ export function baseStyle(glyphs: string): StyleSpecification {
       {
         id: 'tracks-tail', type: 'line', source: 'tracks-tail',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.2, 15, 2.2, 17, 3.2] },
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.9, 'line-width': 0 },
       },
       {
         id: 'tracks-edge', type: 'line', source: 'tracks-edge',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.2, 15, 2.2, 17, 3.2] },
+        paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.9, 'line-width': 0 },
       },
       // Labels on top.
       {

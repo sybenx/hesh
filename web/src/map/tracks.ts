@@ -12,7 +12,6 @@ import type { GeoJSONSource, ExpressionSpecification, FilterSpecification } from
 import { drawFrom, idxAt, trackAt } from '../replay';
 import { isLive, state, viewT } from '../store';
 import { map } from './map';
-import { DIFFICULTY_COLOR } from './style';
 import type { Segment } from '../api';
 
 const PIECE_MS = 60_000;
@@ -63,12 +62,11 @@ export function drawTracks() {
     let t0 = tr.t[i0];
     let tLast = t0;
     let kind: Kind = 'none';
-    let core: string | null = null;
     const flush = () => {
       if (kind === 'idle' || line.length < 2) return;
       // A lift is a straight line from where it started to where it got to.
       const coordinates = kind === 'lift' ? [line[0], line[line.length - 1]] : line;
-      features.push({ type: 'Feature', properties: { rider: id, color: rider.color, kind, core: core ?? rider.color, t0, t1: tLast }, geometry: { type: 'LineString', coordinates } });
+      features.push({ type: 'Feature', properties: { rider: id, color: rider.color, kind, t0, t1: tLast }, geometry: { type: 'LineString', coordinates } });
     };
     const n = tr.t.length;
     for (let i = i0; i < n; i++) {
@@ -76,18 +74,17 @@ export function drawTracks() {
       const p: [number, number] = [tr.lon[i], tr.lat[i]];
       const seg = segAt(t);
       const k: Kind = seg ? seg.type as Kind : 'none';
-      const c = seg?.type === 'run' ? DIFFICULTY_COLOR[seg.difficulty ?? ''] ?? null : null;
       if (i > i0 && t - tr.t[i - 1] > GAP_MS) {
         flush();
-        line = [p]; t0 = t; tLast = t; kind = k; core = c;
+        line = [p]; t0 = t; tLast = t; kind = k;
         continue;
       }
-      if (i === i0) { kind = k; core = c; }
-      if (k !== kind || c !== core) {
+      if (i === i0) kind = k;
+      if (k !== kind) {
         // A new stretch starts where the last one ended, so the line stays joined.
         flush();
         line = kind === 'idle' || k === 'idle' ? [p] : [line[line.length - 1] ?? p, p];
-        t0 = t; tLast = t; kind = k; core = c;
+        t0 = t; tLast = t; kind = k;
         continue;
       }
       const prev = line[line.length - 1];

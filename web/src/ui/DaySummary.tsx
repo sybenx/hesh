@@ -142,7 +142,7 @@ export function DaySummary() {
                       <Avatar r={r} size={28} />
                       <span class="en-group-name">{r.id === meId ? 'You' : r.name}</span>
                       <span class="en-bar"><span style={{ width: `${Math.max(4, Math.round((g.vertical_m / top) * 100))}%`, background: r.color }} /></span>
-                      <span class="en-group-v">{fmt.height(g.vertical_m)} down</span>
+                      <span class="en-group-v">{fmt.height(g.vertical_m)} drop</span>
                     </li>
                   );
                 })}

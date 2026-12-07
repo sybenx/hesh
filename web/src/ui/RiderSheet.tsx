@@ -37,7 +37,7 @@ function DayList({ riderId }: { riderId: string }) {
               <span class="seg-time">{fmt.clockShort(g.start)}</span>
               <DiffMark d={g.difficulty} />
               <span class="seg-name">{g.name ?? 'Unnamed run'}</span>
-              <span class="seg-num">{fmt.height(g.vertical_m)} down</span>
+              <span class="seg-num">{fmt.height(g.vertical_m)} drop</span>
             </button>
           </li>
         ))}
