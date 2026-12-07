@@ -306,7 +306,7 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
         {/* Not while offline or loading: the dots aren't moving, and the clock needs its word. */}
         {live && !label && followBtn && <FollowRiders on={s.autoCamera} />}
         {live && hl ? (
-          <button class="hl-btn" onClick={playHighlights}>Highlights</button>
+          <button class="hl-btn" onClick={() => playHighlights()}>Highlights</button>
         ) : live ? (
           quiet ? null : <span class="live-word" aria-label="Showing live"><i />LIVE</span>
         ) : canGoLive() ? (
@@ -316,7 +316,7 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
       {/* Looking back there's no room beside the clock: the chips get a row of their own. */}
       {!live && ((!s.playing && hl) || followBtn) && (
         <div class="tl-chips">
-          {!s.playing && hl && <button class="hl-btn" onClick={playHighlights}>Highlights</button>}
+          {!s.playing && hl && <button class="hl-btn" onClick={() => playHighlights()}>Highlights</button>}
           {followBtn && <FollowRiders on={s.autoCamera} />}
         </div>
       )}

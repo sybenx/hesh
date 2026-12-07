@@ -1,5 +1,5 @@
 // The day's highlights: once the day is over, the Highlights button plays its
-// best runs. They never start by themselves. Each rider's biggest
+// best runs (the TV plays every run, day after day: tv.ts). They never start by themselves. Each rider's biggest
 // drop and fastest run, and runs ridden together (played once, with all of
 // them), up to six, in time order. The replay player plays them at run speed,
 // the camera follows whoever is on the one playing, and the viewer takes over
@@ -39,6 +39,8 @@ export interface Highlights {
 }
 
 const MAX = 6;
+/** A "run" that drops less than this is shuffling about (a lift line, a flat bit): not worth a shot. */
+const MIN_DROP_M = 20;
 /** Today's highlights wait this long after the last run, so they never start mid-day. */
 const QUIET_MS = 10 * 60_000;
 
@@ -47,27 +49,61 @@ function sameRun(a: Segment, b: Segment): boolean {
   return a.osm_id && b.osm_id ? a.osm_id === b.osm_id : !!a.name && a.name === b.name;
 }
 
-/** The shown day's highlights, in time order (none when nobody did a run). */
-export function pickHighlights(): Highlight[] {
+/** Where a rider was at time t on the shown day, from their track. */
+function posAt(id: string, t: number): [number, number] | null {
+  const tr = state.tracks.get(id);
+  if (!tr?.t.length) return null;
+  let lo = 0, hi = tr.t.length - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (tr.t[mid] < t) lo = mid + 1; else hi = mid; }
+  return [tr.lon[lo], tr.lat[lo]];
+}
+
+/** Two riders were this close halfway through the time they were both on a run: skiing it together. */
+const TOGETHER_M = 250;
+
+/**
+ * Ridden together: the same run at overlapping times, or most of two runs at
+ * the same time and close by (two people on one slope that the map names
+ * differently from one line to the other).
+ */
+function together(a: { id: string; seg: Segment }, b: { id: string; seg: Segment }): boolean {
+  const from = Math.max(a.seg.start, b.seg.start), to = Math.min(a.seg.end, b.seg.end);
+  if (to <= from) return false;
+  if (sameRun(a.seg, b.seg)) return true;
+  const shorter = Math.min(a.seg.end - a.seg.start, b.seg.end - b.seg.start);
+  if (to - from < shorter / 2) return false;
+  const mid = (from + to) / 2;
+  const p = posAt(a.id, mid), q = posAt(b.id, mid);
+  if (!p || !q) return false;
+  const dx = (p[0] - q[0]) * 111_320 * Math.cos((p[1] * Math.PI) / 180), dy = (p[1] - q[1]) * 110_540;
+  return Math.hypot(dx, dy) <= TOGETHER_M;
+}
+
+/**
+ * The shown day's highlights, in time order (none when nobody did a run).
+ * With `all`, every run of the day instead of the best few, runs ridden
+ * together played once (the TV's highlights).
+ */
+export function pickHighlights(all = false): Highlight[] {
   type R = { id: string; seg: Segment; group: number };
   const runs: R[] = [];
   for (const [id, segs] of state.segments) {
     if (!state.riders.has(id)) continue;
-    for (const g of segs) if (g.type === 'run' && g.end > g.start) runs.push({ id, seg: g, group: -1 });
+    for (const g of segs) if (g.type === 'run' && g.end > g.start && g.vertical_m >= MIN_DROP_M) runs.push({ id, seg: g, group: -1 });
   }
   if (!runs.length) return [];
   runs.sort((a, b) => a.seg.start - b.seg.start);
   // Ridden together: other riders on the same run at overlapping times.
   const groups: R[][] = [];
   for (const r of runs) {
-    const g = groups.find((g) => !g.some((x) => x.id === r.id)
-      && g.some((x) => sameRun(x.seg, r.seg) && x.seg.start < r.seg.end && r.seg.start < x.seg.end));
+    const g = groups.find((g) => !g.some((x) => x.id === r.id) && g.some((x) => together(x, r)));
     if (g) { r.group = groups.indexOf(g); g.push(r); }
     else { r.group = groups.length; groups.push([r]); }
   }
   const dropOf = (g: R[]) => Math.max(...g.map((r) => r.seg.vertical_m));
   const picked: number[] = [];
-  const add = (gi: number) => { if (!picked.includes(gi) && picked.length < MAX) picked.push(gi); };
+  const add = (gi: number) => { if (!picked.includes(gi) && (all || picked.length < MAX)) picked.push(gi); };
+  if (all) groups.forEach((_, i) => add(i));
   const riders = [...new Set(runs.map((r) => r.id))];
   const best = (id: string, key: (r: R) => number) => runs.filter((r) => r.id === id).reduce((a, b) => (key(b) > key(a) ? b : a));
   // Biggest drops first, then the fastest runs, then runs ridden together (most riders, biggest drop).
@@ -208,9 +244,9 @@ export function playStretch(list: Highlight[], extra: { rate?: number; moment?: 
   if (state.date && list.length) start(state.date, list, extra);
 }
 
-/** Play the shown day's highlights. */
-export function playHighlights() {
-  const list = pickHighlights();
+/** Play the shown day's highlights (every run with `all`). */
+export function playHighlights(all = false) {
+  const list = pickHighlights(all);
   if (state.date && list.length) start(state.date, list);
 }
 

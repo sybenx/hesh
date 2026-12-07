@@ -3,16 +3,16 @@
 // starts (Play on a TV):
 // - Live and highlights: live while anyone rides (the camera picks who to
 //   show, map/director.ts), an instant replay when something worth watching
-//   happens, and while nobody is riding the day's highlights over and over,
-//   with where everyone is along the bottom.
-// - Highlights only: the day's highlights over and over.
-// Each time the highlights start (over), an intro card shows the day's bests
-// first. A tap or a mouse move shows Leave TV view for a few seconds.
+//   happens, and while nobody is riding every run of the trip, day after
+//   day, over and over, with where everyone is along the bottom on today.
+// - Highlights only: every run of the trip, day after day, over and over.
+// Each day starts with an intro card of that day's bests. Runs ridden
+// together play once, with everyone on them. A tap or a mouse move shows Leave TV view for a few seconds.
 import type { Moment } from './api';
 import { showingLive } from './derive';
 import { pickHighlights, playHighlights, playStretch } from './highlights';
 import { ridingNowCount } from './replay';
-import { goLive } from './live';
+import { goLive, showDay } from './live';
 import { resetDirector } from './map/director';
 import { setWholeDay } from './map/tracks';
 import { serverNow, state, subscribe, update } from './store';
@@ -63,6 +63,7 @@ export function enterTv(mode: 'live' | 'highlights' = state.tvMode) {
   resetDirector();
   setWholeDay(false);
   introUntil = 0;
+  playingDay = null;
   update({ tv: true, tvMode: mode, panel: null, selected: null, trail: null, following: false, followAuto: false, followIds: [], highlights: null, playing: false });
   if (state.date === state.today && state.viewTime !== null) goLive();
   fullScreen();
@@ -75,6 +76,7 @@ export function leaveTv() {
   if (!state.tv) return;
   if (timer !== null) { clearInterval(timer); timer = null; }
   introUntil = 0;
+  playingDay = null;
   void wakeLock?.release().catch(() => {});
   wakeLock = null;
   try { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); } catch { /* fine */ }
@@ -94,9 +96,40 @@ function replayOf(m: Moment) {
 /** Worth stopping the live picture for: a card-worthy moment or any air. */
 const replayable = (m: Moment) => m.feed || m.kind === 'air';
 
-/** Start the highlights (again), the intro card first. */
+/** The day the TV is playing, or about to (null: none yet). */
+let playingDay: string | null = null;
+/** Days in a row found with no runs. */
+let emptyDays = 0;
+
+/** The trip's ride days, first to last. */
+const rideDays = () => [...state.days].sort();
+
+/** The day after `d` in the trip (back to the first after the last). */
+function dayAfter(d: string | null): string | null {
+  const days = rideDays();
+  if (!days.length) return null;
+  return days.find((x) => d === null || x > d) ?? days[0];
+}
+
+/**
+ * Every run of the trip, a day at a time: load the day, the intro card, all
+ * its runs, then the next day. A day with no runs is skipped.
+ */
 function loopHighlights() {
-  if (!pickHighlights().length) return;
+  if (playingDay === null) playingDay = dayAfter(null);
+  if (!playingDay) return;
+  if (state.date !== playingDay) {
+    if (state.highlights) update({ highlights: null, playing: false });
+    if (state.days.includes(playingDay)) void showDay(playingDay);
+    else playingDay = null;
+    return;
+  }
+  if (!pickHighlights(true).length) {
+    // Nothing to play here: the next day. A trip with no runs at all stays on this one.
+    if (++emptyDays < state.days.length) playingDay = dayAfter(playingDay);
+    return;
+  }
+  emptyDays = 0;
   if (!introUntil) {
     introUntil = performance.now() + INTRO_MS;
     // The whole day behind the card.
@@ -108,7 +141,17 @@ function loopHighlights() {
   if (performance.now() < introUntil) return;
   introUntil = 0;
   setWholeDay(false);
-  playHighlights();
+  playHighlights(true);
+}
+
+/** Back to now: today's live picture. */
+function backToLive() {
+  introUntil = 0;
+  playingDay = null;
+  update({ highlights: null, playing: false });
+  setWholeDay(false);
+  if (state.today && state.date !== state.today) void showDay(state.today);
+  else goLive();
 }
 
 /** Anyone out riding right now. */
@@ -120,11 +163,8 @@ function drive() {
   const liveMode = state.tvMode === 'live' && today;
   const h = state.highlights;
   // Live and highlights: someone set off again, so back to live (an instant replay finishes first).
-  if (liveMode && (introUntil || (h && !h.moment)) && someoneRiding()) {
-    introUntil = 0;
-    update({ highlights: null, playing: false });
-    setWholeDay(false);
-    goLive();
+  if (state.tvMode === 'live' && state.today && (introUntil || (h && !h.moment) || !today) && someoneRiding()) {
+    backToLive();
     return;
   }
   if (introUntil) { loopHighlights(); return; }
@@ -132,6 +172,8 @@ function drive() {
   if (h?.done) {
     // An instant replay ends back on the live picture; the highlights start over, the intro first.
     if (h.moment) { update({ highlights: null, playing: false }); if (today) goLive(); return; }
+    // This day played to the end: the next one.
+    if (h.date === playingDay) playingDay = dayAfter(playingDay);
     loopHighlights();
     return;
   }
