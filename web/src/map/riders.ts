@@ -44,7 +44,8 @@ function faceHtml(r: Rider): string {
 }
 
 const isMe = (id: string) => state.me?.rider.id === id;
-const nameOf = (r: Rider) => (isMe(r.id) ? 'You' : r.name);
+// On a TV the room is watching, so everyone goes by name.
+const nameOf = (r: Rider) => (isMe(r.id) && !state.tv ? 'You' : r.name);
 
 // The run under a dot, kept per rider while the dot stays put (map queries are not free).
 const placeCache = new Map<string, { k: string; v: string }>();
@@ -177,7 +178,7 @@ function drawDot(it: Item, live: boolean) {
   const sub = subOf(id, now, live);
   const selected = state.selected === id;
   const dim = !!state.selected && !selected;
-  const key = [r.name, r.color, avatarOf(r), look, sub.text, sub.low, selected, dim, isMe(id)].join('|');
+  const key = [nameOf(r), r.color, avatarOf(r), look, sub.text, sub.low, selected, dim].join('|');
   if (key === e.key) return;
   e.key = key;
   const el = e.el;
@@ -223,7 +224,7 @@ function drawGroup(c: Item[], live: boolean): string {
   const more = members.length - shown.length;
   const speeds = members.filter((m) => isMoving(m.now));
   const riding = members.some((m) => m.now.look === 'riding');
-  const key = [live, riding, ...members.map((m) => `${m.r.color}|${avatarOf(m.r)}|${m.r.name}|${isMoving(m.now) ? fmt.speedParts(m.now.spd).n : ''}`)].join(';');
+  const key = [live, riding, !!state.tv, ...members.map((m) => `${m.r.color}|${avatarOf(m.r)}|${m.r.name}|${isMoving(m.now) ? fmt.speedParts(m.now.spd).n : ''}`)].join(';');
   e.marker.getElement().style.zIndex = '12';
   if (key === e.key) return k;
   e.key = key;
