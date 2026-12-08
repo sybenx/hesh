@@ -12,6 +12,7 @@ import { fmt } from './format';
 import { IcCheck, IcClose, IcDownload, IcNext } from './entryParts';
 import { openCompare } from './Compare';
 import './entry.css';
+import { filesInZip } from '../unzip';
 
 type FitResult = components['schemas']['FitImportResult'];
 
@@ -59,7 +60,7 @@ function upload(file: File, onPct: (p: number) => void): Promise<FitResult> {
 function fitError(e: unknown): string {
   if (e instanceof HttpError) {
     if (e.code === 'too_large' || e.status === 413) return 'That file is too big for one go.';
-    if (e.code === 'invalid' || e.status === 422) return "That isn't a watch file Hesh can read. Pick the .fit file.";
+    if (e.code === 'invalid' || e.status === 422) return "That isn't a watch file Hesh can read. Pick the file Garmin Connect downloaded.";
     if (e.status === 401) return 'This phone needs to join again.';
     if (e.status >= 500) return 'Something went wrong on the server. Try again in a moment.';
   }
@@ -115,8 +116,17 @@ export function Garmin() {
 
   const add = async (files: FileList | null | undefined) => {
     if (!files?.length) return;
-    const list = [...files];
+    const picked = [...files];
     if (input.current) input.current.value = '';
+    // Garmin Connect's website downloads the day as a .zip: send the .fit files inside it.
+    const list: File[] = [];
+    for (const f of picked) {
+      if (!/\.zip$/i.test(f.name)) { list.push(f); continue; }
+      try {
+        const fits = await filesInZip(f, '.fit');
+        list.push(...(fits.length ? fits : [f]));
+      } catch { list.push(f); }
+    }
     const fresh = list.map((f, n) => ({ key: `${Date.now()}-${n}`, file: f.name, status: 'sending' as const, pct: 0 }));
     setItems((cur) => [...fresh, ...cur]);
     let added = false;
@@ -142,9 +152,9 @@ export function Garmin() {
           <button type="button" class="en-icon-btn" aria-label="Close" onClick={back}><IcClose /></button>
         </header>
         <div class="en-sheet-body">
-          <p class="en-text">Export the day from Garmin Connect as a .fit file and pick it here. Its runs join your track for that day, and your phone's own numbers stay so you can compare.</p>
-          <button type="button" class="en-big primary" onClick={() => input.current?.click()}>Choose a .fit file</button>
-          <input ref={input} type="file" multiple accept=".fit,application/vnd.ant.fit,application/octet-stream" hidden
+          <p class="en-text">Download the day from Garmin Connect and pick the file here. Its runs join your track for that day, and your phone's own numbers stay so you can compare.</p>
+          <button type="button" class="en-big primary" onClick={() => input.current?.click()}>Choose the file</button>
+          <input ref={input} type="file" multiple accept=".fit,.zip,application/vnd.ant.fit,application/zip,application/octet-stream" hidden
             onChange={(e) => void add((e.currentTarget as HTMLInputElement).files)} />
           {items.length > 0 && (
             <>
