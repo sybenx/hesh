@@ -79,7 +79,7 @@ export function Tiles({ st, id }: { st: DayStats; id: string }) {
     [fmt.snowTime(st.on_snow_ms), 'On the snow'],
   ];
   // Only with an air to show.
-  if (st.biggest_air_ms) tiles.push([`${(st.biggest_air_ms / 1000).toFixed(1)} s`, 'Biggest air']);
+  if (st.biggest_air_ms) tiles.push([fmt.air(st.biggest_air_ms), 'Biggest air']);
   return <div class="en-tiles two">{tiles.map(([v, l]) => <div class="en-tile" key={l}><b>{v}</b><small>{l}</small></div>)}</div>;
 }
 
@@ -128,7 +128,7 @@ export function Runs({ id }: { id: string }) {
         {runs.map(({ seg, name }) => (
           <li key={seg.start}>
             <button type="button" onClick={() => play(seg)}>
-              <DiffMark d={seg.difficulty} />
+              <span class="diff-slot"><DiffMark d={seg.difficulty} /></span>
               <span class="nb-run-name"><b>{name}</b><small>{fmt.clock(seg.start)} · {fmt.duration(seg.end - seg.start)}</small></span>
               <span class="nb-run-num"><b>{fmt.height(seg.vertical_m)} drop</b><small>fastest {fmt.speed(seg.top_speed_mps)}</small></span>
             </button>
@@ -213,7 +213,7 @@ export function Bests({ days, title }: { days: RiderDay[]; title: string }) {
   const dr = best((x) => x.vertical_m); rows.push(['Most downhill in a day', fmt.height(dr.stats.vertical_m), dr]);
   const rn = best((x) => x.run_count); rows.push(['Most runs in a day', String(rn.stats.run_count), rn]);
   const air = best((x) => x.biggest_air_ms ?? 0);
-  if ((air.stats.biggest_air_ms ?? 0) >= 300) rows.push(['Biggest air', `${((air.stats.biggest_air_ms ?? 0) / 1000).toFixed(1)} seconds`, air]);
+  if ((air.stats.biggest_air_ms ?? 0) >= 300) rows.push(['Biggest air', fmt.air(air.stats.biggest_air_ms ?? 0), air]);
   return (
     <div class="en-group-card nb-card">
       <h3 class="en-label">{title}</h3>

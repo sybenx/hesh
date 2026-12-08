@@ -273,12 +273,12 @@ button.en-row:active, a.en-row:active { opacity: 0.7; }
 
 /* ------------------------------------------------------------ day summary */
 .en-summary-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.en-day-card { position: relative; flex: none; height: 150px; border-radius: var(--radius-glass); overflow: hidden; background: var(--map-inside); box-shadow: var(--shadow-glass); }
-.en-day-key { position: absolute; left: 8px; bottom: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 4px; pointer-events: none; }
+.en-day-card { position: relative; flex: none; border-radius: var(--radius-glass); overflow: hidden; background: var(--map-inside); box-shadow: var(--shadow-glass); }
+.en-day-key { padding: 0 8px 8px; display: flex; flex-wrap: wrap; gap: 4px; pointer-events: none; }
 .en-day-key span { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,.88); font-size: var(--fs-caption); font-weight: 600; color: #2b3038; }
 .en-day-key span.dim { opacity: .75; }
 .en-day-key i { width: 8px; height: 8px; border-radius: 50%; }
-.en-day-map { display: block; width: 100%; height: 100%; }
+.en-day-map { display: block; width: 100%; height: 150px; }
 .en-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .en-tile { padding: 14px; border-radius: var(--radius-control); background: var(--surface-solid); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 4px 12px rgba(16, 24, 40, 0.06); min-width: 0; }
 .en-tile b { display: block; font-size: var(--fs-headline); font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -345,6 +345,8 @@ button.en-row:active, a.en-row:active { opacity: 0.7; }
 .nb-runs li + li, .nb-days li + li { border-top: 1px solid var(--line); }
 .nb-runs button, .nb-days li > button, .nb-days li > div { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 0; text-align: left; color: var(--text); background: none; border: 0; font: inherit; }
 .nb-runs button:active, .nb-days li > button:active { background: var(--press); }
+.nb-runs .diff-slot { flex: none; width: 22px; display: flex; justify-content: center; align-items: center; }
+.nb-runs .diff.double { margin-left: -6px; }
 .nb-run-name, .nb-day-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .nb-run-name b, .nb-day-name b { font-size: var(--fs-body); font-weight: 600; }
 .nb-run-name small, .nb-day-name small, .nb-run-num small { font-size: var(--fs-caption); color: var(--muted); }
