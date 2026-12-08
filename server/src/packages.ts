@@ -10,6 +10,7 @@ import type { ResortFeatures } from './processing/index.js';
 import type { ResortRow, Store } from './store.js';
 import { isValidTimezone } from './time.js';
 import { computeAccess } from './access.js';
+import { buildingsInTown } from './town.js';
 
 const FILE_KEYS = ['boundary', 'runs', 'lifts', 'trees', 'access', 'terrain', 'imagery', 'town'] as const;
 type FileKey = (typeof FILE_KEYS)[number];
@@ -246,9 +247,21 @@ export function resortFeatures(packagesDir: string, r: ResortRow): ResortFeature
       return existsSync(p) ? (JSON.parse(readFileSync(p, 'utf8')) as GeoJSON.FeatureCollection) : { type: 'FeatureCollection', features: [] };
     };
     features = { runs: load('runs'), lifts: load('lifts') };
+    // Lodges and other buildings on the mountain (0.9.17): on foot inside one is no walk.
+    const town = join(dir, fileName(m, 'town'));
+    const boundary = parseJson<GeoJsonPolygon>(r.boundary);
+    if (existsSync(town) && boundary) features.buildings = buildingsInTown(town, bbox(boundary));
   } catch {
     features = null;
   }
   featureCache.set(r.id, { version: r.package_version, features });
   return features;
+}
+
+function parseJson<T>(json: string): T | null {
+  try {
+    return JSON.parse(json) as T;
+  } catch {
+    return null;
+  }
 }

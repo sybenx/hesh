@@ -230,6 +230,8 @@ describe('tracker config', () => {
       record_max_accuracy_m: 100, paused_check_min_s: 30, paused_check_max_s: 300, gps_window_s: 30,
       start_fix_timeout_s: 20, watchdog_s: 600, waiting_check_s: 300, drive_by_climb_m: 100, drive_by_dwell_s: 900, auto_start_margin_m: 3000,
       auto_start_from_min: 420, auto_start_move_m: 150, height_recent_s: 420,
+      auto_start_from_min: 420, auto_start_move_m: 150,
+      motion_accel_hz: 50, motion_gyro_hz: 50, motion_baro_hz: 10, motion_chunk_s: 300, motion_upload: 1, motion_phone_max_mb: 300,
     });
   });
 

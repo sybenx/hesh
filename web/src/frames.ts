@@ -52,7 +52,8 @@ function gpuName(map: MLMap): string | null {
 function appName(): string {
   const build = document.querySelector<HTMLScriptElement>('script[src*="assets/index-"]')?.src.match(/index-([^.]+)\.js/)?.[1] ?? 'dev';
   const a = appInfo();
-  return (a?.version_name ? `web ${build} / Android ${a.version_name} (${a.version_code ?? '?'})` : `web ${build}`).slice(0, 120);
+  const os = a?.platform === 'ios' ? 'iOS' : 'Android';
+  return (a?.version_name ? `web ${build} / ${os} ${a.version_name} (${a.version_code ?? '?'})` : `web ${build}`).slice(0, 120);
 }
 
 function send(map: MLMap) {

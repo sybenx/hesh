@@ -58,7 +58,13 @@ function offsetAt(knots: Knot[], t: number): number {
   return a.off + ((t - a.t) / (b.t - a.t)) * (b.off - a.off);
 }
 
-/** Sets `alt` and `altQ` on one source's fixes. */
+/**
+ * Sets `alt` and `altQ` on one source's fixes (time-sorted). A phone fix
+ * with no pressure next to ones that have it, close by in time, takes the
+ * barometer's altitude from them: its own GPS altitude can be tens of
+ * meters off (on 2026-12-07 a phone's lone fixes without pressure sat 66 m
+ * below the barometer, a fake 200 ft drop and climb each time).
+ */
 export function fuseSourceAltitude(fixes: Fix[]): void {
   if (!fixes.length) return;
   const garmin = fixes[0].src === 'garmin';
@@ -71,6 +77,27 @@ export function fuseSourceAltitude(fixes: Fix[]): void {
       f.alt = f.gpsAlt;
       f.altQ = garmin ? 2 : 1;
     }
+  }
+  if (garmin) return;
+  const maxGap = P.ALT_BARO_FILL_S * 1000;
+  let prev = -1;
+  for (let i = 0; i < fixes.length; i++) {
+    if (!Number.isNaN(fixes[i].p)) {
+      prev = i;
+      continue;
+    }
+    let next = i + 1;
+    while (next < fixes.length && Number.isNaN(fixes[next].p)) next++;
+    const f = fixes[i];
+    const a = prev >= 0 ? fixes[prev] : null;
+    const b = next < fixes.length ? fixes[next] : null;
+    const da = a ? f.t - a.t : Infinity;
+    const db = b ? b.t - f.t : Infinity;
+    if (Math.min(da, db) > maxGap) continue;
+    // Between two (the far one within twice as long): along the line between them; else the near one.
+    if (a && b && Math.max(da, db) <= 2 * maxGap) f.alt = a.alt + (da / Math.max(1, da + db)) * (b.alt - a.alt);
+    else f.alt = da <= db ? a!.alt : b!.alt;
+    f.altQ = 2;
   }
 }
 

@@ -18,6 +18,11 @@ Test fixtures for run and lift status matching.
 - `vail-status-2026-12-07.json`: Vail's status page as shared at 11:42 AM on
   7 December 2026 (names, open or status, area), the map package's runs and
   lifts (coordinates rounded to about 1 m, each lift with its OSM `ref` as
-  packages carry it from contract 0.9.15), and the OSM ids of the runs and
+  packages carry it from contract 0.9.18), and the OSM ids of the runs and
   lifts the family rode on 6 and 7 December (ids only, no riders). Same OSM
   licence as above.
+- `beginner-slow-runs.json`: one phone track of a beginner's two slow runs
+  near Eagle's Nest (7 December 2026, 12:55 to 14:00 local), trimmed, rider
+  and ids left out, with the phone's own pause and resume events and the
+  lift and run shapes near it from the map package. Same OSM licence as
+  above. Used by `processing/beginner.test.ts`.

@@ -163,3 +163,45 @@ export function topSpeed(fixes: Fix[], i0: number, i1: number): number {
   }
   return best;
 }
+
+/**
+ * Stops partway down a run (contract 0.9.17), from the merged fixes [i0, i1]:
+ * the rider is stopped from a fix slower than STOP_V_IN until the next one
+ * at STOP_V_OUT or faster (the gap keeps a creeping rider stopped and one
+ * slow fix in a turn from counting). Speed is the reported speed, else the
+ * fixes' own movement over a few seconds. A stop counts from STOP_MIN_S, and
+ * only once the rider has set off and when they set off again before the
+ * run ends: waiting at the top or at the bottom is not partway down.
+ */
+export function runStops(fixes: Fix[], i0: number, i1: number, runStart: number, runEnd: number): Array<{ start: number; end: number }> {
+  const out: Array<{ start: number; end: number }> = [];
+  if (i1 <= i0) return out;
+  const speed = (i: number): number => {
+    const f = fixes[i];
+    if (Number.isFinite(f.spd)) return f.spd;
+    let a = i;
+    let b = i;
+    while (a > i0 && f.t - fixes[a - 1].t <= P.STOP_POS_HALF_S * 1000) a--;
+    while (b < i1 && fixes[b + 1].t - f.t <= P.STOP_POS_HALF_S * 1000) b++;
+    if (b === a) return NaN;
+    const d = Math.hypot(fixes[b].x - fixes[a].x, fixes[b].y - fixes[a].y);
+    // Movement within the fixes' accuracy is no movement.
+    const err = Math.max(fixes[a].accEff, fixes[b].accEff);
+    return Math.max(0, d - err) / ((fixes[b].t - fixes[a].t) / 1000);
+  };
+  let moved = false;
+  let from = -1;
+  for (let i = i0; i <= i1; i++) {
+    const v = speed(i);
+    if (!Number.isFinite(v)) continue;
+    if (from < 0) {
+      if (v >= P.STOP_V_OUT) moved = true;
+      else if (moved && v < P.STOP_V_IN) from = fixes[i].t;
+    } else if (v >= P.STOP_V_OUT) {
+      const to = fixes[i].t;
+      if (to - from >= P.STOP_MIN_S * 1000 && from > runStart && to < runEnd) out.push({ start: from, end: to });
+      from = -1;
+    }
+  }
+  return out;
+}

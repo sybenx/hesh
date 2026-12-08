@@ -13,6 +13,7 @@ import type { Auth, GroupRow } from './store.js';
 import { isDate } from './time.js';
 import { loadVapid } from './push.js';
 import { DEVICE_LOG_MAX_BYTES, saveDeviceLog, saveFrameReport } from './device-log.js';
+import type { MotionFileCreate } from './motion.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Upload chunks are at most max_chunk_bytes (8 MiB); this leaves room for retuning. */
@@ -217,6 +218,17 @@ export async function registerMediaChatRoutes(app: FastifyInstance, ctx: Ctx, h:
       return reply.code(204).send();
     });
 
+    // ---------------------------------------------------------- raw motion (0.9.16)
+
+    api.post('/api/motion', async (req) => {
+      const a = h.auth(req);
+      const body = h.check<MotionFileCreate>('MotionFileCreate', req.body);
+      const tz = body.resort_id ? store.getResort(body.resort_id.toLowerCase())?.timezone ?? null : null;
+      try {
+        return ctx.motion.declare(a.rider, a.device.id, body, tz);
+      } catch (err) { apiError(err); }
+    });
+
     // ---------------------------------------------------------- chat
 
     api.post('/api/messages', async (req) => {
@@ -283,6 +295,20 @@ export async function registerMediaChatRoutes(app: FastifyInstance, ctx: Ctx, h:
         const res = await media.append(m, v, Number(header), chunk, store.tunables(a.group).max_chunk_bytes);
         const status = v === 'preview' ? res.preview : res.original!;
         reply.header('Upload-Offset', String(status.offset));
+        return res;
+      } catch (err) { apiError(err); }
+    });
+
+    raw.patch('/api/motion/:id', { bodyLimit: CHUNK_BODY_LIMIT }, async (req, reply) => {
+      const a = h.auth(req);
+      const { id } = req.params as { id: string };
+      if (!UUID.test(id)) throw new ApiError(404, 'not_found', 'No such motion file; declare it first.');
+      const header = String(req.headers['upload-offset'] ?? '');
+      if (!/^\d+$/.test(header)) throw new ApiError(422, 'invalid', 'Upload-Offset header is required.', { 'Upload-Offset': 'must be a whole number' });
+      const chunk = (req.body as Buffer | undefined) ?? Buffer.alloc(0);
+      try {
+        const res = await ctx.motion.append(a.rider.id, id, Number(header), chunk, store.tunables(a.group).max_chunk_bytes);
+        reply.header('Upload-Offset', String(res.offset));
         return res;
       } catch (err) { apiError(err); }
     });

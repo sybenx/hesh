@@ -32,6 +32,7 @@ import { MapBuilds } from './mapbuilds.js';
 import { Filing } from './filing.js';
 import { LiveMatcher } from './live.js';
 import { Links } from './link.js';
+import { MotionFiles } from './motion.js';
 
 export interface Ctx {
   cfg: Config;
@@ -43,6 +44,8 @@ export interface Ctx {
   ingest: Ingest;
   secret: Buffer;
   media: MediaService;
+  /** Raw motion files (0.9.16). */
+  motion: MotionFiles;
   messages: Messages;
   filing: Filing;
   /** Set in buildApp once the push transport is ready. */
@@ -159,8 +162,9 @@ export function createContext(cfg: Config, log: { error: (o: object, m: string) 
   };
   const media = new MediaService(db, store, seq, hub, secret, join(cfg.dataDir, 'media'), filing);
   media.minFreeBytes = cfg.minFreeBytes;
+  const motion = new MotionFiles(cfg.dataDir, { dayMaxBytes: cfg.motionDayMaxBytes, maxBytes: cfg.motionMaxBytes, minFreeBytes: cfg.motionMinFreeBytes });
   const messages = new Messages(db, store, seq, hub, filing);
-  return { cfg, db, store, seq, hub, processor, ingest, secret, media, messages, filing, push: undefined as unknown as Push };
+  return { cfg, db, store, seq, hub, processor, ingest, secret, media, motion, messages, filing, push: undefined as unknown as Push };
 }
 
 export interface BuildOptions {

@@ -1,8 +1,9 @@
-// The bridge to the Android app. Inside the app the map runs in a WebView
-// with `window.CorduroyApp` (native methods, all strings in and out); in a
-// plain browser there is none and the map is for watching.
+// The bridge to the phone apps. Inside the Android or iPhone app the map runs
+// in a web view with `window.CorduroyApp` (native methods, all strings in and
+// out); in a plain browser there is none and the map is for watching.
 //
-// Native side (the Android app implements these exact names):
+// Native side (both apps implement these exact names; the iPhone app answers
+// the reads from values it keeps the page told, and has no installUpdate):
 //   CorduroyApp.trackerState(): string     JSON TrackerUiState (below)
 //   CorduroyApp.start()                    Start skiing
 //   CorduroyApp.addSkiArea(id)             optional: "At <ski area>?" answered Add (0.9.0): make the resort, then start
@@ -21,6 +22,7 @@
 //   CorduroyApp.deviceId(), deviceName()   optional: a join from the app is the app's device
 //   CorduroyApp.share(text)                optional: the system share sheet
 //   CorduroyApp.changeServer()             optional: the app's server address screen
+//   CorduroyApp.bookmark(): string         optional: bookmark now, {"id","t"} or "" (bookmarks.ts)
 // The app calls `window.Corduroy.onTrackerState(json)` whenever the state
 // changes and once after the page loads, and `window.Corduroy.setToken(token)`
 // or `window.Corduroy.clearToken()` (auth.ts) on load and after a 401.
@@ -47,9 +49,11 @@ export interface TrackerUiState {
   auto_track: boolean | null;
 }
 
-/** The Android app's own details, for its rows in You. */
+/** The app's own details, for its rows in You. */
 export interface AppInfo {
   v: number;
+  /** Which app this is; absent from Android apps before the iPhone joined in. */
+  platform?: 'android' | 'ios';
   version_name?: string;
   version_code?: number;
   /** "Up to date", "Update ready", ... as the app words it. */
@@ -94,7 +98,7 @@ function native(): NativeApp | null {
   return (window as unknown as { CorduroyApp?: NativeApp }).CorduroyApp ?? null;
 }
 
-/** Running inside the Android app (it records; the browser only watches). */
+/** Running inside the Android or iPhone app (it records; the browser only watches). */
 export function inApp(): boolean {
   return !!native();
 }
@@ -227,9 +231,15 @@ export type TrackerUiStateName = TrackerPhase;
 export const appJoined = joined;
 export const appSignOut = signOut;
 export const appOpenSetup = openSetup;
-export function appDevice(): { id: string; name: string } | null {
+/** Which app the page is in, null in a plain browser. */
+export function appPlatform(): 'android' | 'ios' | null {
+  if (!inApp()) return null;
+  return appInfo()?.platform === 'ios' ? 'ios' : 'android';
+}
+export function appDevice(): { id: string; name: string; platform: 'android' | 'ios' } | null {
   const id = deviceId();
-  return id ? { id, name: deviceName() || 'Android phone' } : null;
+  const platform = appPlatform() ?? 'android';
+  return id ? { id, name: deviceName() || (platform === 'ios' ? 'iPhone' : 'Android phone'), platform } : null;
 }
 export const appShare = share;
 export const appChangeServer = changeServer;

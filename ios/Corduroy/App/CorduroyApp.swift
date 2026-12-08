@@ -7,11 +7,7 @@ struct CorduroyApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(model: AppServices.shared.model,
-                     tracker: AppServices.shared.tracker,
-                     uploader: AppServices.shared.uploader,
-                     media: AppServices.shared.media,
-                     account: AppServices.shared.account)
+            RootView(model: AppServices.shared.model)
         }
     }
 }

@@ -154,7 +154,7 @@ def main():
         simctl("terminate", udid, BUNDLE, check=False)
         simctl("uninstall", udid, BUNDLE, check=False)
         join = ["-CorduroyTestServer", server, "-CorduroyTestJoin", "TEST|Lift Checker|#1e88e5",
-                "-CorduroyTestSkipSetup", "YES", "-CorduroyTestQuiet", "YES"]
+                "-CorduroyTestQuiet", "YES"]
 
         if args.real_page:
             app = build_app(udid, build, args.out)

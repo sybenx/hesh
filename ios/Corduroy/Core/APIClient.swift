@@ -76,11 +76,6 @@ struct APIClient {
 
     // MARK: - Calls
 
-    func groupForJoin(code: String) async throws -> JoinScreen {
-        let r = request("api/group/riders", query: [URLQueryItem(name: "code", value: code)])
-        return try await decode(JoinScreen.self, send(r))
-    }
-
     func join(_ body: JoinRequest) async throws -> JoinResponse {
         let r = request("api/join", method: "POST", json: try APIClient.encoder().encode(body))
         return try await decode(JoinResponse.self, send(r))
@@ -118,36 +113,11 @@ struct APIClient {
         return try decode(BatchResult.self, data)
     }
 
-    // MARK: - You
+    // MARK: - Me
 
+    /// Who this token is: the rider's name and group after joining on the map.
     func me() async throws -> Me {
         try await decode(Me.self, send(request("api/me", timeout: 15)))
-    }
-
-    func updateMe(_ u: RiderUpdate) async throws -> Rider {
-        let r = request("api/me", method: "PATCH", json: try APIClient.encoder().encode(u), timeout: 15)
-        return try await decode(Rider.self, send(r))
-    }
-
-    func avatarRequest(jpeg: Data) -> URLRequest {
-        var r = request("api/me/avatar", method: "PUT", timeout: 60)
-        r.httpBody = jpeg
-        r.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
-        return r
-    }
-
-    func putAvatar(jpeg: Data) async throws -> Rider {
-        try await decode(Rider.self, send(avatarRequest(jpeg: jpeg)))
-    }
-
-    func deleteAvatar() async throws {
-        _ = try await send(request("api/me/avatar", method: "DELETE", timeout: 15))
-    }
-
-    /// A URL the server returned (`avatar_url` and the like), made absolute against the server.
-    func resolve(_ reference: String?) -> URL? {
-        guard let reference, !reference.isEmpty else { return nil }
-        return URL(string: reference, relativeTo: base.hasDirectoryPath ? base : base.appendingPathComponent(""))?.absoluteURL
     }
 
     // MARK: - Runs and lifts
@@ -245,6 +215,41 @@ struct APIClient {
             try check(http, body)
             throw Failure.http(status: http.statusCode, code: err?.error, retryAfter: nil)
         }
+    }
+
+    // MARK: - Raw motion (0.9.16)
+
+    /// `POST /api/motion`: the status and body as they came, so the caller can tell a file refused
+    /// for good from one to keep for later (`MotionRules.onDeclare`).
+    func createMotion(_ body: MotionFileCreate) async throws -> (status: Int, body: Data) {
+        let r = request("api/motion", method: "POST", json: try APIClient.encoder().encode(body), timeout: 30)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: r)
+        } catch {
+            throw Failure.network(error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else { throw Failure.network("no HTTP response") }
+        return (http.statusCode, data)
+    }
+
+    /// `PATCH /api/motion/{id}`: one chunk at `offset`. Follows the cell rule of full-size photos.
+    func motionChunk(id: String, offset: Int64, data: Data, allowCell: Bool) async throws -> (status: Int, offset: Int64?, body: Data) {
+        var r = request("api/motion/\(id)", method: "PATCH", timeout: 120)
+        r.setValue(String(offset), forHTTPHeaderField: "Upload-Offset")
+        r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        r.allowsCellularAccess = allowCell
+        r.allowsExpensiveNetworkAccess = allowCell
+        let body: Data
+        let response: URLResponse
+        do {
+            (body, response) = try await session.upload(for: r, from: data)
+        } catch {
+            throw Failure.network(error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else { throw Failure.network("no HTTP response") }
+        return (http.statusCode, http.value(forHTTPHeaderField: "Upload-Offset").flatMap { Int64($0) }, body)
     }
 
     // MARK: - Plumbing

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Hesh API",
-    "version": "0.9.16",
+    "version": "0.9.18",
     "summary": "The one contract the server, Android app, iPhone tracker and web map all speak.",
     "description": "JSON over HTTPS. This file is the source of truth: change it first, then the code.\n\nConventions (hold these in every codebase):\n\n- **Times** are integer UTC milliseconds (`t`, `start`, `end`, `taken_at`).\n  They are shown in the resort's timezone.\n- **Dates** (`YYYY-MM-DD`) are local dates in the resort's timezone. A day is\n  a trip plus a local date; it is not stored as its own row.\n- **Units** are SI: meters, meters per second, hPa. Field names say the unit\n  where it is not obvious (`vertical_m`, `top_speed_mps`).\n- **Ids** are UUID strings. Clients generate the ids of devices (at join),\n  batches, events, messages and media, so a retried request never\n  duplicates data. Sending the same id twice returns the original result\n  with `200`.\n- **Points are keyed by rider, source and `t`.** The same fix sent as a live\n  ping and again in a batch, or twice by OwnTracks, is stored once.\n- **Trips build themselves; nobody enters dates.** A trip is one group's\n  ride days at one resort. The server files each point under the resort\n  whose boundary plus buffer contains it, on that resort's local date. A\n  ride day joins the group's latest trip at that resort when that trip's\n  last day is at most `trip_gap_days` earlier; otherwise it starts a new\n  trip. A trip's `start_date` and `end_date` are its first and last ride\n  day. Events and media are filed under the trip the rider is on that\n  day (phones send the session's `resort_id` so this works even before\n  any point arrives). Points outside every resort are accepted and\n  counted as `dropped`; media taken on no ride day is refused at\n  registration (`outside_trip`). Messages are always kept; outside a ride\n  day they have no `trip_id` and are read with `GET /api/messages`.\n- **One bad item never blocks the rest.** Batch endpoints store what they\n  can, count the rest as `rejected`, and answer `200`. `422` is only for a\n  body that cannot be read at all. Clients omit values they do not have or\n  that are invalid (no altitude, a negative speed) instead of sending\n  placeholders.\n- **Auth:** writes need `Authorization: Bearer <rider token>` from\n  `/api/join`. Reads are open; a valid token on a read also returns media\n  from riders whose media is not public, and (0.9.5) where riders are\n  after leaving the ski area (`LastSeen.away`). Anyone else, such as\n  someone watching through a shared link, never gets `away`.\n- **Media files are fetched through the URLs the server returns**\n  (`preview_url`, `original_url`, `media_zip_url`). For private media those\n  URLs carry their own signature, so `<img>`, `<video>` and download links\n  work with no header. Clients never build media URLs themselves.\n- **Errors** use the `Error` body with a stable `error` code.\n- **Tunables** (timeouts, rates, battery thresholds) come from\n  `/api/tracker/config`, never from constants compiled into the apps, so the\n  test day can retune every phone without a reinstall.\n- **Plain shapes.** Schemas avoid `oneOf` and `allOf` so generated Kotlin,\n  Swift and TypeScript models come out usable. Where a field depends on\n  another (`type`, `kind`, `state`), the rule is in its description.\n"
   },
@@ -2143,6 +2143,185 @@
           }
         }
       }
+    },
+    "/api/motion": {
+      "post": {
+        "tags": [
+          "tracking"
+        ],
+        "operationId": "createMotionFile",
+        "summary": "Declare one raw motion file and learn how much of it the server has (0.9.16).",
+        "description": "Raw motion: while Riding, phones save the accelerometer, gyroscope\nand barometer to files (see Raw motion under `Tunables`), kept so\nthe data can be studied later (wrecks, landings, turns). Nothing is\nshown in the apps or the map.\n\nStep 1 of an upload, as for media. Idempotent on `id`: calling it\nagain returns how many bytes the server already has, which is how a\nphone resumes. A repeat with a different `bytes` or `sha256`\nreturns `409` `spec_conflict`. Step 2: `PATCH /api/motion/{id}` in\nchunks of at most `max_chunk_bytes`.\n\nThe server keeps each complete file as it came, in its data folder\n(never the database):\n`motion/<rider name>/<device id>/<date>/<start>_<id8>.hmot.gz`,\nwhere `<date>` is the local date of `start` in the timezone of\n`resort_id` (UTC when it is absent or unknown), `<start>` is `start`\nin UTC (`20261207T160500Z`) and `<id8>` the first 8 characters of\n`id`. Files are readable by every user on the host. A `README.md`\nin `motion/` describes the format.\n\n**File format (`.hmot.gz`, version 1).** gzip: one or more gzip\nmembers back to back (phones close a member every 30 seconds or\nso, so a file cut short still reads up to there); `zcat` and\nPython's `gzip` read them as one stream. Decompressed, all numbers\nlittle-endian:\n\n1. The 8 ASCII bytes `HESHMOT1`, a u32 length `n`, then `n` bytes\n   of UTF-8 JSON, the header: `format` (`hesh-motion`), `version`\n   (1), `id`, `recording` (a UUID shared by the files of one\n   stretch of Riding), `seq` (0, 1, 2... within it), `t0` (UTC ms\n   when the file began; every record's time counts from it),\n   `platform`, `app`, `device`\n   (the phone model), `resort_id`, `records` (the byte size of\n   each record kind including its kind byte, keyed by kind as a\n   string, so a reader can skip kinds it does not know), and\n   `accel`, `gyro`, `baro`: each an object with `hz` (the rate\n   kept), `scale`, `unit`, and what the phone says about the\n   sensor (`name`, `vendor`, `range`, `resolution`), or null when\n   not recorded.\n2. Records to the end of the stream, each a u8 kind and then:\n   - kind 1, accelerometer (11 bytes): i32 `dt`, i16 `x`, `y`,\n     `z`. Times `accel.scale`: m/s², gravity included, in the\n     phone's axes (x to the right, y up the screen, z out of the\n     screen; a phone lying face up reads z = +9.81). iPhone values\n     are converted to this.\n   - kind 2, gyroscope (11 bytes): i32 `dt`, i16 `x`, `y`, `z`.\n     Times `gyro.scale`: rad/s, counter-clockwise positive about\n     each axis.\n   - kind 3, barometer (9 bytes): i32 `dt`, f32 hPa.\n\n   `dt` is in tenths of a millisecond from `t0`: a record's UTC\n   time is `t0 + dt / 10` ms, the same clock as track points. It\n   may be a little below 0: phones get sensor readings in batches,\n   so a file can begin with readings taken just before it opened.\n   Records of one kind are in time order; different kinds may\n   interleave a few seconds out of order. The i16 values stop at\n   ±32767, which `scale` puts at the sensor's own range.\n",
+        "security": [
+          {
+            "riderToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MotionFileCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Declared (or already declared, or already complete).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MotionUpload"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "Declared differently before (`spec_conflict`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "This device's files for that date have reached the server's\ndaily limit (`too_large`). Final: drop the file.\n",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "507": {
+            "description": "The server is short of space for motion files (`server_error`).\nKeep the file and try again later.\n",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/motion/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "patch": {
+        "tags": [
+          "tracking"
+        ],
+        "operationId": "uploadMotionChunk",
+        "summary": "Append one chunk of a motion file (0.9.16).",
+        "description": "As for media: `Upload-Offset` must equal the bytes the server\nalready has, else `409` with the right offset in the same header.\nChunks are at most `max_chunk_bytes`. The chunk that reaches the\ndeclared size completes the file; it is checked against `sha256`.\n",
+        "security": [
+          {
+            "riderToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Upload-Offset",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Chunk stored.",
+            "headers": {
+              "Upload-Offset": {
+                "$ref": "#/components/headers/UploadOffset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MotionUpload"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not declared by this rider (`not_found`). Declare it again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Offset mismatch (`offset_mismatch`). The header carries the server's offset.",
+            "headers": {
+              "Upload-Offset": {
+                "$ref": "#/components/headers/UploadOffset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "422": {
+            "description": "Checksum mismatch on completion (`checksum_mismatch`). The file is reset to offset 0.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2429,6 +2608,71 @@
             "type": "integer",
             "minimum": 0,
             "description": "Times the page was blocked for 50 ms or more."
+          }
+        }
+      },
+      "MotionFileCreate": {
+        "type": "object",
+        "description": "One raw motion file (0.9.16). See `POST /api/motion`.",
+        "required": [
+          "id",
+          "start",
+          "bytes",
+          "sha256"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "start": {
+            "$ref": "#/components/schemas/TimeMs"
+          },
+          "end": {
+            "$ref": "#/components/schemas/TimeMs",
+            "description": "When the file's last record was taken, if known."
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 67108864,
+            "description": "Size of the file on the phone (gzip)."
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Checked when the last chunk lands."
+          },
+          "resort_id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "The session resort while it was recorded; its timezone picks the date folder."
+          }
+        }
+      },
+      "MotionUpload": {
+        "type": "object",
+        "required": [
+          "id",
+          "offset",
+          "bytes",
+          "complete"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes received so far."
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Declared size."
+          },
+          "complete": {
+            "type": "boolean"
           }
         }
       },
@@ -3074,7 +3318,7 @@
       },
       "PackageFiles": {
         "type": "object",
-        "description": "`boundary`: boundary.geojson, a FeatureCollection with one Feature\n(Polygon or MultiPolygon, properties `name`).\n\n`runs`: runs.geojson, a FeatureCollection of OSM pistes as LineString,\nMultiLineString, Polygon or MultiPolygon. Properties: `osm_id`,\n`name`, `piste:type`, `piste:difficulty`, `difficulty` (same value as\n`piste:difficulty`), `piste:grooming`. Absent keys are omitted.\n\n`lifts`: lifts.geojson, a FeatureCollection of LineString. Properties:\n`osm_id`, `name`, `aerialway`, `ref` (0.9.16: the lift's number on\nthe resort's own map, OSM `ref`, e.g. \"12\"; packages built earlier\nhave none).\n\n`trees`: trees.geojson, a FeatureCollection of Polygon or\nMultiPolygon for wooded areas (OSM `natural=wood` and\n`landuse=forest`), clipped to the boundary plus about 1 km.\nProperties: `osm_id`, `class` (`wood` or `forest`). Optional; the map\ndraws it in the Snow view.\n\n`osm_id` is `way/<n>` or `relation/<n>`; `Segment.osm_id` uses the\nsame string.\n\n`access` (0.8.0): access.json, made by the server from `runs` and\n`lifts` (the pipeline does not write it). For \"Get there on Chair 11\"\non a run's card: `{\"package_version\": \"...\", \"runs\": {\"<run osm_id>\":\n[\"<lift osm_id>\", ...]}}`, the lifts that lead to that run, best first\n(fewest runs in between, then nearest). Worked out from the drawn\ngeometry: lifts are drawn bottom to top and runs top to bottom, so a\nlift leads to a run whose top is near the lift's top (or that passes\nright by it), or to a run reached from such a run. Runs no lift leads\nto are left out. Lift status comes from `ResortStatus` by `osm_ids`.\n\n`town` (0.9.6): town.pmtiles, vector tiles (MVT, `minzoom` 11 to\n`maxzoom` 15, overzoomed past it) of the streets, buildings and\nplaces around the resort, out to the near zone (boundary plus buffer\nplus `away_near_zone_km`), from the same OSM extract. Layers:\n- `roads`: LineString. `class` (`motorway`, `primary`, `secondary`,\n  `tertiary`, `street`, `service`, `path`), `name`, `bridge`/`tunnel`\n  (true when so).\n- `buildings`: Polygon. `height` (0.9.15): meters from the ground\n  to the roof, from OSM `height`, else `building:levels` (3 m a\n  level, plus `roof:levels`), else an estimate from the footprint\n  (a shed, a house, a lodge); a roof with no walls (`building=roof`)\n  is 4 m. `min_height` (0.9.15): meters from the ground to the\n  bottom of a raised part (OSM `min_height`, else\n  `building:min_level`); absent when it starts at the ground.\n  Packages built before 0.9.15 have no properties; the map then\n  draws every building 8 m tall.\n- `water`: Polygon and LineString (lakes, rivers, creeks). `name`.\n- `landuse`: Polygon. `class` (`park`, `grass`, `residential`,\n  `commercial`, `parking`).\n- `pois`: Point (areas as their center). `class` (`food`, `cafe`,\n  `bar`, `shop`, `grocery`, `lodging`, `bus`, `parking`, `fuel`,\n  `pharmacy`, `medical`, `other`), `name`. Only named places, plus\n  bus stops and parking.\n- `places`: Point. `class` (`town`, `village`, `hamlet`,\n  `neighbourhood`), `name`.\nOptional; the map draws it under the mountain layers.\n\n`terrain`: Terrain-RGB elevation tiles, PMTiles. `imagery`: raster\nimagery tiles, PMTiles. Both carry `tile_size`, `minzoom`, `maxzoom`.\n`terrain` and `imagery` are absent when the package has none (a quick\ntest area); `runs` and `lifts` may be empty collections. The map must\nstill work with only a boundary.\n\nIn the pipeline's `manifest.json` on disk, `url` is a bare file name.\nIn the manifest served by `/api/resorts/{id}/package`, the server\nrewrites each `url` to an absolute path (`/packages/<id>/<file>`) and\nfills `resort` (id, name, package_version and the rest) from its own\nrecords.\n",
+        "description": "`boundary`: boundary.geojson, a FeatureCollection with one Feature\n(Polygon or MultiPolygon, properties `name`).\n\n`runs`: runs.geojson, a FeatureCollection of OSM pistes as LineString,\nMultiLineString, Polygon or MultiPolygon. Properties: `osm_id`,\n`name`, `piste:type`, `piste:difficulty`, `difficulty` (same value as\n`piste:difficulty`), `piste:grooming`. Absent keys are omitted.\n\n`lifts`: lifts.geojson, a FeatureCollection of LineString. Properties:\n`osm_id`, `name`, `aerialway`, `ref` (0.9.18: the lift's number on\nthe resort's own map, OSM `ref`, e.g. \"12\"; packages built earlier\nhave none).\n\n`trees`: trees.geojson, a FeatureCollection of Polygon or\nMultiPolygon for wooded areas (OSM `natural=wood` and\n`landuse=forest`), clipped to the boundary plus about 1 km.\nProperties: `osm_id`, `class` (`wood` or `forest`). Optional; the map\ndraws it in the Snow view.\n\n`osm_id` is `way/<n>` or `relation/<n>`; `Segment.osm_id` uses the\nsame string.\n\n`access` (0.8.0): access.json, made by the server from `runs` and\n`lifts` (the pipeline does not write it). For \"Get there on Chair 11\"\non a run's card: `{\"package_version\": \"...\", \"runs\": {\"<run osm_id>\":\n[\"<lift osm_id>\", ...]}}`, the lifts that lead to that run, best first\n(fewest runs in between, then nearest). Worked out from the drawn\ngeometry: lifts are drawn bottom to top and runs top to bottom, so a\nlift leads to a run whose top is near the lift's top (or that passes\nright by it), or to a run reached from such a run. Runs no lift leads\nto are left out. Lift status comes from `ResortStatus` by `osm_ids`.\n\n`town` (0.9.6): town.pmtiles, vector tiles (MVT, `minzoom` 11 to\n`maxzoom` 15, overzoomed past it) of the streets, buildings and\nplaces around the resort, out to the near zone (boundary plus buffer\nplus `away_near_zone_km`), from the same OSM extract. Layers:\n- `roads`: LineString. `class` (`motorway`, `primary`, `secondary`,\n  `tertiary`, `street`, `service`, `path`), `name`, `bridge`/`tunnel`\n  (true when so).\n- `buildings`: Polygon. `height` (0.9.15): meters from the ground\n  to the roof, from OSM `height`, else `building:levels` (3 m a\n  level, plus `roof:levels`), else an estimate from the footprint\n  (a shed, a house, a lodge); a roof with no walls (`building=roof`)\n  is 4 m. `min_height` (0.9.15): meters from the ground to the\n  bottom of a raised part (OSM `min_height`, else\n  `building:min_level`); absent when it starts at the ground.\n  Packages built before 0.9.15 have no properties; the map then\n  draws every building 8 m tall.\n- `water`: Polygon and LineString (lakes, rivers, creeks). `name`.\n- `landuse`: Polygon. `class` (`park`, `grass`, `residential`,\n  `commercial`, `parking`).\n- `pois`: Point (areas as their center). `class` (`food`, `cafe`,\n  `bar`, `shop`, `grocery`, `lodging`, `bus`, `parking`, `fuel`,\n  `pharmacy`, `medical`, `other`), `name`. Only named places, plus\n  bus stops and parking.\n- `places`: Point. `class` (`town`, `village`, `hamlet`,\n  `neighbourhood`), `name`.\nOptional; the map draws it under the mountain layers.\n\n`terrain`: Terrain-RGB elevation tiles, PMTiles. `imagery`: raster\nimagery tiles, PMTiles. Both carry `tile_size`, `minzoom`, `maxzoom`.\n`terrain` and `imagery` are absent when the package has none (a quick\ntest area); `runs` and `lifts` may be empty collections. The map must\nstill work with only a boundary.\n\nIn the pipeline's `manifest.json` on disk, `url` is a bare file name.\nIn the manifest served by `/api/resorts/{id}/package`, the server\nrewrites each `url` to an absolute path (`/packages/<id>/<file>`) and\nfills `resort` (id, name, package_version and the rest) from its own\nrecords.\n",
         "required": [
           "boundary",
           "runs",
@@ -3206,7 +3450,7 @@
       },
       "Tunables": {
         "type": "object",
-        "description": "Starting values, retuned after the test day. Trackers must not\nhardcode these. Fields not listed under `required` are optional: a\ntracker uses the `default` shown when the server leaves one out.\n\nRules both trackers follow (Android and iPhone must match):\n\n- **Good fix:** accuracy no worse than `outside_min_accuracy_m`. Only\n  good fixes count for the outside rule and for movement. Every \"good\n  fix\" in these rules means this one, including arrival while\n  Waiting and the drive-by climb (0.8.5); `good_fix_accuracy_m` only\n  ends a GPS check early. Fixes worse than `record_max_accuracy_m`\n  are not stored or sent.\n- **Outside:** a good fix outside boundary plus buffer starts the\n  outside timer, a good fix inside clears it, rough fixes do neither.\n  Stop with `boundary` when the timer reaches `outside_stop_s`, also\n  while Paused. Points and the live ping `fix` are only ever positions\n  inside boundary plus buffer.\n- **Drive-by (0.8.1):** a session that began from Waiting (including\n  a rough-fix START, see START) and meets the outside rule before it\n  counts as real goes back to `waiting` instead of stopping, so\n  driving past one resort on the way to another does not end the\n  day. It counts as real after its first lift ride, or once it has\n  spent `drive_by_dwell_s` inside the session resort's boundary plus\n  buffer (0.8.5). Dwell adds up over the session, Riding and Paused\n  alike, counting the time the outside timer is not running; it\n  covers days that never climb far (a magic carpet or beginner\n  lift). Driving through takes a few minutes; a longer jam inside\n  the buffer simply ends with the usual `boundary` stop. The tracker counts a first lift ride\n  once a good fix is at least `drive_by_climb_m` above the session's\n  lowest good fix (barometer altitude where the phone has one, else\n  GPS). Only good fixes inside the session resort's boundary plus\n  buffer count, both for the lowest fix and for the climb (0.8.3):\n  roads often climb right after a resort, before the outside rule\n  fires. Going back to waiting, the tracker sends a `state` event\n  (`waiting`) carrying the left resort's `resort_id`, and a live ping\n  that, like every waiting ping, has none (0.8.3). The session resort\n  is chosen again on arrival.\n  A session started inside a resort (on a fix whose center is inside\n  boundary plus buffer), or one that counts as real, stops with\n  `boundary` as before. The server does not file a drive-by\n  (0.8.2): when a rider goes from `riding` or `paused` back to\n  `waiting`, the points and events since they arrived are kept but\n  belong to no ride day, and so do any that arrive later for that\n  stretch (still counted as `accepted`). A ride day left with nothing\n  else (no other points, events, photos or videos) goes away, so a\n  drive-by creates or extends no trip and adds nothing to day stats;\n  chat sent during it stays, filed under no trip.\n- **Movement:** a good fix farther than max(`move_radius_m`, reference\n  accuracy + fix accuracy) from the reference fix, or a reported speed\n  of at least `move_speed_mps` with speed accuracy no worse than half\n  the speed, on a fix no worse than `good_fix_accuracy_m`. A moved fix becomes the new reference. Platform motion\n  signals (motion coprocessor activity, significant-motion sensor) may\n  also count while Riding and trigger a check while Paused.\n- **Pause:** Riding becomes Paused when nothing counted as movement for\n  `pause_after_still_s`, including when no fixes arrive at all\n  (indoors).\n- **Paused checks:** the first GPS check comes `paused_check_min_s`\n  after pausing; the gap doubles while the rider stays put, up to\n  `paused_check_max_s`, and resets to the minimum on a motion signal.\n  A check keeps GPS on at most `gps_window_s` (ending early at a fix no\n  worse than `good_fix_accuracy_m`) and resumes Riding if it sees\n  movement against the pause spot. After each check the tracker sends\n  a live ping (state `paused`), so the map knows the phone is alive.\n- **Session resort:** at START, or on reaching a resort while\n  Waiting, the tracker picks the resort (from `resorts`) whose\n  boundary plus buffer contains the rider; if several do, the nearest\n  boundary. That resort governs the whole session: the outside rule,\n  day over, and the `resort_id` sent on live pings and `state`/`jump`\n  events.\n- **Waiting (0.8.0):** START outside every resort's boundary plus\n  buffer goes to `waiting` instead of being refused (\"Recording begins\n  when you reach a mountain\"). GPS stays off except for a check every\n  `waiting_check_s` (at most `gps_window_s` long, ending early at a fix\n  no worse than `good_fix_accuracy_m`); platform geofences around the\n  resorts may trigger a check sooner. A good fix (no worse than\n  `outside_min_accuracy_m`) inside a resort's\n  boundary plus buffer, before that resort's day over, makes it the\n  session resort and goes to `riding`. While Waiting nothing is\n  recorded, the outside rule does not run, and pings carry no `fix`\n  and no `resort_id`; the tracker pings on entering Waiting and after\n  each check. Waiting ends with `stopped`: `user` (Cancel),\n  `low_battery`, or `day_over` once every resort's day over has\n  passed. Waiting goes by live ping; the only `state` event with\n  `waiting` is a drive-by's (see Drive-by). A stop from Waiting\n  (Cancel, `day_over`, `low_battery`) sends only the `stopped` live\n  ping, no `state` event (0.8.3).\n- **Day over:** the session resort's lifts-close plus\n  `day_over_after_min` on its local date, in its timezone. START after that is\n  refused. If a phone only notices later, the `state` event's `t` is\n  the day-over moment; the ping's `t` is when it is sent.\n- **START:** works from anywhere; there is no trip to set up first.\n  Inside a resort's boundary plus buffer it goes to `riding`; outside\n  every one (a rough fix counts as outside only if it is outside by\n  more than its own accuracy), or with no fix after\n  `start_fix_timeout_s`, it goes to `waiting`.\n  A rough-fix START (0.8.5), one that is inside only thanks to that\n  slack (the best fix is not a good fix and its center is outside\n  boundary plus buffer), counts as begun from Waiting, so the\n  Drive-by rule applies to it. On the wire: first a live ping with\n  state `waiting` (no `fix`, no `resort_id`, no `state` event), then,\n  only after that ping is answered, the usual start of riding: a\n  `state` event `riding` with the session resort's `resort_id` and a\n  live ping `riding` with its `fix`. The server takes a ping\n  `riding` or `paused` that follows a `waiting` ping in the same\n  session as the arrival that a later drive-by goes back to. If the\n  `waiting` ping cannot be sent, the phone drops it rather than\n  sending it after the riding one. Refused only at or\n  below `battery_stop_pct` (unless the rider chooses Start anyway,\n  see Battery), after every resort's day over, or inside a resort\n  whose timezone or `lifts_close` cannot be read. Inside a resort\n  whose day is over, it waits for another resort.\n- **Battery:** a rule applies at or below its percent (phones may\n  report battery in 5% steps). While the phone is charging, neither\n  battery rule applies. When `low_power` turns on or off the tracker sends a `state`\n  event with the same state and a live ping.\n- **Start anyway (0.8.1):** after a `low_battery` stop, or when START\n  is refused for battery, the rider may choose Start anyway. The\n  stop rule (`battery_stop_pct`) then no longer applies until the\n  rider's local day ends (the session resort's date, or the phone's\n  own date while Waiting): later STARTs that day do not ask again.\n  The saver (`battery_low_pct`, `low_power`) still applies. Nothing\n  new goes on the wire: the phone sends the usual `state` event and\n  live ping for the new state; the map sees the low `batt` and\n  `low_power` as always.\n- **Auto start (0.8.6):** a phone that has joined starts the\n  tracker by itself; nobody has to remember START. It keeps a\n  platform geofence around each resort: a circle holding its\n  boundary plus buffer, widened by `auto_start_margin_m`, nearest\n  resorts first where the platform caps the count (iOS 20, Android\n  100). Entering one while the tracker is off runs START, except\n  that inside an open resort it counts as begun from Waiting (as a\n  rough-fix START does), so the Drive-by rule covers a pass on a\n  nearby road. A refused auto start (battery, day over) does\n  nothing and says nothing; the rider can still press START. The\n  rider may turn auto start off on the phone (\"Track automatically\",\n  on by default). Nothing new goes on the wire.\n- **Auto start all day (0.9.1):** with auto start on, nobody presses\n  START or STOP; the phone keeps it going:\n  - *Leaving:* when the outside rule stops a real session, the\n    tracker goes straight back to Waiting (the stop's `state` event\n    and ping go out first; Waiting goes by ping only), so riding\n    there again the same day records again. Not once every resort's\n    day is over. Leaving the auto start geofence ends that wait, as\n    for any auto start's wait.\n  - *Hours:* an auto start goes ahead only from\n    `auto_start_from_min` (minutes after midnight on the resort's\n    clock) until its lifts close. One that comes earlier or later\n    (arriving at night, the app opened at a slopeside hotel) is\n    held: the phone marks where it is with a circle of\n    `auto_start_move_m` and runs auto start when it leaves that\n    circle within those hours. Leaving it outside them marks the\n    new spot instead; leaving every resort's auto start geofence\n    drops the mark.\n  - *Lifts closed:* a day_over stop with the phone still inside an\n    auto start geofence marks the spot the same way, so a rider who\n    sleeps near the mountain records from when they head out the\n    next morning. Nothing new goes on the wire.\n- **Away (0.9.5):** after the outside rule stops a real session\n  (`stopped`, reason `boundary`; drive-bys too), the phone keeps the\n  group posted on where it is, with no track: every\n  `away_ping_interval_ms` (or `away_road_interval_ms`, see below) it takes one coarse location (a\n  low-power, low-accuracy location stream: network or balanced\n  power, never high-accuracy GPS; no barometer, no motion sensor) and\n  sends a live ping with its current state (`stopped` reason\n  `boundary`, or `waiting` when auto start waits again; a phone\n  that has since gone Off sends `stopped` reason `boundary`) and\n  `away` set to that position. Nothing is recorded or batched and\n  no `state` event goes out. A fix worse than `away_max_accuracy_m`\n  is skipped. It is for the trip back to where people are staying,\n  never the drive home. Pace: every `away_ping_interval_ms` near\n  the ski area and anywhere slow or stop-and-go (towns, villages);\n  every `away_road_interval_ms` on open road, judged by speed alone\n  (no map data): the last two locations both at or above\n  `away_road_speed_mps` and farther than `away_near_km` past the\n  left resort's boundary plus buffer. Away ends, with one last live\n  ping without `away`, at whichever comes first: the phone has\n  stayed within `away_still_m` of one spot for `away_still_min`\n  (a restaurant); it is back at its lodging (see Lodging);\n  `away_end_after_close_min` after the left resort's lifts close;\n  on low battery (at or below `battery_low_pct`, not charging), or\n  when the rider stops it (Stop or Cancel); it also ends, silently,\n  when a new session starts riding. The rider is not asked and sees\n  nothing new on the phone.\n- **Zones (0.9.5):** distance is measured past the resort's\n  boundary plus buffer (the left resort while away; while Waiting,\n  the nearest resort whose day is not over). On the ski area:\n  tracking as always. Near (at most `away_near_zone_km`): the away\n  dot above. Far (beyond it): no position is ever sent. Instead,\n  every `away_far_check_s` while away (and at every waiting check\n  while Waiting, so a drive to the mountain shows too), the phone\n  takes one rough location and sends a live ping with `far` (the\n  straight-line distances only) and no `away`. Crossing back inside\n  `away_near_zone_km` returns to the dot. From the `far` reports the\n  server works out `LastSeen.heading`: \"On the way\" when the\n  distance to the resort shrinks, \"Heading back\" when it grows,\n  with a rough time from straight-line distance and the recent\n  average speed (to the resort, or to the lodging when heading\n  back and the lodging is known). No routing, no place names.\n- **Lodging (0.9.5):** where the rider is staying, learned with no\n  setup: the phone's first good location of each local day (its\n  first Start, auto start, waiting check or away location of that\n  day), when it is outside every resort's boundary plus buffer, is\n  where it spent the night. The phone keeps the latest one. Away\n  reaching within `lodging_radius_m` of it ends with a last live\n  ping that has `back_home` true and no `away`; a Waiting phone\n  there stops waiting the same way (`stopped`, reason\n  `day_over`, with `back_home`). Tracking is then done for the day; auto\n  start may still start a new session if they go riding again.\n- **Watchdog:** if the tracker goes quiet for `watchdog_s`, the phone\n  tells the rider tracking stopped. A waiting tracker counts as quiet\n  when a waiting check is more than `watchdog_s` late.\n- **Photos and videos:** a tracker uploads only items the rider took\n  with this phone's camera while tracking. Items saved from other\n  apps or synced from other people are skipped. An item whose own\n  location is outside boundary plus buffer is skipped entirely; an\n  item without a location is sent without one. Originals are copied\n  for upload only when they may be sent (wifi, or the cell toggle),\n  one at a time, never filling the phone.\n- **Uploads:** track points, events and photo previews upload as they\n  are recorded over any network (a ski day of track is a megabyte or\n  two). Only full-size photos and videos wait for wifi; the rider's\n  one cell toggle (\"Upload photos and videos over cell\") lets them go\n  over cell too.\n",
+        "description": "Starting values, retuned after the test day. Trackers must not\nhardcode these. Fields not listed under `required` are optional: a\ntracker uses the `default` shown when the server leaves one out.\n\nRules both trackers follow (Android and iPhone must match):\n\n- **Good fix:** accuracy no worse than `outside_min_accuracy_m`. Only\n  good fixes count for the outside rule and for movement. Every \"good\n  fix\" in these rules means this one, including arrival while\n  Waiting and the drive-by climb (0.8.5); `good_fix_accuracy_m` only\n  ends a GPS check early. Fixes worse than `record_max_accuracy_m`\n  are not stored or sent.\n- **Outside:** a good fix outside boundary plus buffer starts the\n  outside timer, a good fix inside clears it, rough fixes do neither.\n  Stop with `boundary` when the timer reaches `outside_stop_s`, also\n  while Paused. Points and the live ping `fix` are only ever positions\n  inside boundary plus buffer.\n- **Drive-by (0.8.1):** a session that began from Waiting (including\n  a rough-fix START, see START) and meets the outside rule before it\n  counts as real goes back to `waiting` instead of stopping, so\n  driving past one resort on the way to another does not end the\n  day. It counts as real after its first lift ride, or once it has\n  spent `drive_by_dwell_s` inside the session resort's boundary plus\n  buffer (0.8.5). Dwell adds up over the session, Riding and Paused\n  alike, counting the time the outside timer is not running; it\n  covers days that never climb far (a magic carpet or beginner\n  lift). Driving through takes a few minutes; a longer jam inside\n  the buffer simply ends with the usual `boundary` stop. The tracker counts a first lift ride\n  once a good fix is at least `drive_by_climb_m` above the session's\n  lowest good fix (barometer altitude where the phone has one, else\n  GPS). Only good fixes inside the session resort's boundary plus\n  buffer count, both for the lowest fix and for the climb (0.8.3):\n  roads often climb right after a resort, before the outside rule\n  fires. Going back to waiting, the tracker sends a `state` event\n  (`waiting`) carrying the left resort's `resort_id`, and a live ping\n  that, like every waiting ping, has none (0.8.3). The session resort\n  is chosen again on arrival.\n  A session started inside a resort (on a fix whose center is inside\n  boundary plus buffer), or one that counts as real, stops with\n  `boundary` as before. The server does not file a drive-by\n  (0.8.2): when a rider goes from `riding` or `paused` back to\n  `waiting`, the points and events since they arrived are kept but\n  belong to no ride day, and so do any that arrive later for that\n  stretch (still counted as `accepted`). A ride day left with nothing\n  else (no other points, events, photos or videos) goes away, so a\n  drive-by creates or extends no trip and adds nothing to day stats;\n  chat sent during it stays, filed under no trip.\n- **Movement:** a good fix farther than max(`move_radius_m`, reference\n  accuracy + fix accuracy) from the reference fix, or a reported speed\n  of at least `move_speed_mps` with speed accuracy no worse than half\n  the speed, on a fix no worse than `good_fix_accuracy_m`. A moved fix becomes the new reference. Platform motion\n  signals (motion coprocessor activity, significant-motion sensor) may\n  also count while Riding and trigger a check while Paused.\n- **Pause:** Riding becomes Paused when nothing counted as movement for\n  `pause_after_still_s`, including when no fixes arrive at all\n  (indoors).\n- **Paused checks:** the first GPS check comes `paused_check_min_s`\n  after pausing; the gap doubles while the rider stays put, up to\n  `paused_check_max_s`, and resets to the minimum on a motion signal.\n  A check keeps GPS on at most `gps_window_s` (ending early at a fix no\n  worse than `good_fix_accuracy_m`) and resumes Riding if it sees\n  movement against the pause spot. After each check the tracker sends\n  a live ping (state `paused`), so the map knows the phone is alive.\n- **Session resort:** at START, or on reaching a resort while\n  Waiting, the tracker picks the resort (from `resorts`) whose\n  boundary plus buffer contains the rider; if several do, the nearest\n  boundary. That resort governs the whole session: the outside rule,\n  day over, and the `resort_id` sent on live pings and `state`/`jump`\n  events.\n- **Waiting (0.8.0):** START outside every resort's boundary plus\n  buffer goes to `waiting` instead of being refused (\"Recording begins\n  when you reach a mountain\"). GPS stays off except for a check every\n  `waiting_check_s` (at most `gps_window_s` long, ending early at a fix\n  no worse than `good_fix_accuracy_m`); platform geofences around the\n  resorts may trigger a check sooner. A good fix (no worse than\n  `outside_min_accuracy_m`) inside a resort's\n  boundary plus buffer, before that resort's day over, makes it the\n  session resort and goes to `riding`. While Waiting nothing is\n  recorded, the outside rule does not run, and pings carry no `fix`\n  and no `resort_id`; the tracker pings on entering Waiting and after\n  each check. Waiting ends with `stopped`: `user` (Cancel),\n  `low_battery`, or `day_over` once every resort's day over has\n  passed. Waiting goes by live ping; the only `state` event with\n  `waiting` is a drive-by's (see Drive-by). A stop from Waiting\n  (Cancel, `day_over`, `low_battery`) sends only the `stopped` live\n  ping, no `state` event (0.8.3).\n- **Day over:** the session resort's lifts-close plus\n  `day_over_after_min` on its local date, in its timezone. START after that is\n  refused. If a phone only notices later, the `state` event's `t` is\n  the day-over moment; the ping's `t` is when it is sent.\n- **START:** works from anywhere; there is no trip to set up first.\n  Inside a resort's boundary plus buffer it goes to `riding`; outside\n  every one (a rough fix counts as outside only if it is outside by\n  more than its own accuracy), or with no fix after\n  `start_fix_timeout_s`, it goes to `waiting`.\n  A rough-fix START (0.8.5), one that is inside only thanks to that\n  slack (the best fix is not a good fix and its center is outside\n  boundary plus buffer), counts as begun from Waiting, so the\n  Drive-by rule applies to it. On the wire: first a live ping with\n  state `waiting` (no `fix`, no `resort_id`, no `state` event), then,\n  only after that ping is answered, the usual start of riding: a\n  `state` event `riding` with the session resort's `resort_id` and a\n  live ping `riding` with its `fix`. The server takes a ping\n  `riding` or `paused` that follows a `waiting` ping in the same\n  session as the arrival that a later drive-by goes back to. If the\n  `waiting` ping cannot be sent, the phone drops it rather than\n  sending it after the riding one. Refused only at or\n  below `battery_stop_pct` (unless the rider chooses Start anyway,\n  see Battery), after every resort's day over, or inside a resort\n  whose timezone or `lifts_close` cannot be read. Inside a resort\n  whose day is over, it waits for another resort.\n- **Battery:** a rule applies at or below its percent (phones may\n  report battery in 5% steps). While the phone is charging, neither\n  battery rule applies. When `low_power` turns on or off the tracker sends a `state`\n  event with the same state and a live ping.\n- **Start anyway (0.8.1):** after a `low_battery` stop, or when START\n  is refused for battery, the rider may choose Start anyway. The\n  stop rule (`battery_stop_pct`) then no longer applies until the\n  rider's local day ends (the session resort's date, or the phone's\n  own date while Waiting): later STARTs that day do not ask again.\n  The saver (`battery_low_pct`, `low_power`) still applies. Nothing\n  new goes on the wire: the phone sends the usual `state` event and\n  live ping for the new state; the map sees the low `batt` and\n  `low_power` as always.\n- **Auto start (0.8.6):** a phone that has joined starts the\n  tracker by itself; nobody has to remember START. It keeps a\n  platform geofence around each resort: a circle holding its\n  boundary plus buffer, widened by `auto_start_margin_m`, nearest\n  resorts first where the platform caps the count (iOS 20, Android\n  100). Entering one while the tracker is off runs START, except\n  that inside an open resort it counts as begun from Waiting (as a\n  rough-fix START does), so the Drive-by rule covers a pass on a\n  nearby road. A refused auto start (battery, day over) does\n  nothing and says nothing; the rider can still press START. The\n  rider may turn auto start off on the phone (\"Track automatically\",\n  on by default). Nothing new goes on the wire.\n- **Auto start all day (0.9.1):** with auto start on, nobody presses\n  START or STOP; the phone keeps it going:\n  - *Leaving:* when the outside rule stops a real session, the\n    tracker goes straight back to Waiting (the stop's `state` event\n    and ping go out first; Waiting goes by ping only), so riding\n    there again the same day records again. Not once every resort's\n    day is over. Leaving the auto start geofence ends that wait, as\n    for any auto start's wait.\n  - *Hours:* an auto start goes ahead only from\n    `auto_start_from_min` (minutes after midnight on the resort's\n    clock) until its lifts close. One that comes earlier or later\n    (arriving at night, the app opened at a slopeside hotel) is\n    held: the phone marks where it is with a circle of\n    `auto_start_move_m` and runs auto start when it leaves that\n    circle within those hours. Leaving it outside them marks the\n    new spot instead; leaving every resort's auto start geofence\n    drops the mark.\n  - *Lifts closed:* a day_over stop with the phone still inside an\n    auto start geofence marks the spot the same way, so a rider who\n    sleeps near the mountain records from when they head out the\n    next morning. Nothing new goes on the wire.\n- **Away (0.9.5):** after the outside rule stops a real session\n  (`stopped`, reason `boundary`; drive-bys too), the phone keeps the\n  group posted on where it is, with no track: every\n  `away_ping_interval_ms` (or `away_road_interval_ms`, see below) it takes one coarse location (a\n  low-power, low-accuracy location stream: network or balanced\n  power, never high-accuracy GPS; no barometer, no motion sensor) and\n  sends a live ping with its current state (`stopped` reason\n  `boundary`, or `waiting` when auto start waits again; a phone\n  that has since gone Off sends `stopped` reason `boundary`) and\n  `away` set to that position. Nothing is recorded or batched and\n  no `state` event goes out. A fix worse than `away_max_accuracy_m`\n  is skipped. It is for the trip back to where people are staying,\n  never the drive home. Pace: every `away_ping_interval_ms` near\n  the ski area and anywhere slow or stop-and-go (towns, villages);\n  every `away_road_interval_ms` on open road, judged by speed alone\n  (no map data): the last two locations both at or above\n  `away_road_speed_mps` and farther than `away_near_km` past the\n  left resort's boundary plus buffer. Away ends, with one last live\n  ping without `away`, at whichever comes first: the phone has\n  stayed within `away_still_m` of one spot for `away_still_min`\n  (a restaurant); it is back at its lodging (see Lodging);\n  `away_end_after_close_min` after the left resort's lifts close;\n  on low battery (at or below `battery_low_pct`, not charging), or\n  when the rider stops it (Stop or Cancel); it also ends, silently,\n  when a new session starts riding. The rider is not asked and sees\n  nothing new on the phone.\n- **Zones (0.9.5):** distance is measured past the resort's\n  boundary plus buffer (the left resort while away; while Waiting,\n  the nearest resort whose day is not over). On the ski area:\n  tracking as always. Near (at most `away_near_zone_km`): the away\n  dot above. Far (beyond it): no position is ever sent. Instead,\n  every `away_far_check_s` while away (and at every waiting check\n  while Waiting, so a drive to the mountain shows too), the phone\n  takes one rough location and sends a live ping with `far` (the\n  straight-line distances only) and no `away`. Crossing back inside\n  `away_near_zone_km` returns to the dot. From the `far` reports the\n  server works out `LastSeen.heading`: \"On the way\" when the\n  distance to the resort shrinks, \"Heading back\" when it grows,\n  with a rough time from straight-line distance and the recent\n  average speed (to the resort, or to the lodging when heading\n  back and the lodging is known). No routing, no place names.\n- **Lodging (0.9.5):** where the rider is staying, learned with no\n  setup: the phone's first good location of each local day (its\n  first Start, auto start, waiting check or away location of that\n  day), when it is outside every resort's boundary plus buffer, is\n  where it spent the night. The phone keeps the latest one. Away\n  reaching within `lodging_radius_m` of it ends with a last live\n  ping that has `back_home` true and no `away`; a Waiting phone\n  there stops waiting the same way (`stopped`, reason\n  `day_over`, with `back_home`). Tracking is then done for the day; auto\n  start may still start a new session if they go riding again.\n- **Watchdog:** if the tracker goes quiet for `watchdog_s`, the phone\n  tells the rider tracking stopped. A waiting tracker counts as quiet\n  when a waiting check is more than `watchdog_s` late.\n- **Photos and videos:** a tracker uploads only items the rider took\n  with this phone's camera while tracking. Items saved from other\n  apps or synced from other people are skipped. An item whose own\n  location is outside boundary plus buffer is skipped entirely; an\n  item without a location is sent without one. Originals are copied\n  for upload only when they may be sent (wifi, or the cell toggle),\n  one at a time, never filling the phone.\n- **Uploads:** track points, events and photo previews upload as they\n  are recorded over any network (a ski day of track is a megabyte or\n  two). Only full-size photos and videos wait for wifi; the rider's\n  one cell toggle (\"Upload photos and videos over cell\") lets them go\n  over cell too.\n- **Raw motion (0.9.16):** while Riding, and not while `low_power`,\n  the phone saves its accelerometer (`motion_accel_hz`), gyroscope\n  (`motion_gyro_hz`, where it has one) and barometer\n  (`motion_baro_hz`, where it has one) to files of at most\n  `motion_chunk_s` seconds each, in the format described under\n  `POST /api/motion`. A rate of 0 leaves that sensor out; all three\n  at 0 records nothing. A phone whose config has no\n  `motion_accel_hz` (a server older than 0.9.16, which has nowhere\n  to keep the files) records nothing. The phone sends the files as\n  it sends full-size photos and videos: on wifi, or on cell when\n  the rider's cell toggle is on, and only once track points, events\n  and photo previews are sent, never ahead of them. With\n  `motion_upload` 0 it keeps them. It keeps at most\n  `motion_phone_max_mb` of unsent files, dropping the oldest first,\n  and records nothing new while the phone has less free space than\n  that. A file is deleted from the phone once the server has all of\n  it, or when the server refuses it for good. Nothing is shown on\n  screen.\n",
         "required": [
           "fix_interval_ms",
           "pause_after_still_s",
@@ -3546,10 +3790,51 @@
             "type": "integer",
             "default": 8388608
           },
+          "motion_accel_hz": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 0,
+            "maximum": 400,
+            "description": "Raw motion (0.9.16): accelerometer samples per second kept while Riding; 0 leaves it out. See Raw motion above."
+          },
+          "motion_gyro_hz": {
+            "type": "integer",
+            "default": 50,
+            "minimum": 0,
+            "maximum": 400,
+            "description": "Raw motion (0.9.16): gyroscope samples per second; 0 leaves it out."
+          },
+          "motion_baro_hz": {
+            "type": "integer",
+            "default": 10,
+            "minimum": 0,
+            "maximum": 50,
+            "description": "Raw motion (0.9.16): barometer readings per second; 0 leaves it out. iPhone gives about one a second whatever this says."
+          },
+          "motion_chunk_s": {
+            "type": "integer",
+            "default": 300,
+            "minimum": 30,
+            "maximum": 3600,
+            "description": "Raw motion (0.9.16): one file covers at most this long."
+          },
+          "motion_upload": {
+            "type": "integer",
+            "default": 1,
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Raw motion (0.9.16): 1 sends the files (wifi, or cell with the toggle); 0 keeps them on the phone."
+          },
+          "motion_phone_max_mb": {
+            "type": "integer",
+            "default": 300,
+            "minimum": 10,
+            "description": "Raw motion (0.9.16): most unsent motion files a phone keeps, in MB (millions of bytes); also the least free space it needs to record."
+          },
           "status_fresh_s": {
             "type": "integer",
             "default": 5400,
-            "description": "Web map (0.9.16). Run and lift status shared longer ago than this\n(or on an earlier day) says when it is from, \"as of 11:42 AM\" or\n\"as of yesterday\", beside the open counts and on a run's card.\n"
+            "description": "Web map (0.9.18). Run and lift status shared longer ago than this\n(or on an earlier day) says when it is from, \"as of 11:42 AM\" or\n\"as of yesterday\", beside the open counts and on a run's card.\n"
           }
         }
       },
@@ -4252,7 +4537,7 @@
               "walk",
               "hop"
             ],
-            "description": "`walk` and `hop` (0.9.4): getting across the ski area under the\nrider's own power. A walk is steady slow progress (about 1.5 to 6\nkm/h) on flat, gentle or uphill ground, or at walking pace down a\ngroomer. A hop is the same kind of slow stretch with many short\nairs from the phone's jump detection (a snowboarder hopping the\nboard across flat snow). Phones listen for jumps from\n`jump_min_speed_mps` (0.9.7) and count shorter airs below\n`move_speed_mps` (`hop_min_airtime_ms`); phones older than 0.9.7\nonly listen at `move_speed_mps` or faster, so their slower\nhopping comes out as a walk.\nBoth last a couple of minutes or more and cover over a hundred\nmeters, and only happen on the ski area itself: a walk through the\nvillage stays `idle`. A slow sideslip down a run, an ordinary slow\nrun and a wait in a lift line are never a walk or a hop. Neither\nhas `osm_id`, `name` or `difficulty`. Clients that do not know a\ntype show it like `idle`.\n"
+            "description": "`walk` and `hop` (0.9.4): getting across the ski area under the\nrider's own power. A walk is steady slow progress (about 1.5 to 6\nkm/h) on flat, gentle or uphill ground, or at walking pace down a\ngroomer. A hop is the same kind of slow stretch with many short\nairs from the phone's jump detection (a snowboarder hopping the\nboard across flat snow). Phones listen for jumps from\n`jump_min_speed_mps` (0.9.7) and count shorter airs below\n`move_speed_mps` (`hop_min_airtime_ms`); phones older than 0.9.7\nonly listen at `move_speed_mps` or faster, so their slower\nhopping comes out as a walk.\nBoth last half a minute or more and cover a few tens of meters\n(0.9.17; before that a couple of minutes and over a hundred\nmeters), so a short skate or walk from the bottom of a run to the\nnext lift shows. They only happen on the ski area itself and out\nof doors: a walk through the village, or up the stairs inside a\nlodge on the mountain (a building in the resort package's `town`\nmap), stays `idle`; walking out of a lift station built into a\nlodge, just off the lift, is a walk. A slow sideslip down a run, an ordinary slow\nrun and a wait in a lift line are never a walk or a hop. Neither\nhas `osm_id`, `name` or `difficulty`. Clients that do not know a\ntype show it like `idle`.\nA `run` (0.9.17) may be short and slow: a beginner's lap of 30 m\n(100 ft) of descent or more counts, even mostly at walking pace\nand stopping every few meters, once part of it is faster than\nwalking; laps one after another are separate runs.\n"
           },
           "start": {
             "$ref": "#/components/schemas/TimeMs"
@@ -4265,20 +4550,35 @@
               "string",
               "null"
             ],
-            "description": "Matched feature in the resort package."
+            "description": "Matched feature in the resort package. For a run that went down\nmore than one trail (0.9.17), the trail it skied the most of\n(distance, and drop counted extra), so the same run on another\nday has the same `osm_id`.\n"
           },
           "name": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The lift's name, or the run's. A run that went down more than one\nnamed trail (0.9.17) lists them in the order skied, joined with\n\", then \" (\"Bear Tree, then Ski School Ledges\"); `trails` has\nthem one by one.\n"
           },
           "difficulty": {
             "type": [
               "string",
               "null"
             ],
-            "description": "OSM piste:difficulty of the matched run."
+            "description": "OSM piste:difficulty of the matched run (the trail `osm_id` names)."
+          },
+          "trails": {
+            "type": "array",
+            "description": "Runs only (0.9.17): the mapped trails the run went down, in the\norder skied, each one the rider spent a good part of the run on\n(a few seconds across another trail does not count). One entry\nwhen it stayed on one trail; empty when no trail matched. Absent\non other types and on days processed before 0.9.17.\n",
+            "items": {
+              "$ref": "#/components/schemas/RunTrail"
+            }
+          },
+          "stops": {
+            "type": "array",
+            "description": "Runs only (0.9.17): every time the rider stood still for 15 s or\nmore partway down, in order, from the moment they stopped to the\nmoment they set off again (slower than 0.5 m/s counts as stopped,\n1 m/s again as moving). Empty when they went all the way down\nwithout stopping; stops before setting off or after reaching the\nbottom are not part of the run. Absent on other types and on days\nprocessed before 0.9.17.\n",
+            "items": {
+              "$ref": "#/components/schemas/RunStop"
+            }
           },
           "vertical_m": {
             "type": "number",
@@ -4289,6 +4589,59 @@
           },
           "top_speed_mps": {
             "type": "number"
+          }
+        }
+      },
+      "RunTrail": {
+        "type": "object",
+        "description": "One trail a run went down (0.9.17).",
+        "required": [
+          "osm_id",
+          "name",
+          "difficulty",
+          "start"
+        ],
+        "properties": {
+          "osm_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The trail in the resort package."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null for an unnamed trail (a connector)."
+          },
+          "difficulty": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OSM piste:difficulty."
+          },
+          "start": {
+            "$ref": "#/components/schemas/TimeMs",
+            "description": "When the run got onto this trail; the first one starts with the run."
+          }
+        }
+      },
+      "RunStop": {
+        "type": "object",
+        "description": "One stop partway down a run (0.9.17).",
+        "required": [
+          "start",
+          "end"
+        ],
+        "properties": {
+          "start": {
+            "$ref": "#/components/schemas/TimeMs"
+          },
+          "end": {
+            "$ref": "#/components/schemas/TimeMs"
           }
         }
       },
@@ -4323,7 +4676,7 @@
           },
           "named_runs": {
             "type": "array",
-            "description": "Distinct run names in the order first skied.",
+            "description": "Distinct trail names in the order first skied (a run down two trails adds both; 0.9.17).",
             "items": {
               "type": "string"
             }
@@ -5093,7 +5446,7 @@
       },
       "ResortStatus": {
         "type": "object",
-        "description": "The newest shared status, with each entry matched to the resort map:\n`osm_ids` are the runs.geojson / lifts.geojson features with that name\n(segment suffixes such as \" - Upper\" and lift numbers such as \"#38\"\nare ignored when matching). An entry with no `osm_ids` is shown in\nlists but not on the map.\n\nLifts the names leave unmatched are matched by number (0.9.16): \"#12\"\non the page is the map lift whose `ref` is 12, when exactly one is.\nAfter that, a lift left alone on both sides in one area of the page\n(the page's `area`, placed on the map by its nearest matched lift)\npairs up when it is the only one of its kind there (a carpet with\nthe one unnamed magic carpet). Anything less certain stays\nunmatched.\n\nWhen the page lists a run in parts (\"X - Upper\", \"X - Lower\", also\n\"X - Upper Middle\" and \"X - Lower Middle\") and the map has it as one\nrun \"X\" drawn in several pieces, each part gets the pieces of its\nshare of the run, top to bottom, so only the open part shows as open.\nA feature can still be named by more than one entry: it is then open\nif any of them is open, and a lift takes the most open status (open,\nhold, scheduled, closed, unknown). Every client reads it this way, so\nthe map and a run's card agree.\n",
+        "description": "The newest shared status, with each entry matched to the resort map:\n`osm_ids` are the runs.geojson / lifts.geojson features with that name\n(segment suffixes such as \" - Upper\" and lift numbers such as \"#38\"\nare ignored when matching). An entry with no `osm_ids` is shown in\nlists but not on the map.\n\nLifts the names leave unmatched are matched by number (0.9.18): \"#12\"\non the page is the map lift whose `ref` is 12, when exactly one is.\nAfter that, a lift left alone on both sides in one area of the page\n(the page's `area`, placed on the map by its nearest matched lift)\npairs up when it is the only one of its kind there (a carpet with\nthe one unnamed magic carpet). Anything less certain stays\nunmatched.\n\nWhen the page lists a run in parts (\"X - Upper\", \"X - Lower\", also\n\"X - Upper Middle\" and \"X - Lower Middle\") and the map has it as one\nrun \"X\" drawn in several pieces, each part gets the pieces of its\nshare of the run, top to bottom, so only the open part shows as open.\nA feature can still be named by more than one entry: it is then open\nif any of them is open, and a lift takes the most open status (open,\nhold, scheduled, closed, unknown). Every client reads it this way, so\nthe map and a run's card agree.\n",
         "required": [
           "resort_id",
           "source_time",
@@ -5198,7 +5551,7 @@
           },
           "area_closed": {
             "type": "object",
-            "description": "0.9.16. Map runs and lifts that no entry names (bowls, glades,\nunnamed connectors, lifts the page leaves out) but that lie in a\npart of the mountain the page says is shut: every matched run and\nlift within about 100 m of them is closed, and so is everything\nthe page lists in those areas (`area`; without areas, the nearby\nones alone decide). Clients draw them, and show them on a card,\nas closed. A feature near anything open, or with nothing matched\nnear it, is left out. Absent when there is no map to match.\n",
+            "description": "0.9.18. Map runs and lifts that no entry names (bowls, glades,\nunnamed connectors, lifts the page leaves out) but that lie in a\npart of the mountain the page says is shut: every matched run and\nlift within about 100 m of them is closed, and so is everything\nthe page lists in those areas (`area`; without areas, the nearby\nones alone decide). Clients draw them, and show them on a card,\nas closed. A feature near anything open, or with nothing matched\nnear it, is left out. Absent when there is no map to match.\n",
             "required": [
               "runs",
               "lifts"

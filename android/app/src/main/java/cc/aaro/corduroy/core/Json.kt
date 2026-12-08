@@ -100,6 +100,8 @@ object Json {
             awayRoadIntervalMs = o.optLong("away_road_interval_ms", d.awayRoadIntervalMs).coerceAtLeast(5_000),
             awayRoadSpeedMps = o.optDouble("away_road_speed_mps", d.awayRoadSpeedMps).takeIf { it.isFinite() && it > 0 } ?: d.awayRoadSpeedMps,
             awayNearKm = o.optDouble("away_near_km", d.awayNearKm).takeIf { it.isFinite() && it >= 0 } ?: d.awayNearKm,
+            heightRecentS = o.optLong("height_recent_s", d.heightRecentS).coerceAtLeast(1),
+            motion = MotionSettings.from(o),
         )
     }
 
@@ -142,6 +144,7 @@ object Json {
         p.fault?.let { put("fault", it.wire) }
         p.resortId?.let { put("resort_id", it) }
         p.fix?.let { put("fix", point(it)) }
+        p.pressure?.let { put("pressure", JSONObject().apply { put("t", it.t); put("p", it.p) }) }
         val off = p.fix == null && (p.state == TrackerState.WAITING || p.state == TrackerState.STOPPED)
         when {
             !off -> Unit

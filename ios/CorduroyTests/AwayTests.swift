@@ -1,5 +1,9 @@
-@testable import CorduroyCore
 import XCTest
+#if SWIFT_PACKAGE
+@testable import CorduroyCore
+#else
+@testable import Corduroy
+#endif
 
 /// Away pings (contract 0.9.4).
 final class AwayTests: XCTestCase {

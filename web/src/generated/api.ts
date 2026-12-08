@@ -953,6 +953,107 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/motion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Declare one raw motion file and learn how much of it the server has (0.9.16).
+         * @description Raw motion: while Riding, phones save the accelerometer, gyroscope
+         *     and barometer to files (see Raw motion under `Tunables`), kept so
+         *     the data can be studied later (wrecks, landings, turns). Nothing is
+         *     shown in the apps or the map.
+         *
+         *     Step 1 of an upload, as for media. Idempotent on `id`: calling it
+         *     again returns how many bytes the server already has, which is how a
+         *     phone resumes. A repeat with a different `bytes` or `sha256`
+         *     returns `409` `spec_conflict`. Step 2: `PATCH /api/motion/{id}` in
+         *     chunks of at most `max_chunk_bytes`.
+         *
+         *     The server keeps each complete file as it came, in its data folder
+         *     (never the database):
+         *     `motion/<rider name>/<device id>/<date>/<start>_<id8>.hmot.gz`,
+         *     where `<date>` is the local date of `start` in the timezone of
+         *     `resort_id` (UTC when it is absent or unknown), `<start>` is `start`
+         *     in UTC (`20261207T160500Z`) and `<id8>` the first 8 characters of
+         *     `id`. Files are readable by every user on the host. A `README.md`
+         *     in `motion/` describes the format.
+         *
+         *     **File format (`.hmot.gz`, version 1).** gzip: one or more gzip
+         *     members back to back (phones close a member every 30 seconds or
+         *     so, so a file cut short still reads up to there); `zcat` and
+         *     Python's `gzip` read them as one stream. Decompressed, all numbers
+         *     little-endian:
+         *
+         *     1. The 8 ASCII bytes `HESHMOT1`, a u32 length `n`, then `n` bytes
+         *        of UTF-8 JSON, the header: `format` (`hesh-motion`), `version`
+         *        (1), `id`, `recording` (a UUID shared by the files of one
+         *        stretch of Riding), `seq` (0, 1, 2... within it), `t0` (UTC ms
+         *        when the file began; every record's time counts from it),
+         *        `platform`, `app`, `device`
+         *        (the phone model), `resort_id`, `records` (the byte size of
+         *        each record kind including its kind byte, keyed by kind as a
+         *        string, so a reader can skip kinds it does not know), and
+         *        `accel`, `gyro`, `baro`: each an object with `hz` (the rate
+         *        kept), `scale`, `unit`, and what the phone says about the
+         *        sensor (`name`, `vendor`, `range`, `resolution`), or null when
+         *        not recorded.
+         *     2. Records to the end of the stream, each a u8 kind and then:
+         *        - kind 1, accelerometer (11 bytes): i32 `dt`, i16 `x`, `y`,
+         *          `z`. Times `accel.scale`: m/s², gravity included, in the
+         *          phone's axes (x to the right, y up the screen, z out of the
+         *          screen; a phone lying face up reads z = +9.81). iPhone values
+         *          are converted to this.
+         *        - kind 2, gyroscope (11 bytes): i32 `dt`, i16 `x`, `y`, `z`.
+         *          Times `gyro.scale`: rad/s, counter-clockwise positive about
+         *          each axis.
+         *        - kind 3, barometer (9 bytes): i32 `dt`, f32 hPa.
+         *
+         *        `dt` is in tenths of a millisecond from `t0`: a record's UTC
+         *        time is `t0 + dt / 10` ms, the same clock as track points. It
+         *        may be a little below 0: phones get sensor readings in batches,
+         *        so a file can begin with readings taken just before it opened.
+         *        Records of one kind are in time order; different kinds may
+         *        interleave a few seconds out of order. The i16 values stop at
+         *        ±32767, which `scale` puts at the sensor's own range.
+         */
+        post: operations["createMotionFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/motion/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Append one chunk of a motion file (0.9.16).
+         * @description As for media: `Upload-Offset` must equal the bytes the server
+         *     already has, else `409` with the right offset in the same header.
+         *     Chunks are at most `max_chunk_bytes`. The chunk that reaches the
+         *     declared size completes the file; it is checked against `sha256`.
+         */
+        patch: operations["uploadMotionChunk"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -993,6 +1094,36 @@ export interface components {
             worst_ms: number;
             /** @description Times the page was blocked for 50 ms or more. */
             long_tasks: number;
+        };
+        /** @description One raw motion file (0.9.16). See `POST /api/motion`. */
+        MotionFileCreate: {
+            id: components["schemas"]["Id"];
+            start: components["schemas"]["TimeMs"];
+            /** @description When the file's last record was taken, if known. */
+            end?: components["schemas"]["TimeMs"];
+            /**
+             * Format: int64
+             * @description Size of the file on the phone (gzip).
+             */
+            bytes: number;
+            /** @description Checked when the last chunk lands. */
+            sha256: string;
+            /** @description The session resort while it was recorded; its timezone picks the date folder. */
+            resort_id?: components["schemas"]["Id"];
+        };
+        MotionUpload: {
+            id: components["schemas"]["Id"];
+            /**
+             * Format: int64
+             * @description Bytes received so far.
+             */
+            offset: number;
+            /**
+             * Format: int64
+             * @description Declared size.
+             */
+            bytes: number;
+            complete: boolean;
         };
         /** Format: uuid */
         Id: string;
@@ -1269,7 +1400,7 @@ export interface components {
          *     `piste:difficulty`), `piste:grooming`. Absent keys are omitted.
          *
          *     `lifts`: lifts.geojson, a FeatureCollection of LineString. Properties:
-         *     `osm_id`, `name`, `aerialway`, `ref` (0.9.16: the lift's number on
+         *     `osm_id`, `name`, `aerialway`, `ref` (0.9.18: the lift's number on
          *     the resort's own map, OSM `ref`, e.g. "12"; packages built earlier
          *     have none).
          *
@@ -1590,6 +1721,24 @@ export interface components {
          *       two). Only full-size photos and videos wait for wifi; the rider's
          *       one cell toggle ("Upload photos and videos over cell") lets them go
          *       over cell too.
+         *     - **Raw motion (0.9.16):** while Riding, and not while `low_power`,
+         *       the phone saves its accelerometer (`motion_accel_hz`), gyroscope
+         *       (`motion_gyro_hz`, where it has one) and barometer
+         *       (`motion_baro_hz`, where it has one) to files of at most
+         *       `motion_chunk_s` seconds each, in the format described under
+         *       `POST /api/motion`. A rate of 0 leaves that sensor out; all three
+         *       at 0 records nothing. A phone whose config has no
+         *       `motion_accel_hz` (a server older than 0.9.16, which has nowhere
+         *       to keep the files) records nothing. The phone sends the files as
+         *       it sends full-size photos and videos: on wifi, or on cell when
+         *       the rider's cell toggle is on, and only once track points, events
+         *       and photo previews are sent, never ahead of them. With
+         *       `motion_upload` 0 it keeps them. It keeps at most
+         *       `motion_phone_max_mb` of unsent files, dropping the oldest first,
+         *       and records nothing new while the phone has less free space than
+         *       that. A file is deleted from the phone once the server has all of
+         *       it, or when the server refuses it for good. Nothing is shown on
+         *       screen.
          */
         Tunables: {
             /**
@@ -1926,7 +2075,37 @@ export interface components {
             /** @default 8388608 */
             max_chunk_bytes: number;
             /**
-             * @description Web map (0.9.16). Run and lift status shared longer ago than this
+             * @description Raw motion (0.9.16): accelerometer samples per second kept while Riding; 0 leaves it out. See Raw motion above.
+             * @default 50
+             */
+            motion_accel_hz: number;
+            /**
+             * @description Raw motion (0.9.16): gyroscope samples per second; 0 leaves it out.
+             * @default 50
+             */
+            motion_gyro_hz: number;
+            /**
+             * @description Raw motion (0.9.16): barometer readings per second; 0 leaves it out. iPhone gives about one a second whatever this says.
+             * @default 10
+             */
+            motion_baro_hz: number;
+            /**
+             * @description Raw motion (0.9.16): one file covers at most this long.
+             * @default 300
+             */
+            motion_chunk_s: number;
+            /**
+             * @description Raw motion (0.9.16): 1 sends the files (wifi, or cell with the toggle); 0 keeps them on the phone.
+             * @default 1
+             */
+            motion_upload: number;
+            /**
+             * @description Raw motion (0.9.16): most unsent motion files a phone keeps, in MB (millions of bytes); also the least free space it needs to record.
+             * @default 300
+             */
+            motion_phone_max_mb: number;
+            /**
+             * @description Web map (0.9.18). Run and lift status shared longer ago than this
              *     (or on an earlier day) says when it is from, "as of 11:42 AM" or
              *     "as of yesterday", beside the open counts and on a run's card.
              * @default 5400
@@ -2238,26 +2417,80 @@ export interface components {
              *     `move_speed_mps` (`hop_min_airtime_ms`); phones older than 0.9.7
              *     only listen at `move_speed_mps` or faster, so their slower
              *     hopping comes out as a walk.
-             *     Both last a couple of minutes or more and cover over a hundred
-             *     meters, and only happen on the ski area itself: a walk through the
-             *     village stays `idle`. A slow sideslip down a run, an ordinary slow
+             *     Both last half a minute or more and cover a few tens of meters
+             *     (0.9.17; before that a couple of minutes and over a hundred
+             *     meters), so a short skate or walk from the bottom of a run to the
+             *     next lift shows. They only happen on the ski area itself and out
+             *     of doors: a walk through the village, or up the stairs inside a
+             *     lodge on the mountain (a building in the resort package's `town`
+             *     map), stays `idle`; walking out of a lift station built into a
+             *     lodge, just off the lift, is a walk. A slow sideslip down a run, an ordinary slow
              *     run and a wait in a lift line are never a walk or a hop. Neither
              *     has `osm_id`, `name` or `difficulty`. Clients that do not know a
              *     type show it like `idle`.
+             *     A `run` (0.9.17) may be short and slow: a beginner's lap of 30 m
+             *     (100 ft) of descent or more counts, even mostly at walking pace
+             *     and stopping every few meters, once part of it is faster than
+             *     walking; laps one after another are separate runs.
              * @enum {string}
              */
             type: "run" | "lift" | "idle" | "walk" | "hop";
             start: components["schemas"]["TimeMs"];
             end: components["schemas"]["TimeMs"];
-            /** @description Matched feature in the resort package. */
+            /**
+             * @description Matched feature in the resort package. For a run that went down
+             *     more than one trail (0.9.17), the trail it skied the most of
+             *     (distance, and drop counted extra), so the same run on another
+             *     day has the same `osm_id`.
+             */
             osm_id?: string | null;
+            /**
+             * @description The lift's name, or the run's. A run that went down more than one
+             *     named trail (0.9.17) lists them in the order skied, joined with
+             *     ", then " ("Bear Tree, then Ski School Ledges"); `trails` has
+             *     them one by one.
+             */
             name?: string | null;
-            /** @description OSM piste:difficulty of the matched run. */
+            /** @description OSM piste:difficulty of the matched run (the trail `osm_id` names). */
             difficulty?: string | null;
+            /**
+             * @description Runs only (0.9.17): the mapped trails the run went down, in the
+             *     order skied, each one the rider spent a good part of the run on
+             *     (a few seconds across another trail does not count). One entry
+             *     when it stayed on one trail; empty when no trail matched. Absent
+             *     on other types and on days processed before 0.9.17.
+             */
+            trails?: components["schemas"]["RunTrail"][];
+            /**
+             * @description Runs only (0.9.17): every time the rider stood still for 15 s or
+             *     more partway down, in order, from the moment they stopped to the
+             *     moment they set off again (slower than 0.5 m/s counts as stopped,
+             *     1 m/s again as moving). Empty when they went all the way down
+             *     without stopping; stops before setting off or after reaching the
+             *     bottom are not part of the run. Absent on other types and on days
+             *     processed before 0.9.17.
+             */
+            stops?: components["schemas"]["RunStop"][];
             /** @description Descent for runs, climb for lifts (about 0 for a ride down), climb for walks and hops (0 on flat or downhill ground; 0.9.4), 0 for idle. */
             vertical_m: number;
             distance_m: number;
             top_speed_mps: number;
+        };
+        /** @description One trail a run went down (0.9.17). */
+        RunTrail: {
+            /** @description The trail in the resort package. */
+            osm_id: string | null;
+            /** @description Null for an unnamed trail (a connector). */
+            name: string | null;
+            /** @description OSM piste:difficulty. */
+            difficulty: string | null;
+            /** @description When the run got onto this trail; the first one starts with the run. */
+            start: components["schemas"]["TimeMs"];
+        };
+        /** @description One stop partway down a run (0.9.17). */
+        RunStop: {
+            start: components["schemas"]["TimeMs"];
+            end: components["schemas"]["TimeMs"];
         };
         /**
          * @description Day totals for one rider. `vertical_m`, `distance_m` and
@@ -2272,7 +2505,7 @@ export interface components {
             distance_m: number;
             top_speed_mps: number;
             run_count: number;
-            /** @description Distinct run names in the order first skied. */
+            /** @description Distinct trail names in the order first skied (a run down two trails adds both; 0.9.17). */
             named_runs: string[];
             biggest_air_ms: number | null;
             /**
@@ -2695,7 +2928,7 @@ export interface components {
          *     are ignored when matching). An entry with no `osm_ids` is shown in
          *     lists but not on the map.
          *
-         *     Lifts the names leave unmatched are matched by number (0.9.16): "#12"
+         *     Lifts the names leave unmatched are matched by number (0.9.18): "#12"
          *     on the page is the map lift whose `ref` is 12, when exactly one is.
          *     After that, a lift left alone on both sides in one area of the page
          *     (the page's `area`, placed on the map by its nearest matched lift)
@@ -2741,7 +2974,7 @@ export interface components {
                 osm_ids: string[];
             }[];
             /**
-             * @description 0.9.16. Map runs and lifts that no entry names (bowls, glades,
+             * @description 0.9.18. Map runs and lifts that no entry names (bowls, glades,
              *     unnamed connectors, lifts the page leaves out) but that lie in a
              *     part of the mountain the page says is shut: every matched run and
              *     lift within about 100 m of them is closed, and so is everything
@@ -4195,6 +4428,124 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             413: components["responses"]["TooLarge"];
             422: components["responses"]["Invalid"];
+        };
+    };
+    createMotionFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MotionFileCreate"];
+            };
+        };
+        responses: {
+            /** @description Declared (or already declared, or already complete). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MotionUpload"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Declared differently before (`spec_conflict`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description This device's files for that date have reached the server's
+             *     daily limit (`too_large`). Final: drop the file.
+             */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["Invalid"];
+            /**
+             * @description The server is short of space for motion files (`server_error`).
+             *     Keep the file and try again later.
+             */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    uploadMotionChunk: {
+        parameters: {
+            query?: never;
+            header: {
+                "Upload-Offset": number;
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Chunk stored. */
+            200: {
+                headers: {
+                    "Upload-Offset": components["headers"]["UploadOffset"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MotionUpload"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Not declared by this rider (`not_found`). Declare it again. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Offset mismatch (`offset_mismatch`). The header carries the server's offset. */
+            409: {
+                headers: {
+                    "Upload-Offset": components["headers"]["UploadOffset"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            413: components["responses"]["TooLarge"];
+            /** @description Checksum mismatch on completion (`checksum_mismatch`). The file is reset to offset 0. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
 }

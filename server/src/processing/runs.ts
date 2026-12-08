@@ -29,6 +29,8 @@ export interface TravelInput {
   hops: number[];
   /** Per grid cell: 1 on the ski area, 0 off it, -1 unknown. Null: no boundary to judge by. */
   onArea: Int8Array | null;
+  /** Per grid cell: 1 inside a building (a lodge), where moving about is no walk (contract 0.9.17). Null: no buildings known. */
+  indoors?: Uint8Array | null;
 }
 
 const NO_TRAVEL: TravelInput = { hops: [], onArea: null };
@@ -143,6 +145,7 @@ function labelBlock(g: Grid, a: number, b: number, prevRide: Ride | null, nextRi
 
   const isRun = new Uint8Array(n);
   // Laps back to a short lift: never re-judged as a walk.
+  // A beginner's slow descent too (slowDescents): its walking pace is the run.
   const lapCells = new Uint8Array(n);
   for (const [s0, e0] of groups) {
     let s = s0;
@@ -200,12 +203,22 @@ function labelBlock(g: Grid, a: number, b: number, prevRide: Ride | null, nextRi
       if (lap) lapCells[j] = 1;
     }
   }
+  for (const [s, e] of slowDescents(g, a, b, st, prevRide)) {
+    let free = true;
+    for (let j = s; j <= e; j++) if (isRun[j]) free = false;
+    if (!free) continue;
+    for (let j = s; j <= e; j++) {
+      isRun[j] = 1;
+      lapCells[j] = 1;
+      real[a + j] = 1;
+    }
+  }
   if (!isRun.includes(1)) {
     shuttleLap(g, a, b, prevRide, nextRide, isRun);
     lapCells.set(isRun);
   }
 
-  const label = markTravel(g, a, st, isRun, lapCells, prevRide, travel);
+  const label = markTravel(g, a, st, isRun, lapCells, prevRide, nextRide, travel);
 
   // Assemble, folding short stops at the block's ends into the run beside them.
   const segs: CellSeg[] = [];
@@ -346,6 +359,89 @@ function movingSeconds(g: Grid, k0: number, k1: number, st: Uint8Array, a: numbe
   return c * g.stepS;
 }
 
+/**
+ * A beginner's runs: too slow and stop-start to be told as moving (much of
+ * it at walking pace, a few meters at a time, with a phone whose positions
+ * wander more than the rider moves), but going steadily downhill by the
+ * barometer. Each is a descent of at least RUN_MIN_DROP (or the bunny-hill
+ * share of the lift before) in at most SLOW_RUN_MAX_S, never climbing back
+ * more than SLOW_RUN_MAX_RISE, ending SLOW_RUN_MIN_DISP m or more from where it
+ * began, with at least SLOW_RUN_FAST_S faster than anyone walks (V_SKI).
+ * Returns block-relative cell ranges.
+ */
+function slowDescents(g: Grid, a: number, b: number, st: Uint8Array, prevRide: Ride | null): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  let minDrop: number = P.RUN_MIN_DROP;
+  if (prevRide && prevRide.dir > 0 && Number.isFinite(prevRide.m.climb)) minDrop = Math.min(P.RUN_MIN_DROP, Math.max(byQ(P.RUN_MIN_DROP_FLOOR, 2), P.RUN_REL_DROP * prevRide.m.climb));
+  // A phone's barometer jumps a meter or two from fix to fix: go by the
+  // median over SLOW_RUN_SMOOTH_S.
+  const z = new Float64Array(b - a + 1).fill(NaN);
+  const half = Math.max(1, Math.round(P.SLOW_RUN_SMOOTH_S / 2 / g.stepS));
+  const w = Math.max(1, Math.round(P.SLOW_RUN_STALL_S / g.stepS));
+  const win: number[] = [];
+  for (let k = a; k <= b; k++) {
+    if (g.zq[k] !== 2 || Number.isNaN(g.z[k]) || st[k - a] === V) continue;
+    win.length = 0;
+    for (let j = Math.max(a, k - half); j <= Math.min(b, k + half); j++) if (g.zq[j] === 2 && !Number.isNaN(g.z[j])) win.push(g.z[j]);
+    z[k - a] = median(win);
+  }
+  const close = (top: number, bot: number) => {
+    if (top < 0 || bot <= top || !(z[top] - z[bot] >= minDrop)) return;
+    // Where the descent really starts and ends: where it leaves the top and
+    // starts going down, and where it reaches the bottom.
+    let s = top;
+    while (s + 1 < bot && z[s + 1] >= z[top] - P.SLOW_RUN_EDGE_M) s++;
+    // After a long stop on the way, it starts again if what follows is a
+    // run on its own; a beginner's one long rest stays part of it.
+    for (let i = bot; i - w >= s; i--) {
+      if (z[i - w] - z[i] < P.SLOW_RUN_STALL_DROP) {
+        if (z[i] - z[bot] >= minDrop) s = i;
+        break;
+      }
+    }
+    while (s + 1 < bot && !(g.vz[a + s] <= -P.SLOW_RUN_VZ)) s++;
+    let e = bot;
+    while (e - 1 > s && z[e - 1] <= z[bot] + P.SLOW_RUN_EDGE_M) e--;
+    while (e - 1 > s && !(g.vz[a + e] <= -P.SLOW_RUN_VZ)) e--;
+    const k0 = a + s;
+    const k1 = a + e;
+    if ((g.tc[k1] - g.tc[k0]) / 1000 > P.SLOW_RUN_MAX_S) return;
+    if (Math.hypot(g.x[k1] - g.x[k0], g.y[k1] - g.y[k0]) < P.SLOW_RUN_MIN_DISP) return;
+    let fast = 0;
+    for (let k = k0; k <= k1; k++) if (g.kind[k] === OBS && cellSpeedOf(g, k) >= P.V_SKI) fast++;
+    if (fast * g.stepS < P.SLOW_RUN_FAST_S) return;
+    out.push([s, e]);
+  };
+  let top = -1;
+  let bot = -1;
+  for (let i = 0; i < z.length; i++) {
+    if (Number.isNaN(z[i])) {
+      close(top, bot);
+      top = bot = -1;
+      continue;
+    }
+    if (top < 0 || (bot < 0 && z[i] >= z[top])) {
+      top = i;
+      continue;
+    }
+    if (bot < 0 || z[i] < z[bot]) {
+      if (z[i] < z[top]) bot = i;
+      continue;
+    }
+    if (z[i] > z[bot] + P.SLOW_RUN_MAX_RISE) {
+      close(top, bot);
+      top = i;
+      bot = -1;
+    }
+  }
+  close(top, bot);
+  return out;
+}
+
+function cellSpeedOf(g: Grid, k: number): number {
+  return Number.isFinite(g.dop[k]) ? g.dop[k] : g.vh[k];
+}
+
 function hasVehicleBetween(st: Uint8Array, from: number, to: number): boolean {
   for (let i = from + 1; i < to; i++) if (st[i] === V) return true;
   return false;
@@ -440,7 +536,7 @@ const T_BREAK = 3;
  * is carved out of it; what is left of the run must still qualify on its own.
  * Returns each cell's label (idle, run, walk, hop).
  */
-function markTravel(g: Grid, a: number, st: Uint8Array, isRun: Uint8Array, lapCells: Uint8Array, prevRide: Ride | null, travel: TravelInput): Uint8Array {
+function markTravel(g: Grid, a: number, st: Uint8Array, isRun: Uint8Array, lapCells: Uint8Array, prevRide: Ride | null, nextRide: Ride | null, travel: TravelInput): Uint8Array {
   const n = st.length;
   const step = g.stepS;
   const label = new Uint8Array(n);
@@ -499,7 +595,7 @@ function markTravel(g: Grid, a: number, st: Uint8Array, isRun: Uint8Array, lapCe
       while (ps <= pe && cls[ps] !== T_SLOW) ps++;
       while (pe >= ps && cls[pe] !== T_SLOW) pe--;
       if (ps <= pe) {
-        const kind = judgeTravel(g, a, ps, pe, cls, travel);
+        const kind = judgeTravel(g, a, ps, pe, cls, travel, prevRide !== null, nextRide !== null, n);
         if (kind) {
           let inRun = false;
           for (let j = ps; j <= pe; j++) if (label[j] === L_RUN) inRun = true;
@@ -526,7 +622,7 @@ function markTravel(g: Grid, a: number, st: Uint8Array, isRun: Uint8Array, lapCe
 }
 
 /** Is cells s..e of the block (starting and ending slow) a walk, a hop, or neither (0)? */
-function judgeTravel(g: Grid, a: number, s: number, e: number, cls: Uint8Array, travel: TravelInput): number {
+function judgeTravel(g: Grid, a: number, s: number, e: number, cls: Uint8Array, travel: TravelInput, afterRide: boolean, beforeRide: boolean, n: number): number {
   const step = g.stepS;
   const k0 = a + s;
   const k1 = a + e;
@@ -551,19 +647,34 @@ function judgeTravel(g: Grid, a: number, s: number, e: number, cls: Uint8Array, 
     prev = k;
   }
   if (speeds.length * step < P.TRAVEL_MIN_MOVING_S) return 0;
+  // Getting about a lodge (up the stairs, out onto the deck, in from the
+  // snow) is part of the break. A lift station built into a lodge is the
+  // exception: walking out of it just off the lift, or into it to board, is
+  // a walk.
+  if (travel.indoors) {
+    const fromLift = afterRide && s * step <= P.TRAVEL_STATION_S;
+    const toLift = beforeRide && (n - 1 - e) * step <= P.TRAVEL_STATION_S;
+    if (travel.indoors[k0] && !fromLift) return 0;
+    if (travel.indoors[k1] && !toLift) return 0;
+  }
   if (path < P.TRAVEL_MIN_DIST || reach < P.TRAVEL_MIN_REACH) return 0;
   if (on + off > 0 && on < P.TRAVEL_ON_AREA_SHARE * (on + off)) return 0;
   const q = zQuality(g, k0, k1);
   if (!q) return 0;
   const drop = zNear(g, k0, 2) - zNear(g, k1, 2);
   if (!Number.isFinite(drop)) return 0;
-  const grade = (drop - byQ(P.TRAVEL_DROP_SLACK, q)) / path;
+  // A short stretch (skating to a lift, walking off a gondola) is told from
+  // a slow slide between stops only by the barometer, and must be flatter.
+  const short = speeds.length * step < P.TRAVEL_SHORT_S || path < P.TRAVEL_SHORT_DIST;
+  if (short && q < 2) return 0;
+  const grade = (drop - (short ? P.TRAVEL_SHORT_DROP_SLACK : byQ(P.TRAVEL_DROP_SLACK, q))) / path;
+  const maxGrade = short ? P.TRAVEL_SHORT_MAX_GRADE : P.TRAVEL_MAX_GRADE;
   const v = median(speeds);
   if (v < P.WALK_V_MIN) return 0;
   const hops = countBetween(travel.hops, g.tc[k0] - g.step / 2, g.tc[k1] + g.step / 2);
-  if (grade <= P.TRAVEL_MAX_GRADE && hops >= P.HOP_MIN_JUMPS && hops >= (P.HOP_MIN_PER_MIN * movingCells * step) / 60 && v <= P.HOP_V_MAX) return L_HOP;
-  if (grade <= P.TRAVEL_MAX_GRADE && v <= P.WALK_V_MAX) return L_WALK;
-  if (grade <= P.WALK_DOWN_MAX_GRADE && v >= P.WALK_DOWN_V_MIN && v <= P.WALK_DOWN_V_MAX) return L_WALK;
+  if (grade <= maxGrade && hops >= P.HOP_MIN_JUMPS && hops >= (P.HOP_MIN_PER_MIN * movingCells * step) / 60 && v <= P.HOP_V_MAX) return L_HOP;
+  if (grade <= maxGrade && v <= P.WALK_V_MAX) return L_WALK;
+  if (grade <= P.WALK_DOWN_MAX_GRADE && path >= P.WALK_DOWN_MIN_DIST && v >= P.WALK_DOWN_V_MIN && v <= P.WALK_DOWN_V_MAX) return L_WALK;
   return 0;
 }
 

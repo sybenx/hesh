@@ -1,7 +1,8 @@
 import Foundation
 import UIKit
 
-/// Who this phone is (token, rider, server), the cached tracker config, and the join flow.
+/// Who this phone is (token, rider, server) and the cached tracker config. Joining happens on the
+/// web map's screens; they hand the token over (`joined`).
 @MainActor
 final class AppModel: ObservableObject {
     struct Identity: Codable, Equatable {
@@ -13,12 +14,9 @@ final class AppModel: ObservableObject {
         var groupId: String
         var groupName: String
         var deviceId: String
-        /// The group's colors, kept from the join screen for the "You" screen (nil: joined earlier).
+        /// Kept from earlier versions' join screens, so an identity saved by them still reads.
         var palette: [String]?
-        /// The rider's picture as the server last gave it.
         var avatarUrl: String?
-        /// The group code for "Group code: X" with Copy: the server's (0.8.0), else the one typed
-        /// to join. Nil for a phone that joined before this was kept and talks to an older server.
         var groupCode: String?
     }
 
@@ -36,9 +34,6 @@ final class AppModel: ObservableObject {
     @Published private(set) var configProblem: String?
     @Published private(set) var clockOffsetS: Double?
     @Published private(set) var needsRejoin = false
-    @Published var setupDone: Bool {
-        didSet { defaults.set(setupDone, forKey: Keys.setupDone) }
-    }
     /// "Upload photos and videos over cell" (off by default): only full-size photos and videos
     /// wait for Wi-Fi; the track, events and previews always go as they are made (contract 0.5.2).
     @Published var cellUpload: Bool {
@@ -75,7 +70,6 @@ final class AppModel: ObservableObject {
     }()
 
     private enum Keys {
-        static let setupDone = "setupDone"
         static let cellUpload = "cellUpload"
         static let sharePhotos = "sharePhotos"
         static let pendingDeviceId = "pendingDeviceId"
@@ -88,7 +82,6 @@ final class AppModel: ObservableObject {
         let saved = JSONFile.load(Identity.self, from: paths.identity)
         identity = saved
         serverText = saved?.server ?? UserDefaults.standard.string(forKey: Keys.serverText) ?? ServerAddress.defaultText
-        setupDone = UserDefaults.standard.bool(forKey: Keys.setupDone)
         cellUpload = UserDefaults.standard.bool(forKey: Keys.cellUpload)
         sharePhotos = UserDefaults.standard.object(forKey: Keys.sharePhotos) as? Bool ?? true
         if let cached = JSONFile.load(CachedConfig.self, from: paths.config) {
@@ -98,22 +91,17 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The group's server: the map's address, and where joining on it goes.
     var serverURL: URL? { ServerAddress.normalize(identity?.server ?? serverText) }
-
-    /// "Open the map": the group map in Safari, signed in as this rider.
-    var mapURL: URL? { ServerAddress.mapLink(server: identity?.server ?? serverText, token: identity?.token) }
 
     func api() -> APIClient? {
         guard let id = identity, let url = ServerAddress.normalize(id.server) else { return nil }
         return APIClient(base: url, token: id.token, session: session)
     }
 
-    /// The device id for joining: made once and reused on every retry, so a lost reply never
-    /// leaves a second copy of the rider behind.
-    /// The palette from the last code lookup, kept with the identity at join.
-    private var lookedUpPalette: [String]?
-
-    private var joinDeviceId: String {
+    /// The device id for joining (the map's `deviceId()`): made once and reused on every retry, so
+    /// a lost reply never leaves a second copy of the rider behind.
+    var joinDeviceId: String {
         if let id = defaults.string(forKey: Keys.pendingDeviceId) { return id }
         let id = UUID().uuidString.lowercased()
         defaults.set(id, forKey: Keys.pendingDeviceId)
@@ -233,112 +221,62 @@ final class AppModel: ObservableObject {
 
     // MARK: - Join
 
-    enum JoinError: Error, LocalizedError {
-        case message(String)
-        var errorDescription: String? {
-            if case .message(let m) = self { return m }
-            return nil
-        }
-    }
-
-    private func joinClient() throws -> APIClient {
-        guard let url = ServerAddress.normalize(serverText) else {
-            throw JoinError.message("That server address doesn't look right.")
-        }
-        return APIClient(base: url, token: nil, session: session)
-    }
-
-    func lookup(code: String) async throws -> JoinScreen {
-        let api = try joinClient()
-        do {
-            let screen = try await api.groupForJoin(code: code.trimmingCharacters(in: .whitespacesAndNewlines))
-            defaults.set(serverText, forKey: Keys.serverText)
-            lookedUpPalette = screen.palette.map(\.color)
-            return screen
-        } catch {
-            throw JoinError.message(Self.joinMessage(error))
-        }
-    }
-
-    func joinNew(code: String, name: String, color: String) async throws {
-        try await join(JoinRequest(code: code.trimmingCharacters(in: .whitespacesAndNewlines), deviceId: joinDeviceId,
-                                   deviceName: DeviceInfo.model,
-                                   name: name.trimmingCharacters(in: .whitespacesAndNewlines), color: color))
-    }
-
-    func joinExisting(code: String, riderId: String) async throws {
-        try await join(JoinRequest(code: code.trimmingCharacters(in: .whitespacesAndNewlines), deviceId: joinDeviceId,
-                                   deviceName: DeviceInfo.model, riderId: riderId))
-    }
-
-    private func join(_ req: JoinRequest) async throws {
-        let api = try joinClient()
-        do {
-            let r = try await api.join(req)
-            let id = Identity(server: api.base.absoluteString, token: r.token, riderId: r.rider.id,
-                              riderName: r.rider.name, riderColor: r.rider.color, groupId: r.group.id,
-                              groupName: r.group.name, deviceId: r.deviceId, palette: r.group.palette ?? lookedUpPalette,
-                              avatarUrl: r.rider.avatarUrl, groupCode: r.groupCode ?? req.code)
-            try JSONFile.save(id, to: paths.identity)
-            identity = id
-            needsRejoin = false
-            log.add("join", "joined \(r.group.name) as \(r.rider.name)")
-            await refreshConfig(reason: "join")
-        } catch let e as JoinError {
-            throw e
-        } catch {
-            log.add("join", "failed: \(error)")
-            throw JoinError.message(Self.joinMessage(error))
-        }
-    }
-
-    /// The rider changed on the server (the "You" screen): keep this phone's copy in step.
-    func riderChanged(_ r: Rider, group: String? = nil, palette: [String]? = nil, groupCode: String? = nil) {
-        guard var id = identity, r.id == id.riderId else { return }
-        id.riderName = r.name
-        id.riderColor = r.color
-        id.avatarUrl = r.avatarUrl
-        if let group { id.groupName = group }
-        if let palette, !palette.isEmpty { id.palette = palette }
-        // Null from the server only means it doesn't know the code yet (0.8.0): keep the typed one.
-        if let groupCode, !groupCode.isEmpty { id.groupCode = groupCode }
-        guard id != identity else { return }
+    /// A join on the map's screens worked: keep the token, then read who the rider is.
+    func joined(token: String, riderId: String) async {
+        guard let server = serverURL?.absoluteString else { return }
+        if identity?.token == token && identity?.riderId == riderId && !needsRejoin { return }
+        let id = Identity(server: server, token: token, riderId: riderId, riderName: "", riderColor: "",
+                          groupId: "", groupName: "", deviceId: joinDeviceId)
         do {
             try JSONFile.save(id, to: paths.identity)
         } catch {
-            log.add("you", "could not save the change on this phone: \(error)")
+            log.add("join", "could not save who this phone is: \(error)")
         }
         identity = id
+        needsRejoin = false
+        log.add("join", "joined as \(riderId.prefix(8)) on \(server)")
+        await loadMe()
+        await refreshConfig(reason: "join")
     }
 
-    /// Leave the group on this phone. Points not uploaded yet stay and go up after the next join.
+    /// The rider's name and group as the server has them (Setup's "You're in, Ann", the log).
+    func loadMe() async {
+        guard let api = api() else { return }
+        do {
+            let me = try await api.me()
+            guard var id = identity, me.rider.id == id.riderId else { return }
+            id.riderName = me.rider.name
+            id.riderColor = me.rider.color
+            id.groupId = me.group.id
+            id.groupName = me.group.name
+            id.deviceId = me.deviceId
+            guard id != identity else { return }
+            try? JSONFile.save(id, to: paths.identity)
+            identity = id
+        } catch {
+            if (error as? APIClient.Failure)?.status == 401 { markUnauthorized() }
+            log.add("join", "could not read the rider: \(error)")
+        }
+    }
+
+    /// Sign out on this phone. The caller stops the tracker and deletes what was not sent first.
     func forgetThisPhone() {
         try? FileManager.default.removeItem(at: paths.identity)
         defaults.removeObject(forKey: Keys.pendingDeviceId)
         identity = nil
         needsRejoin = false
-        log.add("join", "left the group on this phone")
+        trackHere = nil
+        log.add("join", "signed out on this phone")
     }
 
-    static func joinMessage(_ error: Error) -> String {
-        guard let e = error as? APIClient.Failure else { return "Something went wrong. Try again." }
-        switch e {
-        case .network:
-            return "Can't reach the server. Check the address and your connection."
-        case .http(let status, let code, let retry):
-            switch (status, code) {
-            case (403, _): return "That code didn't work. Check it and try again."
-            case (409, "name_taken"): return "Someone in the group already has that name."
-            case (409, "color_taken"): return "That color was just taken. Pick another one."
-            case (409, _): return "That name or color is taken."
-            case (429, _):
-                if let retry { return "Too many tries. Try again in \(max(1, retry / 60 + 1)) min." }
-                return "Too many tries. Wait a minute and try again."
-            case (422, _): return "Check the name and color and try again."
-            default: return "The server had a problem (\(status)). Try again."
-            }
-        case .badBody:
-            return "The server answered with something this app can't read. Check the server address."
-        }
+    #if DEBUG
+    /// Simulator test hook (`-CorduroyTestJoin CODE|Name|#color`): join without the map's screens.
+    func testJoin(code: String, name: String, color: String) async throws {
+        guard let url = ServerAddress.normalize(serverText) else { return }
+        let api = APIClient(base: url, token: nil, session: session)
+        let r = try await api.join(JoinRequest(code: code, deviceId: joinDeviceId, deviceName: DeviceInfo.model,
+                                               name: name, color: color))
+        await joined(token: r.token, riderId: r.rider.id)
     }
+    #endif
 }
