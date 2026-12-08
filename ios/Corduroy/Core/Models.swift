@@ -122,6 +122,13 @@ struct Tunables: Codable, Equatable {
     var awayRoadIntervalMs: Int?
     var awayRoadSpeedMps: Double?
     var awayNearKmV: Double?
+    // Optional in the contract (0.9.15): raw motion. All absent from older servers: nothing is recorded.
+    var motionAccelHz: Int?
+    var motionGyroHz: Int?
+    var motionBaroHz: Int?
+    var motionChunkS: Int?
+    var motionUpload: Int?
+    var motionPhoneMaxMb: Int?
 
     enum CodingKeys: String, CodingKey {
         case fixIntervalMs = "fix_interval_ms"
@@ -167,6 +174,12 @@ struct Tunables: Codable, Equatable {
         case awayRoadIntervalMs = "away_road_interval_ms"
         case awayRoadSpeedMps = "away_road_speed_mps"
         case awayNearKmV = "away_near_km"
+        case motionAccelHz = "motion_accel_hz"
+        case motionGyroHz = "motion_gyro_hz"
+        case motionBaroHz = "motion_baro_hz"
+        case motionChunkS = "motion_chunk_s"
+        case motionUpload = "motion_upload"
+        case motionPhoneMaxMb = "motion_phone_max_mb"
     }
 }
 

@@ -60,6 +60,9 @@ final class TrackerController: NSObject, ObservableObject {
     private let manager = CLLocationManager()
     private let activity = CMMotionActivityManager()
     private let jumps = JumpWatcher()
+    /// Raw motion while Riding (0.9.15), on the jump watcher's motion manager.
+    private(set) lazy var motionRecorder = MotionRecorder(dir: paths.dir.appendingPathComponent("motion", isDirectory: true),
+                                                          manager: jumps.motion, log: log)
 
     private var lastSpeed: Double?
     private var lastSpeedAt: Int64?
@@ -177,6 +180,8 @@ final class TrackerController: NSObject, ObservableObject {
         backgroundRefresh = UIApplication.shared.backgroundRefreshStatus
         observeSystem()
         jumps.onJump = { [weak self] j in onMain { self?.jumped(j) } }
+        let recorder = motionRecorder
+        jumps.onSample = { [weak recorder] d in recorder?.accel(d) }
     }
 
     // MARK: - Launch and lifecycle
@@ -886,6 +891,13 @@ final class TrackerController: NSObject, ObservableObject {
             jumps.stop()
             log.add("motion", "jump detection off")
         }
+
+        // Raw motion (0.9.15): while Riding, not while saving battery, when the server asks for it.
+        if machine.state == .riding, !machine.s.lowPower, let m = machine.config?.tunables.motion, m.recordsAnything {
+            motionRecorder.start(m, resortId: machine.s.sessionResort?.resort.id)
+        } else {
+            motionRecorder.stop()
+        }
     }
 
     /// A jump while Riding and moving: a contract `jump` event (`t` is takeoff). Goes up with the
@@ -998,6 +1010,7 @@ final class TrackerController: NSObject, ObservableObject {
         guard !baroOn, CMAltimeter.isRelativeAltitudeAvailable(),
               CMAltimeter.authorizationStatus() == .authorized else { return }
         altimeter.startRelativeAltitudeUpdates(to: .main) { [weak self] data, error in
+            if let data { self?.motionRecorder.pressure(data) }
             let hPa = data.map { $0.pressure.doubleValue * 10 }
             let message = error?.localizedDescription
             onMain {
