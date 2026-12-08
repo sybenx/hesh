@@ -222,8 +222,11 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Make a rider an organizer or not. Organizers only.
+         * Make a rider an organizer or not (organizers only), or set how much they have skied (anyone in the group).
          * @description A group always keeps at least one organizer (`422` `last_organizer`).
+         *     `organizer` needs an organizer's token (`403` otherwise). `level`
+         *     (0.9.20) can be set by anyone in the group, so a parent can set it
+         *     for a child; `null` clears it.
          */
         patch: operations["updateRider"];
         trace?: never;
@@ -271,6 +274,29 @@ export interface paths {
          * @description For test trips. Messages are kept but no longer filed under a trip.
          */
         delete: operations["removeTrip"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trips/{id}/tv-hidden": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * What the TV leaves out of this trip's show (0.9.20). Anyone in the group.
+         * @description Replaces the whole list (`Trip.tv_hidden`). The last one sent wins.
+         *     Only for a trip of the caller's group (`404` otherwise).
+         */
+        put: operations["setTvHidden"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -454,6 +480,50 @@ export interface paths {
          */
         post: operations["postEvents"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Did something new" (0.9.20): a note about a rider, for what no phone can tell.
+         * @description Anyone in the group can write one about any rider of the group (a
+         *     parent about a child: "Rode the chairlift alone"). It is filed under
+         *     the trip and day `rider_id` was riding at `t`; `422` `outside_trip`
+         *     when that rider has no ride day then. Sending the same `id` again
+         *     changes nothing. The day's `notes` has it from then on, and a
+         *     `day_updated` goes out on the stream for that day.
+         */
+        post: operations["postNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a note (0.9.20). Its writer, the rider it is about, or an organizer. */
+        delete: operations["removeNote"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1207,7 +1277,22 @@ export interface components {
              *     skipped, not held). Always sent by servers from 0.9.11.
              */
             moment_alerts?: boolean;
+            /**
+             * @description How much this rider has skied (0.9.20), set by them or anyone in
+             *     the group; `null` until someone says. The TV uses it to tell a
+             *     learner's firsts ("rode the chairlift for the first time") from
+             *     anyone else's, and never shows a learner's top speed. Always sent
+             *     by servers from 0.9.20.
+             */
+            level?: components["schemas"]["RiderLevel"];
         };
+        /**
+         * @description `first_time`: this is their first time on skis or a board (this
+         *     trip). `a_few_times`: they have been a few times. `lots`: they ski or
+         *     ride a lot.
+         * @enum {string|null}
+         */
+        RiderLevel: "first_time" | "a_few_times" | "lots" | null;
         RiderUpdate: {
             name?: string;
             color?: components["schemas"]["Color"];
@@ -1218,6 +1303,7 @@ export interface components {
             share_heart_rate?: boolean;
             /** @description Let me know about big moments (0.9.11). */
             moment_alerts?: boolean;
+            level?: components["schemas"]["RiderLevel"];
         };
         Group: {
             id: components["schemas"]["Id"];
@@ -1350,6 +1436,14 @@ export interface components {
             status: "current" | "past";
             /** @description Only from `GET /api/trips` (0.8.0). One entry per date in `days`, same order. */
             day_info?: components["schemas"]["TripDay"][];
+            /**
+             * @description What the TV leaves out of this trip's show (0.9.20), set with `PUT
+             *     /api/trips/{id}/tv-hidden`: `day:YYYY-MM-DD` for a whole day, else
+             *     a key the clients make for one thing the show would put up (a
+             *     moment's or a photo's id, say). The server keeps them as given.
+             *     Always sent by servers from 0.9.20; empty when nothing is hidden.
+             */
+            tv_hidden?: string[];
         };
         /** @description What one ride day holds, for the day picker ("Save today's 23 photos and videos"). */
         TripDay: {
@@ -2279,6 +2373,30 @@ export interface components {
             low_power?: boolean;
             fault?: components["schemas"]["TrackerFault"];
         };
+        /** @description See `POST /api/notes` (0.9.20). */
+        NoteIn: {
+            id: components["schemas"]["Id"];
+            /** @description Who did it. */
+            rider_id: components["schemas"]["Id"];
+            /** @description When; usually when the note was written. */
+            t: components["schemas"]["TimeMs"];
+            /** @description What they did, in a few words: "Rode the chairlift alone". */
+            text: string;
+        };
+        /**
+         * @description "Did something new" (0.9.20): something a rider did that no phone
+         *     can tell, written by someone in the group. The TV shows it as one of
+         *     the rider's firsts.
+         */
+        Note: {
+            id: components["schemas"]["Id"];
+            /** @description Who did it. */
+            rider_id: components["schemas"]["Id"];
+            /** @description Who wrote it. */
+            author_id: components["schemas"]["Id"];
+            t: components["schemas"]["TimeMs"];
+            text: string;
+        };
         /** @enum {string} */
         MediaKind: "photo" | "video";
         /**
@@ -2779,6 +2897,12 @@ export interface components {
              *     also with `since`. Absent from servers before 0.9.8.
              */
             moments?: components["schemas"]["Moment"][];
+            /**
+             * @description The day's "did something new" notes (0.9.20), in time order.
+             *     Always the whole list, also with `since`. Absent from servers
+             *     before 0.9.20.
+             */
+            notes?: components["schemas"]["Note"][];
             /** @description Segments and stats cover data up to here; later points are raw only. */
             processed_until: components["schemas"]["TimeMs"];
             /**
@@ -2801,7 +2925,8 @@ export interface components {
          *     - `media_removed`: `media_id`. Deleted, or no longer visible to this
          *       connection.
          *     - `message`: `message`.
-         *     - `rider`: `rider`. A rider joined or changed name, color or avatar.
+         *     - `rider`: `rider`. A rider joined or changed name, color, avatar or
+         *       `level` (0.9.20).
          *     - `resort_status`: `resort_id`. Someone shared new run and lift
          *       status; fetch `/api/resorts/{id}/status`.
          *     - `resort` (0.9.0): `resort_id`. A resort was added from a ski area,
@@ -3469,7 +3594,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    organizer: boolean;
+                    organizer?: boolean;
+                    level?: components["schemas"]["RiderLevel"];
                 };
             };
         };
@@ -3534,6 +3660,37 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    setTvHidden: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    keys: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Updated trip. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trip"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
         };
     };
     getTrackerConfig: {
@@ -3704,6 +3861,56 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             422: components["responses"]["Invalid"];
+        };
+    };
+    postNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteIn"];
+            };
+        };
+        responses: {
+            /** @description Stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+        };
+    };
+    removeNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     createMedia: {

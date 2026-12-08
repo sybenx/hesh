@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.9.18
+  version: 0.9.20
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -328,8 +328,12 @@ paths:
     patch:
       tags: [join]
       operationId: updateRider
-      summary: Make a rider an organizer or not. Organizers only.
-      description: A group always keeps at least one organizer (`422` `last_organizer`).
+      summary: Make a rider an organizer or not (organizers only), or set how much they have skied (anyone in the group).
+      description: |
+        A group always keeps at least one organizer (`422` `last_organizer`).
+        `organizer` needs an organizer's token (`403` otherwise). `level`
+        (0.9.20) can be set by anyone in the group, so a parent can set it
+        for a child; `null` clears it.
       security: [{ riderToken: [] }]
       requestBody:
         required: true
@@ -337,9 +341,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [organizer]
+              minProperties: 1
               properties:
                 organizer: { type: boolean }
+                level: { $ref: "#/components/schemas/RiderLevel" }
       responses:
         "200":
           description: Updated.
@@ -407,6 +412,39 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/trips/{id}/tv-hidden:
+    parameters:
+      - $ref: "#/components/parameters/TripId"
+    put:
+      tags: [read]
+      operationId: setTvHidden
+      summary: What the TV leaves out of this trip's show (0.9.20). Anyone in the group.
+      description: |
+        Replaces the whole list (`Trip.tv_hidden`). The last one sent wins.
+        Only for a trip of the caller's group (`404` otherwise).
+      security: [{ riderToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [keys]
+              properties:
+                keys:
+                  type: array
+                  maxItems: 1000
+                  items: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "200":
+          description: Updated trip.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Trip" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
 
   # ---------------------------------------------------------------- tracking
 
@@ -620,6 +658,51 @@ paths:
               schema: { $ref: "#/components/schemas/BatchResult" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "422": { $ref: "#/components/responses/Invalid" }
+
+  /api/notes:
+    post:
+      tags: [tracking]
+      operationId: postNote
+      summary: '"Did something new" (0.9.20): a note about a rider, for what no phone can tell.'
+      description: |
+        Anyone in the group can write one about any rider of the group (a
+        parent about a child: "Rode the chairlift alone"). It is filed under
+        the trip and day `rider_id` was riding at `t`; `422` `outside_trip`
+        when that rider has no ride day then. Sending the same `id` again
+        changes nothing. The day's `notes` has it from then on, and a
+        `day_updated` goes out on the stream for that day.
+      security: [{ riderToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NoteIn" }
+      responses:
+        "200":
+          description: Stored.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Note" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /api/notes/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [tracking]
+      operationId: removeNote
+      summary: Remove a note (0.9.20). Its writer, the rider it is about, or an organizer.
+      security: [{ riderToken: [] }]
+      responses:
+        "204": { description: "Removed." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   # ---------------------------------------------------------------- media
 
@@ -1700,6 +1783,22 @@ components:
             (`PushNote` with tag `moment`), right when it is found, unless
             the moment is their own or they are riding right then (those are
             skipped, not held). Always sent by servers from 0.9.11.
+        level:
+          $ref: "#/components/schemas/RiderLevel"
+          description: |
+            How much this rider has skied (0.9.20), set by them or anyone in
+            the group; `null` until someone says. The TV uses it to tell a
+            learner's firsts ("rode the chairlift for the first time") from
+            anyone else's, and never shows a learner's top speed. Always sent
+            by servers from 0.9.20.
+
+    RiderLevel:
+      type: [string, "null"]
+      enum: [first_time, a_few_times, lots, null]
+      description: |
+        `first_time`: this is their first time on skis or a board (this
+        trip). `a_few_times`: they have been a few times. `lots`: they ski or
+        ride a lot.
 
     RiderUpdate:
       type: object
@@ -1711,6 +1810,7 @@ components:
         compare: { type: boolean, description: "Answer to \"Compare your day with the others?\" (0.9.9)." }
         share_heart_rate: { type: boolean, description: "Share my heart rate with the group (0.9.10)." }
         moment_alerts: { type: boolean, description: "Let me know about big moments (0.9.11)." }
+        level: { $ref: "#/components/schemas/RiderLevel" }
 
     Group:
       type: object
@@ -1878,6 +1978,15 @@ components:
           type: array
           description: Only from `GET /api/trips` (0.8.0). One entry per date in `days`, same order.
           items: { $ref: "#/components/schemas/TripDay" }
+        tv_hidden:
+          type: array
+          description: |
+            What the TV leaves out of this trip's show (0.9.20), set with `PUT
+            /api/trips/{id}/tv-hidden`: `day:YYYY-MM-DD` for a whole day, else
+            a key the clients make for one thing the show would put up (a
+            moment's or a photo's id, say). The server keeps them as given.
+            Always sent by servers from 0.9.20; empty when nothing is hidden.
+          items: { type: string }
 
     TripDay:
       type: object
@@ -2623,6 +2732,30 @@ components:
         low_power: { type: boolean }
         fault: { $ref: "#/components/schemas/TrackerFault" }
 
+    NoteIn:
+      type: object
+      description: See `POST /api/notes` (0.9.20).
+      required: [id, rider_id, t, text]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        rider_id: { $ref: "#/components/schemas/Id", description: "Who did it." }
+        t: { $ref: "#/components/schemas/TimeMs", description: "When; usually when the note was written." }
+        text: { type: string, minLength: 1, maxLength: 80, description: "What they did, in a few words: \"Rode the chairlift alone\"." }
+
+    Note:
+      type: object
+      description: |
+        "Did something new" (0.9.20): something a rider did that no phone
+        can tell, written by someone in the group. The TV shows it as one of
+        the rider's firsts.
+      required: [id, rider_id, author_id, t, text]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        rider_id: { $ref: "#/components/schemas/Id", description: "Who did it." }
+        author_id: { $ref: "#/components/schemas/Id", description: "Who wrote it." }
+        t: { $ref: "#/components/schemas/TimeMs" }
+        text: { type: string }
+
     # ------------------------------------------------------------ media
 
     MediaKind:
@@ -3188,6 +3321,13 @@ components:
             The day's moments (0.9.8), in time order. Always the whole list,
             also with `since`. Absent from servers before 0.9.8.
           items: { $ref: "#/components/schemas/Moment" }
+        notes:
+          type: array
+          description: |
+            The day's "did something new" notes (0.9.20), in time order.
+            Always the whole list, also with `since`. Absent from servers
+            before 0.9.20.
+          items: { $ref: "#/components/schemas/Note" }
         processed_until:
           $ref: "#/components/schemas/TimeMs"
           description: Segments and stats cover data up to here; later points are raw only.
@@ -3214,7 +3354,8 @@ components:
         - `media_removed`: `media_id`. Deleted, or no longer visible to this
           connection.
         - `message`: `message`.
-        - `rider`: `rider`. A rider joined or changed name, color or avatar.
+        - `rider`: `rider`. A rider joined or changed name, color, avatar or
+          `level` (0.9.20).
         - `resort_status`: `resort_id`. Someone shared new run and lift
           status; fetch `/api/resorts/{id}/status`.
         - `resort` (0.9.0): `resort_id`. A resort was added from a ski area,
