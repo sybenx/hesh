@@ -98,6 +98,26 @@ class GeoAndJsonTest {
         assertEquals("x", Json.live(LivePing(5, 50, TrackerState.RIDING, null, false, f, resortId = "x")).getString("resort_id"))
     }
 
+    @Test fun pressureOnPings() {
+        val now = 1_000_000_000L
+        val r = PressureReading(now - 300_000, 751.25)
+        val paused = LivePing(now, 50, TrackerState.PAUSED, null, false, null).withPressure(r, 420, now)
+        val wire = Json.live(paused)
+        assertFalse("no fix indoors", wire.has("fix"))
+        assertEquals(now - 300_000, wire.getJSONObject("pressure").getLong("t"))
+        assertEquals(751.25, wire.getJSONObject("pressure").getDouble("p"), 1e-9)
+        val riding = LivePing(now, 50, TrackerState.RIDING, null, false, null)
+        assertEquals(r, riding.withPressure(r, 420, now).pressure)
+        assertNull("too old", riding.withPressure(r, 299, now).pressure)
+        assertNull("not while waiting", LivePing(now, 50, TrackerState.WAITING, null, false, null).withPressure(r, 420, now).pressure)
+        assertNull("not while stopped", LivePing(now, 50, TrackerState.STOPPED, StopReason.USER, false, null).withPressure(r, 420, now).pressure)
+        assertNull("no barometer", riding.withPressure(null, 420, now).pressure)
+        assertNull("nonsense", riding.withPressure(PressureReading(now, 5.0), 420, now).pressure)
+        assertFalse(Json.live(riding).has("pressure"))
+        assertEquals(420L, Json.parseTunables(JSONObject()).heightRecentS)
+        assertEquals(600L, Json.parseTunables(JSONObject().put("height_recent_s", 600)).heightRecentS)
+    }
+
     @Test fun sessionRoundTrip() {
         val s = Session(
             state = TrackerState.PAUSED, reason = "x", since = 5, dayOverAt = 99, lowPower = true,

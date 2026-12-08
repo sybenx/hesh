@@ -133,6 +133,8 @@ data class Tunables(
     val awayRoadSpeedMps: Double = 20.0,
     /** Away: within this far past boundary plus buffer, always the fast pace, km. */
     val awayNearKm: Double = 3.0,
+    /** Contract 0.9.15: a barometer reading older than this is not sent on a live ping, s. */
+    val heightRecentS: Long = 420,
     /** Raw motion (contract 0.9.16); null when the server sends none, and then nothing is recorded. */
     val motion: MotionSettings? = null,
 )
@@ -212,7 +214,24 @@ data class LivePing(
     val far: FarReport? = null,
     /** Lodging (0.9.4): this ping ends away or Waiting because the phone is back where the rider stays. */
     val backHome: Boolean = false,
-)
+    /** Contract 0.9.15: the barometer's latest reading, set by [withPressure]. */
+    val pressure: PressureReading? = null,
+) {
+    /**
+     * The barometer's latest reading on this ping (contract 0.9.15): only while riding or paused,
+     * only when it is at most [recentS] old, with or without a fix. Indoors there is often no fix.
+     */
+    fun withPressure(reading: PressureReading?, recentS: Long, now: Long): LivePing {
+        val r = reading ?: return this
+        if (state != TrackerState.RIDING && state != TrackerState.PAUSED) return this
+        if (!r.p.isFinite() || r.p < 250 || r.p > 1100) return this
+        if (r.t > now + 60_000 || now - r.t > recentS * 1000) return this
+        return copy(pressure = r)
+    }
+}
+
+/** Contract `PressureReading` (0.9.15): a barometer reading, hPa, at UTC ms [t]. */
+data class PressureReading(val t: Long, val p: Double)
 
 /** Contract `FarReport`: distances only, never a position. */
 data class FarReport(val t: Long, val resortId: String, val resortM: Double, val lodgingM: Double? = null)

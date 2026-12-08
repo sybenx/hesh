@@ -571,6 +571,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
                 heartbeat()
                 flushIfDue()
                 updateMotion()
+                updateBaro()
                 val now = System.currentTimeMillis()
                 if (now - lastFaultCheck >= 60_000) {
                     lastFaultCheck = now
@@ -752,7 +753,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
     override fun gps(on: Boolean, intervalMs: Long) {
         if (!on) {
             location.stop()
-            baro.stop()
+            updateBaro()
             jumps.stop()
             motionRec.stop()
             if (ridingLock.isHeld) ridingLock.release()
@@ -788,6 +789,15 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
         } catch (e: Exception) {
             DebugLog.log("Motion: ${e.javaClass.simpleName}; not recording")
         }
+    }
+
+    /**
+     * The barometer runs whenever GPS is on, and all through Riding and Paused (contract 0.9.15),
+     * so a paused ping from inside a lodge still carries a fresh height without a fix.
+     */
+    private fun updateBaro() {
+        val st = if (ready) machine.session.state else null
+        if (location.intervalMs != 0L || st == TrackerState.RIDING || st == TrackerState.PAUSED) baro.start() else baro.stop()
     }
 
     override fun motion(armed: Boolean) {
@@ -828,7 +838,8 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
             then?.let(::afterPing)
             return
         }
-        val body = Json.live(Away.decorate(this, ping))
+        val recentS = (if (ready) machine.config?.tunables else null)?.heightRecentS ?: cc.aaro.corduroy.core.Tunables().heightRecentS
+        val body = Json.live(Away.decorate(this, ping).withPressure(baro.latest(), recentS, System.currentTimeMillis()))
         // Two 15 s timeouts, plus any ping still ahead of it in the lane.
         netLock.acquire(45_000)
         io.launch(pingLane) {
