@@ -9,6 +9,8 @@
 //   MOCK_SCENARIO=3d                    # adds made-up terrain and imagery
 //   MOCK_LOCAL_RESORT=<package dir>     # serve one real package from disk instead (read-only, no trips)
 //   MOCK_LOCAL_TREES=<trees.geojson>    # with it: add this file as the package's trees
+//   MOCK_INDOORS=<lon>,<lat>            # with it: today's trip there, the family at lunch in the
+//                                       # building at that spot, at different heights (0.9.15)
 //   MOCK_PING_MS=2000                   # how often riding riders ping (real: 45 s)
 //   MOCK_STEP_MS=1000                   # track density (default one fix every 3 s)
 //   MOCK_TRIPS=none                     # no trips yet (the "Nothing yet" screen)
@@ -619,6 +621,57 @@ function proxy(req, res) {
 // One real resort package from a local folder (read-only), no trips: for
 // looking at real data, e.g. MOCK_LOCAL_RESORT=~/corduroy-data/packages/vail.
 const LOCAL = process.env.MOCK_LOCAL_RESORT ? { dir: process.env.MOCK_LOCAL_RESORT, trees: process.env.MOCK_LOCAL_TREES } : null;
+
+// Lunch indoors (MOCK_INDOORS, with MOCK_LOCAL_RESORT): everyone around one
+// building, each phone with a recent barometer reading (contract 0.9.15).
+// You are Maya on the floor above the entrance; Theo upstairs, Jun at the
+// door below, Ava outside on the snow, Leo skiing past.
+const INDOORS = LOCAL && process.env.MOCK_INDOORS ? process.env.MOCK_INDOORS.split(',').map(Number) : null;
+const indoorClients = new Set();
+/** hPa at a height above the entrance (standard atmosphere, about 0.09 hPa a meter up here). */
+const P_ENTRANCE = 703.0;
+const A_ENTRANCE = 44330 * (1 - Math.pow(P_ENTRANCE / 1013.25, 1 / 5.255));
+const pAt = (m) => +(1013.25 * Math.pow(1 - (A_ENTRANCE + m) / 44330, 5.255)).toFixed(3);
+function indoorLastSeen(now = Date.now()) {
+  const [lon, lat] = INDOORS;
+  const at = (dx, dy) => ({ lon: +(lon + dx / (111320 * Math.cos((lat * Math.PI) / 180))).toFixed(6), lat: +(lat + dy / 111320).toFixed(6) });
+  const still = (i, dx, dy, upM, acc, mins) => ({
+    rider_id: RIDERS[i].id, t: now - 20_000, state: 'paused', state_since: now - mins * 60_000, batt: 64 - i * 7, stale: false,
+    fix: { t: now - 90_000, ...at(dx, dy), acc, spd: 0 },
+    pressure: { t: now - 40_000 - i * 9_000, p: pAt(upM) },
+  });
+  return [
+    still(0, -6, 4, 3.6, 18, 25), // you, one floor up
+    still(1, 5, -3, 10.7, 22, 31), // Theo, two floors above you
+    still(2, -9, -6, 0, 15, 12), // Jun, at the entrance
+    still(3, 30, 95, -1.2, 8, 6), // Ava, on the snow outside: no height on her tag
+    { rider_id: RIDERS[4].id, t: now - 5_000, state: 'riding', batt: 80, stale: false, speed_mps: 9.4,
+      fix: { t: now - 6_000, ...at(160, -240), acc: 5, spd: 9.4 }, pressure: { t: now - 6_000, p: pAt(-60) } },
+  ];
+}
+function indoorRoute(req, res, p, man) {
+  const today = localDate(Date.now());
+  const tripOut = { id: TRIP_ID, group_id: GROUP_ID, resort: man.resort, start_date: today, end_date: today, days: [today], status: 'current' };
+  if (p === '/api/trips') { json(res, 200, { trips: [tripOut] }); return true; }
+  const d = p.match(/^\/api\/trips\/([^/]+)\/days\/(\d{4}-\d{2}-\d{2})$/);
+  if (d) {
+    const now = Date.now();
+    json(res, 200, {
+      trip: tripOut, date: d[2], cursor: String(now), riders: RIDERS, tracks: [], segments: [], events: [], media: [], messages: [],
+      stats: [], ...(d[2] === today ? { last_seen: indoorLastSeen(now) } : {}), processed_until: now, moments: [], media_zip_url: null,
+    });
+    return true;
+  }
+  if (p === '/api/stream') {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
+    send(res, 'snapshot', { server_time: Date.now(), trip: tripOut, riders: RIDERS, last_seen: indoorLastSeen() });
+    indoorClients.add(res);
+    req.on('close', () => indoorClients.delete(res));
+    return true;
+  }
+  return false;
+}
+if (INDOORS) setInterval(() => { for (const c of indoorClients) c.write(': keepalive\n\n'); }, 20_000);
 const localCache = new Map();
 const localFile = (path) => { if (!localCache.has(path)) localCache.set(path, readFileSync(path)); return localCache.get(path); };
 function localRoute(req, res, p) {
@@ -626,6 +679,7 @@ function localRoute(req, res, p) {
   const id = man.resort.id;
   const path = (name) => (name === 'trees.geojson' && LOCAL.trees ? LOCAL.trees : join(LOCAL.dir, name));
   if (p === '/api/resorts') { json(res, 200, { resorts: [man.resort] }); return true; }
+  if (INDOORS && indoorRoute(req, res, p, man)) return true;
   if (p === '/api/trips') { json(res, 200, { trips: [] }); return true; }
   if (p === `/api/resorts/${id}/package`) {
     const files = {};

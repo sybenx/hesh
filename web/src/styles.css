@@ -200,6 +200,12 @@ h2, p { margin: 0; }
   transition: transform 0.2s, opacity 0.2s, filter 0.2s;
 }
 .rdot-av img { width: 100%; height: 100%; object-fit: cover; }
+/* Up inside a building in 3D (map/riders.ts placeLifted): a thin line down to a shadow where they stand. */
+.rdot-stem {
+  display: none; left: 16px; top: 17px; width: 2px; transform-origin: 1px 0; pointer-events: none;
+  background: repeating-linear-gradient(var(--c) 0 4px, transparent 4px 7px);
+}
+.rdot-stem::after { content: ''; position: absolute; left: -6px; bottom: -3px; width: 14px; height: 6px; border-radius: 50%; background: rgba(0, 0, 0, 0.35); }
 .rdot-pulse { inset: -9px; border-radius: 50%; background: var(--c); opacity: 0; pointer-events: none; }
 .rdot.is-riding .rdot-pulse { animation: pulse 2.2s ease-out infinite; }
 @keyframes pulse { 0% { transform: scale(0.55); opacity: 0.45; } 100% { transform: scale(1.25); opacity: 0; } }
@@ -225,6 +231,8 @@ h2, p { margin: 0; }
 .rdot.is-dim { opacity: 0.45; }
 /* Name tags make room for each other (map/riders.ts placeTags): over the dot, or not at all. */
 .rdot.tag-up .rdot-label { top: auto; bottom: 38px; }
+.rdot.tag-right .rdot-label { top: 7px; left: 38px; transform: none; }
+.rdot.tag-left .rdot-label { top: 7px; left: auto; right: 38px; transform: none; }
 .rgroup.tag-up .rgroup-tag { top: auto !important; bottom: 40px; }
 .tag-off .rdot-label { display: none; }
 .rdot.is-selected .rdot-av { transform: scale(1.15); box-shadow: 0 0 0 2.5px var(--c), 0 4px 14px rgba(0, 0, 0, 0.35); }
