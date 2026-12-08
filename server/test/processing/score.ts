@@ -6,6 +6,14 @@ import type { Scenario } from './synth/scenarios.js';
 /** Idle shorter than this is not scored either way (a short wait may fold into a run). */
 export const MIN_IDLE_S = 60;
 
+/**
+ * A walk that starts where a run ends (or ends where one begins) may share
+ * this much of its edge with it: the scripted run's last seconds are the
+ * slow run-out to a stop, which is where a walk off the slope begins, and
+ * the 5 s grid rounds both ends. What lies deeper in a run or ride counts.
+ */
+const TRAVEL_EDGE_S = 10;
+
 export interface SegCheck {
   truth: TruthSeg;
   pred: ProcSegment | null;
@@ -33,7 +41,7 @@ export interface Score {
   top: { truth: number; pred: number };
   air: { truth: number | null; pred: number | null };
   checks: SegCheck[];
-  /** Seconds of predicted walk or hop that fall in a truth run or lift ride. */
+  /** Seconds of predicted walk or hop that fall in a truth run or lift ride, bar its first and last TRAVEL_EDGE_S. */
   travelOnRides: number;
   ms: number;
 }
@@ -63,7 +71,10 @@ export function score(sc: Scenario, raw: ProcResult, ms: number): Score {
   let travelOnRides = 0;
   for (const p of raw.segments) {
     if (p.type !== 'walk' && p.type !== 'hop') continue;
-    for (const t of sc.truth) if (t.type === 'run' || t.type === 'lift') travelOnRides += overlap(t, p) / 1000;
+    for (const t of sc.truth) {
+      if (t.type !== 'run' && t.type !== 'lift') continue;
+      travelOnRides += overlap({ start: t.start + TRAVEL_EDGE_S * 1000, end: t.end - TRAVEL_EDGE_S * 1000 }, p) / 1000;
+    }
   }
   const res: ProcResult = { ...raw, segments: travelAsIdle(raw.segments) };
   // Only what the data covers can be judged.

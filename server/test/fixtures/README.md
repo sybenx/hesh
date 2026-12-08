@@ -15,3 +15,8 @@ Test fixtures for run and lift status matching.
   ("Cub's Way - Lower", "Cub's Way - Upper") from one snapshot (5 December
   2026), with those runs' shapes from the map package. Same OSM licence as
   above.
+- `beginner-slow-runs.json`: one phone track of a beginner's two slow runs
+  near Eagle's Nest (7 December 2026, 12:55 to 14:00 local), trimmed, rider
+  and ids left out, with the phone's own pause and resume events and the
+  lift and run shapes near it from the map package. Same OSM licence as
+  above. Used by `processing/beginner.test.ts`.

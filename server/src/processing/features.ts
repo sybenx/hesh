@@ -36,6 +36,9 @@ export interface Features {
   pistes: Piste[];
   segIndex: GridIndex<SegRef>;
   areaIndex: GridIndex<{ piste: number; poly: Polygon }>;
+  /** Building footprints (contract 0.9.15). */
+  buildings: Polygon[];
+  buildingIndex: GridIndex<Polygon>;
 }
 
 type Props = Record<string, unknown>;
@@ -159,7 +162,19 @@ export function loadFeatures(rf: ResortFeatures | null, pr: Projection): Feature
     }
     for (const poly of p.areas) areaIndex.insert(poly.minX, poly.minY, poly.maxX, poly.maxY, { piste: p.idx, poly });
   }
-  return { lifts, pistes, segIndex, areaIndex };
+  const buildings: Polygon[] = [];
+  const buildingIndex = new GridIndex<Polygon>(250);
+  for (const f of featuresOf(rf.buildings)) {
+    const polys: GeoJSON.Position[][][] = [];
+    parts(f.geometry, [], polys);
+    for (const r of polys) {
+      const poly = toPolygon(pr, r);
+      if (!poly) continue;
+      buildings.push(poly);
+      buildingIndex.insert(poly.minX, poly.minY, poly.maxX, poly.maxY, poly);
+    }
+  }
+  return { lifts, pistes, segIndex, areaIndex, buildings, buildingIndex };
 }
 
 export interface RunMatch {

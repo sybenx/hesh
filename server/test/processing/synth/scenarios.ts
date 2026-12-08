@@ -34,6 +34,22 @@ export const DAY0 = Date.UTC(2026, 11, 8, 16, 0, 0);
 const FEATURES = featureCollections();
 
 const L = LIFTS;
+
+/** Two halves of the lower Corduroy Lane, a beginner's slope of about 15%. */
+const BEGINNER: [XY[], XY[]] = [
+  [[-150, 700], [-120, 520]],
+  [[-120, 520], [-60, 220]],
+];
+
+/** A beginner's run: walking pace with a stop every 20 s, and one short faster bit. */
+function beginnerRun(r: Rider, path: XY[]): void {
+  const L0 = pathLength(path);
+  const a = along(path, 0.4 * L0).p;
+  const b = along(path, 0.58 * L0).p;
+  r.move([path[0], a], 1.3, { type: 'run', pauseEvery: 20, pauseS: 25 });
+  r.move([a, b], 2.6, { type: 'run' });
+  r.move([b, path[path.length - 1]], 1.3, { type: 'run', pauseEvery: 20, pauseS: 25 });
+}
 const bottom = (l: { pts: XY[] }): XY => l.pts[0];
 const MID = 1718.3 / 3569; // Gondola One mid-station, as a share of its length
 /** Big Dipper from where the connector joins it. */
@@ -428,6 +444,31 @@ export function scenarios(k = 0): Scenario[] {
     r.drive(ROADS.upperLot, { speed: 9 });
     r.stand(30);
     out.push(finish('car', 'A bus along the valley road before and a car up a switchback road after: idle, not lifts or runs.', r));
+  }
+
+  {
+    const r = new Rider(DAY0, BEGINNER[0][0], 40 + K);
+    r.stand(60);
+    beginnerRun(r, BEGINNER[0]);
+    r.expectName('Corduroy Lane');
+    r.stand(360);
+    beginnerRun(r, BEGINNER[1]);
+    r.expectName('Corduroy Lane');
+    r.stand(60);
+    out.push(finish('beginner-laps', 'A beginner\'s two slow runs of about 40 m down a gentle slope, mostly at walking pace, stopping every 20 s, with a 6 min rest between: two runs.', r, { tolS: 45, vertTol: 0.15, speedTol: null, distTol: 0.2 }));
+  }
+
+  {
+    const r = new Rider(DAY0, bottom(L.gondola), 41 + K);
+    r.queue(60, bottom(L.gondola));
+    r.ride(L.gondola);
+    r.ski([...PISTES.bigDipper.pts.slice(0, -1), [60, 80]], { name: 'Big Dipper' });
+    // Skating on one ski across the flat at the bottom to the gondola: idle (a walk).
+    r.move([[60, 80], [20, 20], [0, 0]], 1.5, { type: 'idle', wobble: 0.3 });
+    r.queue(60, bottom(L.gondola));
+    r.ride(L.gondola);
+    r.stand(60);
+    out.push(finish('skate-to-lift', 'A run, then a minute skating on one ski across the flat to the lift: idle between run and lift.', r));
   }
 
   {

@@ -48,6 +48,7 @@
 import { alignSources, fuseSourceAltitude } from './altitude.js';
 import { bySource, despike, mergeSources, sanitize, type CleanStats, type Fix } from './clean.js';
 import { loadFeatures, matchRun, type Features } from './features.js';
+import type { Polygon } from './geo.js';
 import { buildGrid, HOLE, hysteresisSum, type Grid } from './grid.js';
 import { detectLifts, type Explain, type Ride } from './lifts.js';
 import { P } from './params.js';
@@ -57,7 +58,12 @@ import { lowerBound, pathDistance, runStops, topSpeed } from './stats.js';
 export type Src = 'phone' | 'garmin' | 'owntracks';
 export interface ProcPoint { t: number; lat: number; lon: number; alt?: number; p?: number; spd?: number; acc?: number; src: Src }
 export interface ProcEvent { t: number; type: 'jump' | 'state'; airtime_ms?: number; state?: 'riding' | 'paused' | 'stopped' | 'waiting' }
-export interface ResortFeatures { runs: GeoJSON.FeatureCollection; lifts: GeoJSON.FeatureCollection }
+export interface ResortFeatures {
+  runs: GeoJSON.FeatureCollection;
+  lifts: GeoJSON.FeatureCollection;
+  /** Building footprints on the mountain (lodges): on foot inside one is part of the break, not a walk (contract 0.9.15). */
+  buildings?: GeoJSON.FeatureCollection;
+}
 export interface ProcTrail { osm_id: string | null; name: string | null; difficulty: string | null; start: number }
 export interface ProcStop { start: number; end: number }
 export interface ProcSegment {
@@ -164,7 +170,7 @@ function run(points: ProcPoint[], events: ProcEvent[], features: ResortFeatures 
   const F = loadFeatures(features, proj);
   const rides = detectLifts(g, F, merged, explain);
   const paused = pausedIntervals(events);
-  const { segs: cellSegs, real } = segmentDay(g, rides, paused, { hops: hopTimes(events), onArea: opts.onArea ? cellsOnArea(g, merged, opts.onArea) : null });
+  const { segs: cellSegs, real } = segmentDay(g, rides, paused, { hops: hopTimes(events), onArea: opts.onArea ? cellsOnArea(g, merged, opts.onArea) : null, indoors: F && F.buildings.length ? cellsIndoors(g, F) : null });
   const segments = toSegments(g, merged, alts, cellSegs, F, real);
   const stats = dayStats(segments, events);
   return {
@@ -244,6 +250,22 @@ function cellsOnArea(g: Grid, fixes: Fix[], onArea: (lat: number, lon: number) =
       cache.set(key, v);
     }
     out[k] = v ? 1 : 0;
+  }
+  return out;
+}
+
+/** Per grid cell, whether it sits inside a building footprint. */
+function cellsIndoors(g: Grid, F: Features): Uint8Array {
+  const out = new Uint8Array(g.n);
+  const near: Polygon[] = [];
+  for (let k = 0; k < g.n; k++) {
+    if (g.kind[k] === HOLE) continue;
+    for (const p of F.buildingIndex.query(g.x[k], g.y[k], 0, near)) {
+      if (p.contains(g.x[k], g.y[k])) {
+        out[k] = 1;
+        break;
+      }
+    }
   }
   return out;
 }
