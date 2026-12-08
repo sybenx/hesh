@@ -65,6 +65,7 @@ h2, p { margin: 0; }
 .topbar-asof { font-weight: 500; color: var(--muted); }
 /* Status from an earlier day: grey, so it doesn't read as today's. */
 .topbar-open.old { color: var(--muted); background: var(--press); }
+.topbar-open.few { color: var(--ink); background: var(--press); }
 .topbar-open:active { background: rgba(22, 131, 61, 0.18); }
 .topbar-update { flex: none; display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px; border-radius: 10px; font-size: var(--fs-caption); font-weight: 650; color: #fff; background: var(--green); white-space: nowrap; }
 .topbar-update:active { filter: brightness(0.9); }

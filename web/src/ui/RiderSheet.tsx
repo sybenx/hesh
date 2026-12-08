@@ -4,7 +4,7 @@
 // their name there opens this whole card, its chevron folds it again.
 import { useState } from 'preact/hooks';
 import type { Segment } from '../api';
-import { runsOf, runTitle } from '../dayline';
+import { runName, runsOf } from '../dayline';
 import { highestOf, onFootAt, onFootWord, placeOf, showingLive } from '../derive';
 import { follow } from '../map/follow';
 import { riderNow } from '../replay';
@@ -49,7 +49,7 @@ function DayList({ riderId, until, more }: { riderId: string; until: number | nu
             <button class="seg" onClick={() => showSegment(riderId, g)}>
               <span class="seg-time">{fmt.clock(g.start)}</span>
               <DiffMark d={g.type === 'run' ? g.difficulty : null} />
-              <span class="seg-name">{g.type === 'walk' ? 'Walked' : g.type === 'hop' ? 'Hopped across the flats' : run.has(g) ? runTitle(run.get(g)!) : 'Unnamed run'}</span>
+              <span class="seg-name">{g.type === 'walk' ? 'Walked' : g.type === 'hop' ? 'Hopped across the flats' : (run.has(g) && runName(run.get(g)!)) || 'Unnamed run'}</span>
               <span class="seg-num">{g.type === 'run' ? `${fmt.height(g.vertical_m)} drop` : fmt.distance(g.distance_m)}</span>
             </button>
           </li>

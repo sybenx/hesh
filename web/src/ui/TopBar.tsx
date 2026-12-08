@@ -52,8 +52,10 @@ export function TopBar() {
   const url = pkg ? statusUrl() : null;
   let counts: string[] | null = null;
   let old = false;
+  let few = false;
   // Looking back (earlier today too) the counts would read as then: they show only live.
-  if (st && (st.runs.length || st.lifts.length) && s.viewTime === null) {
+  // Another day than today would show today's counts as if they were that day's: hidden.
+  if (st && (st.runs.length || st.lifts.length) && s.viewTime === null && (!s.date || s.date === s.today)) {
     const runs = st.runs.filter((r) => r.open).length;
     const lifts = st.lifts.filter((l) => l.status === 'open').length;
     counts = [];
@@ -64,6 +66,8 @@ export function TopBar() {
     if (asOf) counts = [counts[counts.length - 1], asOf];
     // From an earlier day (no clock time): shown grey.
     old = !!asOf && !asOf.includes(':');
+    // Fewer than half the lifts open: not the green "all good" look.
+    few = st.lifts.length > 0 && lifts * 2 < st.lifts.length;
   }
   const refresh = pkg && url ? { text: inApp() ? 'Update lifts' : 'Lift status', go: () => openStatusPage(pkg.resort.id, url) } : null;
   return (
@@ -78,7 +82,7 @@ export function TopBar() {
         </span>
       </button>
       {counts && (
-        <button class={old ? 'topbar-open old' : 'topbar-open'} onClick={() => update({ panel: s.panel === 'status' ? null : 'status' })} aria-label={`${counts.join(', ')}. Runs and lifts`}>
+        <button class={old ? 'topbar-open old' : few ? 'topbar-open few' : 'topbar-open'} onClick={() => update({ panel: s.panel === 'status' ? null : 'status' })} aria-label={`${counts.join(', ')}. Runs and lifts`}>
           <span class="topbar-counts">{counts.map((c) => <span key={c} class={c.startsWith('as of ') ? 'topbar-asof' : undefined}>{c}</span>)}</span>
         </button>
       )}

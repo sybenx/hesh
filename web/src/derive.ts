@@ -50,7 +50,9 @@ export function shownSpeed(id: string, now: RiderNow): number | null {
   }
   const tr = state.tracks.get(id);
   const T = viewT();
-  const v = (tr && speedAround(tr, T)) ?? now.spd;
+  // From the track only: past the end of their day, or in a gap with no points, there is
+  // no speed to show (the last point's speed would linger on a dot standing still).
+  const v = tr ? speedAround(tr, T) : now.spd;
   if (v == null || v < off) return null;
   if (v >= on) return v;
   if (!tr) return null;

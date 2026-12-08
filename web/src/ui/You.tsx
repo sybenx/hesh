@@ -99,7 +99,7 @@ function PushRow() {
   }
   if (res === 'on') return <Row icon={<IcBell />} title="Chat alerts are on" detail="They wait until you stop riding." tone="ok" />;
   return (
-    <Row icon={<IcBell />} title="Get chat alerts" detail="They wait until you stop riding, so nobody buzzes you mid-run."
+    <Row icon={<IcBell />} title="Get chat alerts"
       onClick={async () => {
         const r = await enablePush();
         setRes(r === 'on' ? 'on' : res);
@@ -275,7 +275,7 @@ export function Settings() {
                 onChange={(on) => (on ? inTheApp(appAllowPhotos) : (setInfo({ ...info }), toast("Turn photo access off in your phone's settings for Hesh.")))} />
             )}
             <Switch title={info ? 'Show them to people who are just watching' : 'Show your photos and videos to people who are just watching'}
-              detail="Your group always sees them." checked={me.media_public} disabled={busy === 'media'}
+              checked={me.media_public} disabled={busy === 'media'}
               onChange={(on) => void change('media', { media_public: on })} />
             {info && (
               <Switch title="Use cell data for photos and videos" detail="Previews always go right away. Full size waits for wifi when this is off."
@@ -307,10 +307,10 @@ export function Settings() {
 
           <div class="en-rows">
             {code && (
-              <Row icon={<IcPeople />} title={`Group code: ${code}`} detail="Give it to someone skiing with you so they show up on the map"
+              <Row icon={<IcPeople />} title={`Group code: ${code}`}
                 onClick={() => void copyText(code, 'Group code copied')} end={<span class="en-chip-btn grey">Copy</span>} />
             )}
-            <Row icon={<IcDownload />} title="Add a Garmin watch day" detail="Adds your watch's runs to your day"
+            <Row icon={<IcDownload />} title="Add a Garmin watch day"
               onClick={() => update({ panel: 'garmin' })} end={<span class="en-row-end"><IcNext /></span>} />
             {!app && <PushRow />}
             {app && tracker?.setup_needed && (
@@ -321,6 +321,9 @@ export function Settings() {
               <Row icon={<IcPeople />} title="Group settings" detail="Name, code and riders"
                 onClick={() => update({ panel: 'group' })} end={<span class="en-row-end"><IcNext /></span>} />
             )}
+          </div>
+
+          <div class="en-rows">
             <Row title="Join as someone else" tone="link" onClick={joinAsSomeoneElse} />
             <Row title="Leave the group" tone="danger" onClick={() => { setError(null); setLeaving(true); }} />
           </div>
