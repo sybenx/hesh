@@ -122,6 +122,25 @@ final class CodecTests: XCTestCase {
         XCTAssertFalse(s2.contains("fix"))
     }
 
+    func testPingCarriesARecentBarometerReading() throws {
+        let now: Int64 = 1_765_200_000_000
+        let paused = LivePing(t: now, batt: 70, state: .paused)
+        let reading = PressureReading(t: now - 30_000, p: 712.35)
+        let s = String(decoding: try APIClient.encoder().encode(paused.withPressure(reading, recentS: 420, now: now)), as: UTF8.self)
+        XCTAssertTrue(s.contains("\"pressure\":{"), "indoors with no fix, the reading still goes")
+        XCTAssertTrue(s.contains("\"p\":712.35"))
+        XCTAssertNil(paused.withPressure(PressureReading(t: now - 421_000, p: 712), recentS: 420, now: now).pressure, "too old")
+        XCTAssertNil(paused.withPressure(PressureReading(t: now, p: 0), recentS: 420, now: now).pressure, "not a reading")
+        XCTAssertNil(paused.withPressure(nil, recentS: 420, now: now).pressure, "no barometer")
+        let waiting = LivePing(t: now, batt: 70, state: .waiting)
+        XCTAssertNil(waiting.withPressure(reading, recentS: 420, now: now).pressure, "only while riding or paused")
+        XCTAssertFalse(String(decoding: try APIClient.encoder().encode(waiting), as: UTF8.self).contains("pressure"))
+        var t = TestResort.tunables()
+        XCTAssertEqual(t.heightRecent, 420)
+        t.heightRecentS = 600
+        XCTAssertEqual(try JSONDecoder().decode(Tunables.self, from: try JSONEncoder().encode(t)).heightRecent, 600)
+    }
+
     func testEventEncoding() throws {
         let e = EventIn(id: "00000000-0000-4000-8000-000000000001", t: 5, type: "state", airtimeMs: nil,
                         state: .stopped, reason: .dayOver, lowPower: false)
