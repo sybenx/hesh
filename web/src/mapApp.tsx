@@ -16,7 +16,7 @@ import { App } from './ui/App';
 import { watchFrames } from './frames';
 import { installBack } from './back';
 
-/** Today live (or no day picked): the runs and lifts show today's status. Looking back, even earlier today, they show plain. */
+/** Today live (or no day picked): lifts say "on hold" or "opens later" and cards say Open or Closed. Closed runs and lifts fade either way. */
 function isToday(): boolean {
   return (!state.date || !state.today || state.date === state.today) && state.viewTime === null;
 }

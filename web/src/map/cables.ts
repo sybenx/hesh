@@ -7,7 +7,7 @@
 // on it.
 import maplibregl, { type CustomLayerInterface, type CustomRenderMethodInput, type Map as MLMap } from 'maplibre-gl';
 import { heightsAt } from './snow';
-import { liftStatusOf, onLiftsRedrawn } from './status';
+import { liftClosed, onLiftsRedrawn } from './status';
 
 /** How much 3D terrain is stretched upward (map.ts turns terrain on with it). */
 export const TERRAIN_EXAGGERATION = 1.25;
@@ -320,7 +320,7 @@ function cableLayer(): CustomLayerInterface {
     const s = new Float32Array(quads * 4 * 3);
     let q = 0;
     for (const c of cables) {
-      const closed = liftStatusOf(c.osmId) === 'closed' ? 1 : 0;
+      const closed = liftClosed(c.osmId) ? 1 : 0;
       const sel = selected != null && c.osmId === selected ? 1 : 0;
       const n = c.pts.length - 1;
       for (let i = 0; i < n + c.towers.length; i++, q++) for (let j = 0; j < 4; j++) s.set([closed, sel, i < n ? 0 : 1], (q * 4 + j) * 3);
