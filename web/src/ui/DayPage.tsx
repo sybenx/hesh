@@ -179,8 +179,8 @@ export function DayPage() {
   const sub = s.trip && s.date ? `${dayName(s.date, today, 'short')} · ${s.trip.resort.name}` : s.me?.group.name ?? '';
   const t = mine ? (inApp() ? tracker : fromLastSeen(id!)) : null;
   const whose = mine ? 'Your' : r ? `${r.name}'s` : '';
-  const title = r ? r.name : 'The day';
-  const label = mine ? 'Your day' : r ? `${r.name}'s day` : 'The day';
+  const title = r ? r.name : 'Day summary';
+  const label = mine ? 'Your day' : r ? `${r.name}'s day` : 'Day summary';
   const back = kind === 'numbers' && numbersBack() ? 'Back' : 'Map';
   const shareDay = () => void shareText({ text: s.trip ? `Our day at ${s.trip.resort.name}.` : 'Our day.', url: watchLink() });
 

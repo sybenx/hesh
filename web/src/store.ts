@@ -191,14 +191,7 @@ export const state: State = {
   selected: null,
   tv: false,
   tvMode: 'live',
-  // Follow riders: as last picked on this device. Someone just watching
-  // (no token) who never picked lands on whoever is riding.
-  autoCamera: (() => {
-    try {
-      const saved = localStorage.getItem('corduroy.autoCamera');
-      return saved === null ? !localStorage.getItem('corduroy.token') : saved === '1';
-    } catch { return false; }
-  })(),
+  autoCamera: (() => { try { return localStorage.getItem('corduroy.autoCamera') === '1'; } catch { return false; } })(),
   following: false,
   panel: null,
   viewer: null,

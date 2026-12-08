@@ -1,6 +1,6 @@
 // The live map: everything except the landing page, loaded as one chunk.
 import { render } from 'preact';
-import { createMap } from './map/map';
+import { createMap, fitPoints, viewerMoveCount } from './map/map';
 import { drawLiveEdge, drawTail, drawTracks, updateTrackTime } from './map/tracks';
 import { showingLive } from './derive';
 import { GLIDE_FOR_MS } from './glide';
@@ -108,19 +108,27 @@ export function startMap() {
   window.addEventListener('resize', measure);
   measure();
 
-  // Opening on a day nobody is riding any more (the last ride day, or today
-  // once everyone is done): its highlights play, once, as the map opens.
-  // Later picks of a day don't; a few seconds' wait lets the live stream
-  // say whether anyone is out.
+  // The map as it opens, once: on a day nobody is riding any more (the last
+  // ride day, or today once everyone is done) its highlights play; someone
+  // just watching while people are out lands on them. Later picks of a day
+  // don't; a few seconds' wait lets the live stream say who is out.
   let firstDay = true;
   onDayShown(() => {
     if (!firstDay) return;
     firstDay = false;
     const asked = new URLSearchParams(location.search);
     if (state.tv || asked.has('chat') || asked.has('moment') || asked.has('tv')) return;
+    const moves = viewerMoveCount();
     setTimeout(() => {
-      if (state.panel || state.selected || state.highlights || state.following || state.viewer) return;
-      if (highlightsReady()) playHighlights();
+      if (state.panel || state.selected || state.highlights || state.following || state.viewer || viewerMoveCount() !== moves) return;
+      if (highlightsReady()) { playHighlights(); return; }
+      if (state.me || !showingLive()) return;
+      const out: [number, number][] = [];
+      for (const id of state.riders.keys()) {
+        const n = riderNow(id);
+        if (n.pos && n.look === 'riding') out.push([n.pos.lon, n.pos.lat]);
+      }
+      if (out.length) fitPoints(out);
     }, 2500);
   });
 
