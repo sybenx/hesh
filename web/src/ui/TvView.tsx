@@ -38,7 +38,7 @@ type Third = { ids: string[]; title: string; big: { n: string; unit: string } | 
 
 /** How long a moment's graphic stays up, in real seconds on the TV whatever the replay speed. */
 const MOMENT_SHOWN_REAL_MS = 7_000;
-/** The replay player's usual speed (Timeline.tsx RUN_RATE). */
+/** The replay player's usual speed (RUN_RATE in dayline.ts). */
 const RUN_RATE = 20;
 
 /** Track ms that go by per real ms right now: 1 live or paused, faster while a replay plays. */
@@ -164,10 +164,10 @@ function IntroCard() {
   const seen = new Set<string>();
   const firsts = all.filter((r) => !seen.has(r.label) && !!seen.add(r.label));
   const rows = [...firsts, ...all.filter((r) => !firsts.includes(r))].slice(0, 4).sort((a, b) => a.order - b.order);
-  let together = 0;
-  for (const m of s.moments) if (m.kind === 'together') together = Math.max(together, m.value ?? 0);
+  // The group's total, never one person's number against another's.
   const runs = [...s.stats.values()].reduce((a, st) => a + st.run_count, 0);
-  const sub = together >= 2 ? `${together} runs together` : `${runs} ${runs === 1 ? 'run' : 'runs'}${ids.length > 1 ? ' in all' : ''}`;
+  const down = [...s.stats.values()].reduce((a, st) => a + st.vertical_m, 0);
+  const sub = `${runs} ${runs === 1 ? 'run' : 'runs'} · ${fmt.height(down)} downhill${ids.length > 1 ? ' together' : ''}`;
   const title = s.date === s.today ? "Today's highlights" : `Highlights from ${dayName(s.date!, s.today, 'long')}`;
   return (
     <div class="tv-end tv-intro">

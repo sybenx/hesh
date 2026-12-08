@@ -10,7 +10,7 @@ import { fmt } from './format';
 import { IconCheck, IconLocationOff } from './icons';
 
 /** The resort this phone records at, else the one on the map. */
-function resortName(t: TrackerUiState | null): string | null {
+export function resortName(t: TrackerUiState | null): string | null {
   const id = t?.resort_id;
   if (id) {
     const r = state.resorts.find((x) => x.id === id) ?? (state.trip?.resort.id === id ? state.trip.resort : null) ?? (state.pkg?.resort.id === id ? state.pkg.resort : null);
@@ -118,7 +118,7 @@ export function AutoStoppedCard() {
   // Auto start on: it comes back by itself, so no Start again.
   const auto = t.auto_track === true;
   const why = t.stop_reason === 'boundary'
-    ? `You left ${resortName(t) ?? 'the resort'}, so Hesh stopped on its own.`
+    ? `You left ${resortName(t) ?? 'the mountain'}, so Hesh stopped on its own.`
     : 'The lifts closed, so Hesh stopped on its own.';
   return (
     <div class="rec-body">

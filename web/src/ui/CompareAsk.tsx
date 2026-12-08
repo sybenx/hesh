@@ -45,7 +45,7 @@ export function CompareAsk() {
       <div class="en-scrim" />
       <section class="en-sheet en-confirm en-ask" role="alertdialog" aria-label="Compare your day with the others?">
         <h2>Compare your day with the others?</h2>
-        <p>See who went fastest and who has the most drop. Only people who say yes are compared. You can change this later by tapping your picture.</p>
+        <p>See who went fastest and who skied the most downhill. Only people who say yes are compared.</p>
         <button type="button" class="en-big primary" onClick={() => answer(true)}>Yes, compare me</button>
         <button type="button" class="en-big" onClick={() => answer(false)}>No thanks</button>
       </section>

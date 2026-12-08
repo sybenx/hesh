@@ -359,13 +359,14 @@ export function fitResort(animate = true) {
   });
 }
 
-export function fitPoints(points: [number, number][]) {
+/** `margin`: extra room on every side, in px, so dots and their labels sit clear of the edges. */
+export function fitPoints(points: [number, number][], margin = 0) {
   if (!points.length) return;
   if (points.length === 1) {
     focusOn(points[0][0], points[0][1], 15, 800);
     return;
   }
-  fitRotated(points, map.getBearing(), { maxZoom: 16, duration: 900 });
+  fitRotated(points, map.getBearing(), { maxZoom: 16, duration: 900, margin });
 }
 
 /**
@@ -373,15 +374,16 @@ export function fitPoints(points: [number, number][]) {
  * fitBounds can only frame a north-up box, which at other bearings leaves
  * the content small; this frames the points themselves.
  */
-export function fitRotated(points: [number, number][], bearing: number, o: { maxZoom: number; duration: number; pitch?: number }) {
-  const f = frameRotated(points, bearing, o.maxZoom);
+export function fitRotated(points: [number, number][], bearing: number, o: { maxZoom: number; duration: number; pitch?: number; margin?: number }) {
+  const f = frameRotated(points, bearing, o.maxZoom, undefined, o.margin);
   if (!f) return;
   map.easeTo({ center: f.center, zoom: f.zoom, bearing, ...(o.pitch != null ? { pitch: o.pitch } : {}), duration: o.duration, freezeElevation: true });
 }
 
 /** Where fitRotated would put the camera, and at what zoom, without moving it. */
-export function frameRotated(points: [number, number][], bearing: number, maxZoom: number, zoomAt?: (fit: number) => number): { center: maplibregl.LngLat; zoom: number } | null {
-  const pad = uiPadding();
+export function frameRotated(points: [number, number][], bearing: number, maxZoom: number, zoomAt?: (fit: number) => number, margin = 0): { center: maplibregl.LngLat; zoom: number } | null {
+  const ui = uiPadding();
+  const pad = { top: ui.top + margin, bottom: ui.bottom + margin, left: ui.left + margin, right: ui.right + margin };
   const c = map.getContainer();
   const availW = c.clientWidth - pad.left - pad.right, availH = c.clientHeight - pad.top - pad.bottom;
   const b = (bearing * Math.PI) / 180;

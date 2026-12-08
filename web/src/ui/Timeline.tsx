@@ -21,7 +21,7 @@ import { finishHighlights, highlightStep, highlightsReady, playHighlights } from
 import { goLive } from '../live';
 import { follow, noteScrub, setAutoCamera } from '../map/follow';
 import { fitPoints } from '../map/map';
-import { cachePackage, packageBytes, pkgKey, sizeLabel } from '../offline';
+import { cachePackage, pkgKey } from '../offline';
 import { dayRange, idxAt, riderNow, ridingNowCount } from '../replay';
 import { isLive, serverNow, state, update, viewT } from '../store';
 import { dayName } from '../time';
@@ -580,7 +580,7 @@ export function SaveOffer() {
   return (
     <button class="banner glass save-pill" disabled={saving} onClick={() => void cachePackage(pkg, { announce: true })}>
       {!saving && <IconDownload size={16} />}
-      <span>{saving ? 'Saving the map for no signal' : `Save map for no signal (${sizeLabel(packageBytes(pkg))})`}</span>
+      <span>{saving ? 'Saving the map for no signal' : 'Save the map for no signal'}</span>
     </button>
   );
 }

@@ -1,6 +1,6 @@
 // Map buttons down the right edge: the map menu (Map look), and the compass
-// only while the map is turned; Follow me for a rider. Bookmark sits big at
-// the bottom right, over the card, while your dot is live on the map. Chat
+// only while the map is turned; Follow me for a rider; Bookmark under it
+// while your dot is live on the map. Chat
 // lives in the bottom card, Follow riders in the timeline (Timeline.tsx),
 // Show every run in the map menu.
 import { useEffect, useState } from 'preact/hooks';
@@ -34,7 +34,7 @@ export function showFollowRiders(on: boolean): boolean {
   return false;
 }
 
-/** Bookmark this moment: a pin drops on your dot. */
+/** Bookmark this moment: a pin drops on your dot. In the column of map buttons, the same size. */
 function BookmarkButton() {
   const s = useStore();
   const [just, setJust] = useState(false);
@@ -47,10 +47,12 @@ function BookmarkButton() {
   if (!me || !showingLive() || s.panel === 'chat' || s.selected || s.panel === 'trail' || s.highlights) return null;
   if (!riderNow(me.id).pos) return null;
   return (
-    <button type="button" class={`bm-btn${just ? ' is-just' : ''}`} style={{ '--c': me.color } as never} aria-label="Bookmark this spot"
-      onClick={() => { if (addBookmark()) setJust(true); }}>
-      <IconBookmark size={28} fill={just} />
-    </button>
+    <div class="ctl-group glass">
+      <button type="button" class={`ctl bm-ctl${just ? ' is-just' : ''}`} style={{ '--c': me.color } as never} aria-label="Bookmark this spot"
+        onClick={() => { if (addBookmark()) setJust(true); }}>
+        <IconBookmark size={22} fill={just} />
+      </button>
+    </div>
   );
 }
 
@@ -90,8 +92,8 @@ export function Controls() {
             )}
           </div>
         )}
+        <BookmarkButton />
       </div>
-      <BookmarkButton />
     </>
   );
 }
