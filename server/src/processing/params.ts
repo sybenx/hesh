@@ -100,6 +100,8 @@ export const P = {
   SPARSE_TRIP_SLACK: 1,
 
   // ---------------------------------------------------------------- altitude
+  /** A phone fix without pressure takes the barometer's altitude from a fix with pressure at most this far (s) away (between two, the other within twice that). */
+  ALT_BARO_FILL_S: 60,
   /** Barometer calibration: median (GPS - baro) over this window... */
   BARO_CAL_WIN: 2400,
   /** ...evaluated every this many seconds and interpolated between. */
