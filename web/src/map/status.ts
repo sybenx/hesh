@@ -1,6 +1,7 @@
 // Run and lift status on the map (contract 0.7, 0.9.1): closed runs and lifts faded,
 // groomed runs with a corduroy texture, lifts on hold or scheduled with a
-// word at their label. The package's GeoJSON is kept as loaded and redrawn
+// word at their label. The fading and texture always show, whatever time or
+// day is on screen; the words (and cards' Open or Closed) only on today, live. The package's GeoJSON is kept as loaded and redrawn
 // with status properties whenever a new status arrives.
 import type { GeoJSONSource, Map as MLMap } from 'maplibre-gl';
 import type { components } from '../generated/api';
@@ -13,7 +14,7 @@ let baseResort: string | null = null;
 let current: { resortId: string; status: ResortStatus | null } | null = null;
 /** "Hide closed runs" in the map menu: closed runs are left off the map. */
 let hideClosed = false;
-/** The status is today's: a past day shows its runs and lifts plain, with no "opens later" or "Closed". */
+/** Today, live: lifts on the map say "on hold" or "opens later", and cards say Open or Closed. */
 let showStatus = true;
 
 /** Called whenever the lifts are drawn again with new status (the 3D cables follow). */
@@ -27,7 +28,7 @@ export function setHideClosed(map: MLMap, on: boolean) {
   if (current && baseResort === current.resortId) applyStatus(map, current.resortId, current.status);
 }
 
-/** Show today's status on the map (and on cards) only while today is shown. */
+/** Today's words on the map (and cards) only while today is shown live; the fading always shows. */
 export function setStatusShown(map: MLMap, on: boolean) {
   if (showStatus === on) return;
   showStatus = on;
@@ -83,7 +84,7 @@ export function statusByFeature(status: ResortStatus): { runs: Map<string, { ope
 
 let byFeature: { status: ResortStatus; map: ReturnType<typeof statusByFeature> } | null = null;
 function currentByFeature() {
-  const st = showStatus ? current?.status : null;
+  const st = current?.status;
   if (!st) return null;
   if (byFeature?.status !== st) byFeature = { status: st, map: statusByFeature(st) };
   return byFeature.map;
@@ -91,10 +92,14 @@ function currentByFeature() {
 
 /** Run status (open, groomed) and lift status for one OSM id, from the last shared status. */
 export function runStatusOf(osmId: string | null): { open: boolean; groomed: boolean } | null {
-  return (osmId && currentByFeature()?.runs.get(osmId)) || null;
+  return (showStatus && osmId && currentByFeature()?.runs.get(osmId)) || null;
 }
 export function liftStatusOf(osmId: string | null): string | null {
-  return (osmId && currentByFeature()?.lifts.get(osmId)) || null;
+  return (showStatus && osmId && currentByFeature()?.lifts.get(osmId)) || null;
+}
+/** The lift is closed in the last shared status, whatever time or day is on screen (it draws faded). */
+export function liftClosed(osmId: string | null): boolean {
+  return !!osmId && currentByFeature()?.lifts.get(osmId) === 'closed';
 }
 
 /** A resort's runs and lifts as loaded, returned with any status that came first (one setData each). */
@@ -134,7 +139,7 @@ export function applyStatus(map: MLMap, resortId: string, status: ResortStatus |
 function decorate(status: ResortStatus | null): { runs: GeoJSON.FeatureCollection; lifts: GeoJSON.FeatureCollection } {
   const empty: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
   if (!baseRuns || !baseLifts) return { runs: empty, lifts: empty };
-  if (!status || !showStatus) return { runs: baseRuns, lifts: baseLifts };
+  if (!status) return { runs: baseRuns, lifts: baseLifts };
   const keep = (f: { properties?: { closed?: boolean } | null }) => !(hideClosed && f.properties?.closed);
   const { runs: runState, lifts: liftState } = statusByFeature(status);
   return {
@@ -149,7 +154,9 @@ function decorate(status: ResortStatus | null): { runs: GeoJSON.FeatureCollectio
       type: 'FeatureCollection',
       features: baseLifts.features.map((f) => {
         const st = liftState.get(String(f.properties?.osm_id ?? ''));
-        return st ? { ...f, properties: { ...f.properties, lstatus: st } } : f;
+        // Away from today live, only "closed" (faded); "on hold" and "opens later" are about now.
+        const shown = showStatus || st === 'closed' ? st : undefined;
+        return shown ? { ...f, properties: { ...f.properties, lstatus: shown } } : f;
       }),
     },
   };
