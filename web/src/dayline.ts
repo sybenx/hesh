@@ -149,32 +149,19 @@ function isGondola(seg: Segment | null): boolean {
   return /gondola|tram/i.test(seg?.name ?? '');
 }
 
+/** Every ride was on a gondola or cable car (else they're lift rides). */
+export function allGondola(rides: Piece[]): boolean {
+  return rides.length > 0 && rides.every((p) => isGondola(p.seg));
+}
+
 /**
  * "5 gondola rides", "1 lift ride": for a day with no runs but rides. From
  * 10 rides on it says "lift" either way, or the label runs into the rider's
  * row on a phone ("19 gondola rides" doesn't fit, "19 lift rides" does).
  */
 export function liftRideCount(rides: Piece[]): string {
-  const what = rides.length < 10 && rides.every((p) => isGondola(p.seg)) ? 'gondola' : 'lift';
+  const what = rides.length < 10 && allGondola(rides) ? 'gondola' : 'lift';
   return `${rides.length} ${what} ${rides.length === 1 ? 'ride' : 'rides'}`;
-}
-
-/**
- * A day with rides but no runs, in one sentence: "Kimb rode the Eagle Bahn
- * Gondola 5 times.", "You rode lifts 3 times: Chair 15 and the Eagle Bahn Gondola."
- * `who` is the rider's name, or "You".
- */
-export function liftRideSentence(who: string, rides: Piece[]): string {
-  const names: string[] = [];
-  for (const p of rides) {
-    const name = p.seg?.name;
-    if (name && !names.includes(name)) names.push(name);
-  }
-  const times = rides.length === 1 ? 'once' : rides.length === 2 ? 'twice' : `${rides.length} times`;
-  if (!names.length || names.length > 3) return `${who} rode ${rides.length === 1 ? 'a lift' : 'lifts'} ${times}.`;
-  const the = (n: string) => (/^(chair|lift)\b/i.test(n) ? n : `the ${n}`);
-  if (names.length === 1) return `${who} rode ${the(names[0])} ${times}.`;
-  return `${who} rode lifts ${times}: ${names.slice(0, -1).map(the).join(', ')} and ${the(names[names.length - 1])}.`;
 }
 
 // ---------------------------------------------------------------- everyone at once
