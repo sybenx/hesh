@@ -153,7 +153,7 @@ def main():
         simctl("addmedia", udid, os.path.join(media_dir, "photo-early.jpg"))
 
         hooks = ["-CorduroyTestServer", server, "-CorduroyTestJoin", "TEST|Media Rider|#8e24aa",
-                 "-CorduroyTestSkipSetup", "YES", "-CorduroyTestStart", "YES", "-CorduroyTestQuiet", "YES"]
+                 "-CorduroyTestStart", "YES", "-CorduroyTestQuiet", "YES"]
         simctl("launch", udid, BUNDLE, *hooks)
 
         def entries():

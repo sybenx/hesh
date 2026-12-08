@@ -162,7 +162,7 @@ def main():
         simctl("location", udid, "set", f"{pts[0][0]},{pts[0][1]}")
 
         launch_args = ["-CorduroyTestServer", server, "-CorduroyTestJoin", "TEST|Sim Rider|#1e88e5",
-                       "-CorduroyTestSkipSetup", "YES", "-CorduroyTestStart", "YES"]
+                       "-CorduroyTestStart", "YES"]
         simctl("launch", udid, BUNDLE, *launch_args)
         print("app launched; waiting for the first riding ping")
 

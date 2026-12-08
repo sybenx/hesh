@@ -270,6 +270,19 @@ final class TrackStore {
         }
     }
 
+    /// Signing out ("Join as someone else"): everything this phone still holds for the rider goes,
+    /// so none of it is sent later under whoever joins next.
+    func deleteAll() throws {
+        try exec("BEGIN IMMEDIATE;")
+        do {
+            try exec("DELETE FROM points; DELETE FROM batches; DELETE FROM events; DELETE FROM media; DELETE FROM media_windows;")
+            try exec("COMMIT;")
+        } catch {
+            try? exec("ROLLBACK;")
+            throw error
+        }
+    }
+
     // MARK: - Media
 
     /// Adds a job unless its photo is already known. Returns whether it was new.

@@ -603,10 +603,9 @@ final class TrackerController: NSObject, ObservableObject {
                 // Left the resort with auto start on: wait for the way back up (below).
                 if r == .boundary && autoArmed && !autoQuietToday,
                    let end = machine.waitingEnd(dayOf: nowMs()), end > nowMs() { waitAgain = true }
-                notifier.trackingEnded(r, waiting: waited,
-                                       body: Texts.stopNotice(r, at: at, waited: waited, battery: machine.s.note?.battery,
-                                                              resort: machine.s.sessionResort?.resort, clock: machine.clock,
-                                                              waitsAgain: waitAgain))
+                notifier.trackingEnded(Texts.stopNotice(r, at: at, waited: waited, battery: machine.s.note?.battery,
+                                                        resort: machine.s.sessionResort?.resort, clock: machine.clock,
+                                                        waitsAgain: waitAgain))
             case .transition(let from, let to, let note):
                 transitioned = true
                 lastTransitionFrom = from

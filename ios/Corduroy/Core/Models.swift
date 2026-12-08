@@ -437,33 +437,6 @@ struct Me: Codable, Equatable {
     }
 }
 
-/// Contract `RiderUpdate` (`PATCH /api/me`): only what changes is sent.
-struct RiderUpdate: Codable, Equatable {
-    var name: String?
-    var color: String?
-    var mediaPublic: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case name, color
-        case mediaPublic = "media_public"
-    }
-}
-
-struct PaletteColor: Codable, Equatable {
-    var color: String
-    var takenBy: String?
-
-    enum CodingKeys: String, CodingKey {
-        case color
-        case takenBy = "taken_by"
-    }
-}
-
-struct JoinScreen: Codable, Equatable {
-    var group: GroupInfo
-    var palette: [PaletteColor]
-}
-
 struct JoinRequest: Codable, Equatable {
     var code: String
     var platform: String = "ios"

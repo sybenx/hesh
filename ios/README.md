@@ -1,11 +1,11 @@
 # Hesh for iPhone
 
-The iPhone app of Hesh Ski Tracker. Tap **Start skiing** from anywhere, on the way or at the
-mountain, and put the phone away: it waits until you get there, then records every run and every
-jump, shows you on the group map, puts the photos and videos you take on the map, pauses while
-you're at lunch, picks up again when you move, and stops by itself when you leave the resort or the
-lifts close. **Open the map** opens the group map in Safari, already signed in. **Runs and lifts**
-opens the resort's own status page, and what it says shows up on the group map too.
+The iPhone app of Hesh Ski Tracker. It opens on the group map, the same one Android and the web
+show. Hesh starts recording by itself when you reach the mountain (or tap **Start skiing** from
+anywhere), records every run and every jump, shows you on the map, puts the photos and videos you
+take on the map, pauses while you're at lunch, picks up again when you move, and stops by itself
+when you leave the resort or the lifts close. A **Bookmark in Hesh** button for the Lock Screen
+and Control Center marks the spot you're at.
 
 Everything it does follows `schema/openapi.yaml`. All timings and thresholds come from the server
 (`/api/tracker/config`), so the build never needs changing to retune the day.
@@ -37,13 +37,13 @@ You need a Mac with Xcode, the iPhone, a cable, and your Apple ID. No paid devel
      tap your Apple ID under Developer App, then **Trust**, and press Run again.
 8. Hesh opens on the iPhone. Unplug it whenever you like.
 
-**Every week:** a free build stops opening after 7 days. The main screen says when ("Hesh works
-until Sat, Dec 5, 3:12 PM"), turns that into a warning two days before, and a notification
-comes a day before. Plug the phone in and press Run again; the app keeps everything (who you are,
+**Every week:** a free build stops opening after 7 days. At the bottom of **You > Settings** it
+says when ("Hesh 0.1.0 · Works until Sat, Dec 5"), turns that into "Reinstall by ..." two days
+before, and a notification comes a day before. Plug the phone in and press Run again; the app keeps everything (who you are,
 any points not uploaded yet), nothing to set up again. Plan the install for the day you leave so it
 lasts the whole trip.
 
-Check the date on the main screen after Run. If it did not move, Xcode reused last week's profile:
+Check that date in You > Settings after Run. If it did not move, Xcode reused last week's profile:
 quit Xcode, delete the files in `~/Library/Developer/Xcode/UserData/Provisioning Profiles` (older
 Xcode: `~/Library/MobileDevice/Provisioning Profiles`), open Xcode and press Run again. Xcode makes
 a fresh 7-day profile.
@@ -54,72 +54,56 @@ Notes:
 - Run builds the optimized version and starts it without the debugger, so the app behaves on the
   cable exactly as it will on the mountain.
 - A free Apple ID can install on up to 3 devices.
+- The app comes with a small extension, **HeshControls** (the Bookmark control), and both share the
+  App Group `group.cc.aaro.corduroy`. Xcode signs both with your team. If it refuses the App Group
+  on a free team, delete `CODE_SIGN_ENTITLEMENTS` from both targets: the control then always says
+  Bookmark, and bookmarking still works.
 
 ## First launch: what to tap
 
-1. **Group code**: type the code and tap **Continue**. The server is already `https://ski.aaro.cc`;
-   tap **Change** under the button only if the server moved.
+The joining screens are the web map's own, the same as on Android.
+
+1. **Group code**: type the code and tap **Continue**.
 2. **Who are you on the mountain?**: add a picture if you like, type your **name**, pick a
    **color** (colors someone has are faded), tap **Join the group**. On a second phone for the same
    person, tap **Joined before on another phone? Pick your name** instead.
-3. **You're in**: tap **Allow** on each row, then **Continue**:
+3. **You're in, <name>**: tap **Allow** on each row, then **Open the map**:
    - Location, all the time: **Allow While Using App**, then **Change to Always Allow** (this is
      what keeps recording going in a pocket all day)
    - Motion: **Allow**
    - Notifications: **Allow**
-   - Photos: **Allow Full Access** (so photos and videos taken while skiing show up on the map)
+   - Photos you take while skiing: **Allow Full Access** (they show up on the map where you took
+     them)
 
-   Anything skipped can be done later from **You > Permissions**.
-4. Done. On the way to the mountain, tap **Start skiing**.
+   Anything skipped can be done later from **You > Settings > Finish setting up**.
+4. Done. Hesh starts by itself when you reach the mountain.
 
 Check once in **Settings > Hesh**: Location is **Always** with **Precise Location** on, and
-**Background App Refresh** is on. The app also says so on its main screen if any of these are off.
+**Background App Refresh** is on. The Setup screen shows a row for anything that is off.
 
 ## What the rider sees
 
-One light screen with the Hesh art at the top. The iPhone records; the map lives in Safari.
+The whole app is the group map (`web/`), full screen in a web view, signed in as you. It is the
+same page Android shows, and it talks to the app through the same `window.CorduroyApp` bridge
+(`Corduroy/App/MapApp.swift`; the list of calls is at the top of `web/src/nativeApp.ts`). The map
+draws everything people see: the top bar, the recording cards (Ready when you get there, Recording
+stopped, Your dot stopped, battery), the timeline, chat, You and Settings.
 
-- **The top bar**: the group's name, one line on whether your day is getting through ("Live just
-  now", "No signal, saved on the phone", "Uploaded 2 min ago"), and your picture, which opens
-  **You**.
-- **The card at the bottom** follows the day:
-  - **Start skiing**, with what happens underneath ("Tap it from anywhere. It begins when you
-    reach Test Peak and stops on its own."). Nothing to pick first: no trip, no dates.
-  - **Ready when you get there** while waiting for the mountain, with **Cancel**.
-  - **Recording since 9:12 AM**, a live dot (pulsing while moving, a pause badge at lunch) and
-    "Stops on its own at 4:00 PM or when you leave.", with **Stop**. Stop only asks ("Done for the
-    day?": **Keep recording** or **Stop for today**), so a tap in a pocket can't end the day.
-  - After Hesh stopped on its own: "Recording stopped at 4:12 PM" and why (you left the resort,
-    the lifts closed), with **See your day** (the map) and **Start again**.
-- **Open the map**, above that card, opens the group map in Safari signed in as you (the link
-  carries this phone's token: `<server>/#token=...`). Add it to the Home Screen from there.
-- **Runs and lifts**, under Open the map, opens the resort's own run and lift status page inside the
-  app, when an organizer has set one (`status_url`, contract 0.7.0). Which resort: while
-  recording, the one you are at; otherwise the one nearest where the phone last was, then the one
-  you last rode. Once the page is up and you are looking at it, the app reads the run and lift
-  lists on it and sends them to the group map ("Shared with the group", for a few seconds), once
-  per visit and again after the refresh button. It is an ordinary visit to the page: the phone's
-  own browser, nothing changed. Today this reads Vail Resorts pages (`FR.TerrainStatusFeed`); any
-  other page still opens, there is just nothing to share from it.
-- **Cards that need you**, under the top bar, each with the button that fixes it:
-  - Location off (or Precise Location off) while on: "Your dot stopped at 1:12 PM", **Turn on
-    location** and **Done for today**. Hesh picks up by itself once location is back.
-  - Battery saver: "Saving battery at 18%. Your dot now moves every 30 seconds instead of every
-    second, so the phone lasts the day." **Got it**.
-  - Battery stop: "Recording stopped at 9%", so the phone can still call or text, with **Start
-    anyway** and **OK**.
-  - A Start that could not begin: battery too low (with **Start anyway**), the lifts closed
-    everywhere for today, can't reach the server yet, no mountain yet.
-  - Smaller rows for the rest (Location set to While Using, notifications or Background App Refresh
-    off, the install running out, the phone's clock off).
-- **You**: your picture (tap to change or remove it; the photo picker needs no Photos permission),
-  name and color (colors someone has are faded; a name someone has gets "Someone in your group
-  already has that name."), what Hesh is doing right now with **Stop** or **Cancel**, **Share
-  photos you take while skiing**, **Show them to people who are just watching**, **Use cell data
-  for photos and videos** (off: previews still go right away, full size waits for wifi), the group
-  code with **Copy**, the server, **Permissions**, **Tracking details** (photos and videos,
-  **Send the tracking log**, what the tracker is doing right now, the recent log), and **Join as
-  someone else**. Each change goes up at once.
+The app itself only shows what a page can't do:
+
+- **Setup** ("You're in" after joining, "Finish setting up" later): one row per permission with
+  **Allow**, or **Settings** when iOS only lets you change it there.
+- **Runs and lifts**: the resort's own run and lift status page, inside the app, when an organizer
+  has set one (`status_url`, contract 0.7.0). Once the page is up and you are looking at it, the
+  app reads the run and lift lists on it and sends them to the group map, once per visit and again
+  after the refresh button. Today this reads Vail Resorts pages (`FR.TerrainStatusFeed`); any other
+  page still opens, there is just nothing to share from it.
+- The share sheet (Share, Share log, saved photos), the questions before leaving the group when
+  something hasn't gone up yet, and short notes at the bottom of the screen.
+- **Bookmark in Hesh**, a control for the Lock Screen and Control Center (iOS 18): tap it while
+  recording and the spot goes on your track; the button reads "Bookmarked" for a moment, or "Not
+  recording" when nothing is recording. The same action is in Shortcuts, so it can go on the Action
+  button. The map's own Bookmark button works too.
 
 ## How tracking works
 
@@ -238,7 +222,7 @@ without a position goes up without one.
   over the one after. That is one 8 MiB piece per wake, and iOS spaces the wakes out, so full-size
   files mostly finish while Hesh is open on Wi-Fi; the closed-app path is a slow backstop.
 - Needs Photos set to **Full Access**. With "only the photos you pick", new photos stay invisible
-  to the app; the main screen says so.
+  to the app; the Photos row in Setup says so.
 
 ## Staying alive all day in a pocket
 
@@ -321,7 +305,7 @@ drawn around home:
 
 1. Tap **Start skiing**, lock the phone, put it in a pocket and walk for 5 minutes.
 2. Sit still for 5 minutes, then walk again for 5 minutes.
-3. Open **You > Tracking details** and tap **Send the tracking log**. Expect `riding -> paused` about two minutes
+3. Open **You > Settings** and tap **Share log** at the bottom. Expect `riding -> paused` about two minutes
    into sitting, a `GPS check` line every so often while sitting, and `paused -> riding` within a
    minute of walking again. The map should show the walk.
 4. Swipe Hesh away in the app switcher: the "Hesh was closed" notification should appear
@@ -332,7 +316,7 @@ drawn around home:
 
 ## Troubleshooting
 
-**You > Tracking details > Send the tracking log** shares a text file: a status header (permissions, Low Power
+**You > Settings > Share log** shares a text file: a status header (permissions, Low Power
 Mode, battery, server, tunables, points waiting) and the rolling log (state changes and why, GPS mode
 changes, pings, uploads, permission changes, relaunches). Useful lines:
 
@@ -373,32 +357,16 @@ simulator fails background uploads at once, which the tests below rely on.
 
 `CorduroyUITests` holds the UI tests. `PhotosAccessUITests` opens the app and answers the Photos
 question with "Allow Full Access" (recent simulators ignore `simctl privacy grant photos`); the
-photo test below runs it. `AccountUITests` edits yourself on the You screen, checks that Stop
-asks first, that Start skiing away from every resort waits and Cancel goes straight back, and that
-Open the map opens Safari; `Tools/sim_you_test.py` runs them against the mock server (with another
-rider already in the group, the phone inside Test Peak or far from it as each test needs),
-screenshots the main screen, Safari and You, and checks what the server got (waiting pings with
-no position and no resort, a stopped ping after Cancel):
+photo test below runs it.
 
-```bash
-python3 Tools/sim_you_test.py --out /tmp/corduroy-you
-```
-
-**Every screen.** `Tools/sim_screens.py` builds and installs a Debug app and screenshots each
-screen: joining (code, then name, color and picture), permissions before and after, Start skiing,
-every tracker state set with `-CorduroyTestScene` (waiting, recording, paused, saver,
-location-off, auto-stopped, left, battery-stop, battery-refused, day-over-refused,
-location-refused), "Done for the day?", You, and then the real thing: Start skiing far from every
-resort, then the phone moved into Test Peak. It checks the waiting and riding pings the mock server
-got.
-
-```bash
-python3 Tools/sim_screens.py --out /tmp/corduroy-screens
-```
+To look at the screens, run the web mock (`node web/dev/mock-server.mjs`, group code `POWDER`) and
+launch a Debug build with `-CorduroyTestServer http://127.0.0.1:<port>`; `-CorduroyTestScene <name>`
+shows one tracker state on the map's cards (waiting, recording, paused, saver, location-off,
+auto-stopped, left, battery-stop, battery-refused, day-over-refused, location-refused).
 
 `RunsAndLiftsUITests` opens Runs and lifts, wanders to another page on the site, refreshes, closes
 and opens it again; `Tools/sim_status_test.py` runs it against the mock server (which serves a
-made-up Test Peak status page built like a Vail Resorts one), screenshots the main screen and the
+made-up Test Peak status page built like a Vail Resorts one), screenshots the map and the
 page, and checks that exactly three reports came in, each saying what the page says, as of the
 page's own time, with nothing from the other page and the browser's own user agent. With
 `--real-page <url>` it skips the UI test and makes one ordinary visit to that page instead,
@@ -408,8 +376,8 @@ printing what was read from it.
 python3 Tools/sim_status_test.py --out /tmp/corduroy-status
 ```
 
-Plain `test` without `-only-testing` runs the UI tests too (the account and Runs and lifts ones
-need the mock server).
+Plain `test` without `-only-testing` runs the UI tests too (the Runs and lifts one needs the mock
+server).
 
 **A ski day in the simulator.** `Tools/sim_route_test.py` boots a simulator headless (or reuses a
 booted one), starts `Tools/mock_server.py` (a stand-in server for the tracker endpoints, with fast
@@ -446,21 +414,21 @@ The same GPX works in Xcode (Debug > Simulate Location) against the mock server:
 `python3 Tools/mock_server.py --port 8787`, group code `TEST`, server `http://127.0.0.1:8787`.
 
 Debug builds accept launch arguments for this test (`-CorduroyTestServer`, `-CorduroyTestJoin
-"code|name|#color"`, `-CorduroyTestSkipSetup YES`, `-CorduroyTestStart YES`, and
-`-CorduroyTestQuiet YES` to skip the questions after Start skiing, for screenshots,
-`-CorduroyTestInstallHours 30` to pretend the install ends in 30 hours,
-`-CorduroyTestAskPhotos YES` to ask the Photos question at launch, `-CorduroyTestAvatar YES` to
-send a made-up picture after joining, `-CorduroyTestShowYou YES` to open the You screen,
-`-CorduroyTestShowStopConfirm YES` to open "Done for the day?", `-CorduroyTestCode TEST` to go
-straight to the name step of joining, `-CorduroyTestScene <name>` to show one tracker state for a
-screenshot (the tracker does not run it; names as above), and `-CorduroyTestShowStatus YES` to
-open Runs and lifts as soon as there is a page). Release builds, which is
+"code|name|#color"`, `-CorduroyTestStart YES`, and `-CorduroyTestQuiet YES` to skip the questions
+after Start skiing, for screenshots, `-CorduroyTestInstallHours 30` to pretend the install ends in
+30 hours, `-CorduroyTestAskPhotos YES` to ask the Photos question at launch,
+`-CorduroyTestScene <name>` to show one tracker state for a screenshot (the tracker does not run
+it; names as above), and `-CorduroyTestShowStatus YES` to open Runs and lifts as soon as there is
+a page). Release builds, which is
 what Run installs on a phone, leave them out.
 
 Layout: `Corduroy/Core` (rules, boundary math, jump detector, media plan, store, codecs; plain
 Foundation, shared with `Package.swift`), `Corduroy/App` (CoreLocation, motion, photos, uploads,
-notifications), `Corduroy/Views` (SwiftUI), `CorduroyTests`, `CorduroyUITests`, `Tools`. The Xcode project uses folder-synced groups: new files in
-those folders are picked up without editing the project. Deployment target iOS 16; iOS 17 and 18
+notifications, the map and its bridge in `MapApp.swift`), `Corduroy/Views` (SwiftUI: the map
+screen, Setup, Runs and lifts), `Shared` (in both the app and the extension: the Bookmark action),
+`HeshControls` (the Bookmark control, iOS 18), `CorduroyTests`, `CorduroyUITests`, `Tools`. The
+Xcode project uses folder-synced groups: new files in those folders are picked up without editing
+the project. Deployment target iOS 16; iOS 17 and 18
 location sessions are used when present.
 
 Contract changes the tracker needs are in `CONTRACT-REQUESTS.md`.
