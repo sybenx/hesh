@@ -15,6 +15,7 @@
 //   MOCK_STEP_MS=1000                   # track density (default one fix every 3 s)
 //   MOCK_TRIPS=none                     # no trips yet (the "Nothing yet" screen)
 //   MOCK_RESORTS=1                      # only Juniper Ridge (default: three resorts)
+//   MOCK_LIFTS_ONLY=1                   # Jun rides the gondola up and down all day, no runs (#token=dev-token-jun signs in as Jun)
 //   MOCK_PROXY=http://host:port         # serve dist/, but pass /api and /packages to a real server
 import { createServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -185,6 +186,11 @@ const LOOPS = {
   // Leo: Little Bear laps.
   [RIDERS[4].id]: [lift('bear', 1.8), run('bunny', 3)],
 };
+// A day with lift rides but no runs (someone riding the gondola with the kids).
+if (process.env.MOCK_LIFTS_ONLY) {
+  const down = { ...LIFTS.gondola, coords: [...LIFTS.gondola.coords].reverse() };
+  LOOPS[RIDERS[2].id] = [lift('gondola', 4.5), leg(down, 4.5, 'lift')];
+}
 const OFFSET = { [RIDERS[0].id]: 0, [RIDERS[1].id]: 410_000, [RIDERS[2].id]: 90_000, [RIDERS[3].id]: 250_000, [RIDERS[4].id]: 30_000 };
 
 const START = Date.now();
@@ -439,6 +445,8 @@ function compareFor(riderId, segs) {
 
 // ---------------------------------------------------------------- chat
 const TOKENS = new Map([['dev-token', RIDERS[0].id]]);
+// MOCK_LIFTS_ONLY: sign in as Jun with #token=dev-token-jun.
+if (process.env.MOCK_LIFTS_ONLY) TOKENS.set('dev-token-jun', RIDERS[2].id);
 const riderFor = (req) => {
   const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
   return m ? TOKENS.get(m[1]) ?? null : null;

@@ -149,9 +149,13 @@ function isGondola(seg: Segment | null): boolean {
   return /gondola|tram/i.test(seg?.name ?? '');
 }
 
-/** "5 gondola rides", "1 lift ride": for a day with no runs but rides. */
+/**
+ * "5 gondola rides", "1 lift ride": for a day with no runs but rides. From
+ * 10 rides on it says "lift" either way, or the label runs into the rider's
+ * row on a phone ("19 gondola rides" doesn't fit, "19 lift rides" does).
+ */
 export function liftRideCount(rides: Piece[]): string {
-  const what = rides.every((p) => isGondola(p.seg)) ? 'gondola' : 'lift';
+  const what = rides.length < 10 && rides.every((p) => isGondola(p.seg)) ? 'gondola' : 'lift';
   return `${rides.length} ${what} ${rides.length === 1 ? 'ride' : 'rides'}`;
 }
 
