@@ -75,7 +75,7 @@ The joining screens are the web map's own, the same as on Android.
    - Photos you take while skiing: **Allow Full Access** (they show up on the map where you took
      them)
 
-   Anything skipped can be done later from **You**.
+   Anything skipped can be done later from **You > Settings > Finish setting up**.
 4. Done. Hesh starts by itself when you reach the mountain.
 
 Check once in **Settings > Hesh**: Location is **Always** with **Precise Location** on, and

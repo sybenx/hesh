@@ -442,7 +442,7 @@ final class MapApp: NSObject, ObservableObject {
     private func openStatus(_ resortId: String) {
         let resorts = model.config?.resorts ?? []
         guard let r = resorts.first(where: { $0.resort.id == resortId })?.resort, let url = StatusPage.url(r.statusUrl) else {
-            show("This resort's run and lift page isn't set up yet.")
+            show("There's no run and lift page for this resort yet.")
             return
         }
         status = StatusPage.Target(resort: r, url: url)

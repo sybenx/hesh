@@ -66,8 +66,10 @@ struct SetupView: View {
                 Button("Open the map", action: close)
                     .buttonStyle(HeshButtonStyle(kind: .primary, height: 54))
                     .accessibilityIdentifier("setup-done")
-                if missing > 0 {
-                    Text("You can do this later from You.").hesh(13.5).foregroundStyle(Hesh.muted)
+                if required > 0 {
+                    // The map's "Finish setting up" row is in You > Settings, and only while one of these is missing.
+                    Text("You can finish this later in Settings (tap your picture on the map).")
+                        .hesh(13.5).foregroundStyle(Hesh.muted).multilineTextAlignment(.center)
                 }
             }
             .padding(.horizontal, 24)
@@ -92,10 +94,11 @@ struct SetupView: View {
         return n.isEmpty ? "You're in" : "You're in, \(n)"
     }
 
-    /// "Three taps now, and Hesh runs all day on its own..." with the real count.
+    /// "Three taps now, and Hesh runs all day on its own..." with the real count: one per Allow on
+    /// screen, so the number matches the buttons.
     private var lead: String {
         let rest = "Hesh runs all day on its own. It starts by itself when you reach the mountain."
-        let n = required
+        let n = missing
         guard n > 0 else { return rest }
         let words = [1: "One", 2: "Two", 3: "Three", 4: "Four"]
         return "\(words[n] ?? "\(n)") \(n == 1 ? "tap" : "taps") now, and \(rest)"
