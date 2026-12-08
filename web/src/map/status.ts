@@ -158,16 +158,38 @@ function decorate(status: ResortStatus | null): { runs: GeoJSON.FeatureCollectio
 /**
  * The short stretches of closed runs that join one open run to the next
  * (contract 0.9.21), drawn open in their run's colour over the closed run.
- * No name, so the closed run's label is not repeated; a tap still opens
- * that run's card.
+ * No name, so the closed run's label is not repeated. `to` is the open run
+ * it leads into (else the one it comes from): a tap opens that run's card,
+ * so a green line never opens a "Closed" card.
  */
 function linkFeatures(status: ResortStatus): GeoJSON.Feature[] {
   const out: GeoJSON.Feature[] = [];
+  const { runs: state } = statusByFeature(status);
+  const open = (baseRuns?.features ?? []).filter((f) => state.get(String(f.properties?.osm_id ?? ''))?.open && f.geometry?.type === 'LineString');
   for (const l of status.links ?? []) {
     const base = baseFeature('run', l.osm_id);
     if (!base || l.coordinates.length < 2) continue;
     const { name: _, ...props } = base.properties ?? {};
-    out.push({ type: 'Feature', properties: { ...props, closed: false, groomed: false, link: true }, geometry: { type: 'LineString', coordinates: l.coordinates } });
+    const to = nearestRun(open, l.coordinates[l.coordinates.length - 1]) ?? nearestRun(open, l.coordinates[0]);
+    out.push({ type: 'Feature', properties: { ...props, closed: false, groomed: false, link: true, to }, geometry: { type: 'LineString', coordinates: l.coordinates } });
   }
   return out;
+}
+
+/** The osm_id of the run among `runs` that passes within 40 m of a point, nearest first. */
+function nearestRun(runs: GeoJSON.Feature[], p: number[]): string | null {
+  const k = Math.cos((p[1] * Math.PI) / 180) * 111_320;
+  let best: string | null = null, bestD = 40;
+  for (const f of runs) {
+    const cs = (f.geometry as GeoJSON.LineString).coordinates;
+    for (let i = 1; i < cs.length; i++) {
+      const ax = (cs[i - 1][0] - p[0]) * k, ay = (cs[i - 1][1] - p[1]) * 111_320;
+      const dx = (cs[i][0] - cs[i - 1][0]) * k, dy = (cs[i][1] - cs[i - 1][1]) * 111_320;
+      const len = dx * dx + dy * dy;
+      const t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
+      const d = Math.hypot(ax + t * dx, ay + t * dy);
+      if (d < bestD) { bestD = d; best = String(f.properties?.osm_id); }
+    }
+  }
+  return best;
 }

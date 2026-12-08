@@ -116,7 +116,7 @@ Pages:
   Where an open run ends on a closed one, the short closed stretch that
   leads on to the next open run or lift (the status's `links`, 0.9.21) is
   drawn open in its run's colour, so the open runs read as one way down;
-  tapping it still opens the closed run's card.
+  tapping it opens the open run it leads into.
   A chip under the header ("Run status from 8:12 AM") opens the list: lifts
   with their state, runs by area with open or closed and groomed, names the
   map does not know included. "Runs and lifts" in the mountain button's menu
