@@ -4,6 +4,7 @@ import type { DB } from './db.js';
 import { haversine } from './geo.js';
 import type { S } from './contract.js';
 import type { ResortFeatures } from './processing/index.js';
+import { findLinks } from './status-links.js';
 import { Shapes } from './status-shapes.js';
 
 export type ResortStatusIn = S['ResortStatusIn'];
@@ -113,7 +114,7 @@ function named(fc: GeoJSON.FeatureCollection | undefined): Named[] {
   return out;
 }
 
-type Matched = Pick<ResortStatus, 'lifts' | 'runs' | 'area_closed'>;
+type Matched = Pick<ResortStatus, 'lifts' | 'runs' | 'area_closed' | 'links'>;
 
 /** Status entries with the map features they name, and what the map shows closed besides. */
 export function matchStatus(input: ResortStatusIn, features: ResortFeatures | null): Matched {
@@ -131,7 +132,26 @@ export function matchStatus(input: ResortStatusIn, features: ResortFeatures | nu
   const shapes = new Shapes([features.runs, features.lifts]);
   loneOfAKind(out.lifts, features.lifts, shapes);
   out.area_closed = areaClosed(out, features, shapes);
+  out.links = links(out, features);
   return out;
+}
+
+/** Short closed stretches between open runs (0.9.21), read the way every client reads the status. */
+function links(m: Matched, features: ResortFeatures): NonNullable<ResortStatus['links']> {
+  const open = new Set<string>();
+  const closed = new Set<string>();
+  for (const r of m.runs) for (const id of r.osm_ids) (r.open ? open : closed).add(id);
+  for (const id of open) closed.delete(id);
+  for (const id of m.area_closed?.runs ?? []) if (!open.has(id)) closed.add(id);
+  // A lift named by several entries takes the most open; any of them running makes it run.
+  const running = new Set<string>();
+  for (const l of m.lifts) if (l.status === 'open' || l.status === 'hold' || l.status === 'scheduled') for (const id of l.osm_ids) running.add(id);
+  const bottoms: number[][] = [];
+  for (const f of features.lifts.features) {
+    if (!running.has(String(f.properties?.osm_id)) || f.geometry?.type !== 'LineString') continue;
+    bottoms.push(f.geometry.coordinates[0]);
+  }
+  return findLinks(features.runs, open, closed, bottoms);
 }
 
 // ------------------------------------------------------------ lifts by number
