@@ -357,6 +357,30 @@ describe('drive-bys', () => {
     expect(count(`SELECT COUNT(*) AS n FROM events WHERE rider_id = '${a.rider.id}' AND trip_id != ''`)).toBe(0);
   });
 
+  it('keeps a real day when the stopped ping is overtaken by the waiting ping after it (0.9.22)', async () => {
+    const a = await join(t, 'Ann', red);
+    const b = await join(t, 'Bo', blue);
+    const t0 = Date.now() - 3 * 3600_000;
+    const left = t0 + 2 * 3600_000;
+    // Ann: auto start from waiting, two hours on the mountain (no climb in these points).
+    await ping(a, { t: t0, batt: 80, state: 'waiting' });
+    await ping(a, { t: t0 + 1000, batt: 80, state: 'riding', resort_id: t.resort.id, fix: { t: t0 + 1000, lat: IN.lat, lon: IN.lon } });
+    await batch(a, [...pts(t0 + 2000, 10), ...pts(left - 20_000, 10)]);
+    // Bo: a short session, but with a first lift ride in it.
+    await ping(b, { t: t0, batt: 80, state: 'waiting' });
+    await ping(b, { t: t0 + 1000, batt: 80, state: 'riding', resort_id: t.resort.id, fix: { t: t0 + 1000, lat: IN.lat, lon: IN.lon } });
+    await batch(b, pts(t0 + 2000, 30).map((p, i) => ({ ...p, alt: 2500 + i * 5 })));
+    // Each phone leaves: the outside rule stops a real session and auto start waits again,
+    // both sent in the same moment, and the waiting ping reaches the server first.
+    for (const [r, at] of [[a, left], [b, t0 + 600_000]] as const) {
+      await ping(r, { t: at, batt: 80, state: 'waiting' });
+      await ping(r, { t: at, batt: 80, state: 'stopped', reason: 'boundary' });
+    }
+    expect(count('SELECT COUNT(*) AS n FROM drive_bys')).toBe(0);
+    expect(count("SELECT COUNT(*) AS n FROM points WHERE trip_id = ''")).toBe(0);
+    expect((await t.app.inject('/api/trips')).json().trips).toHaveLength(1);
+  });
+
   it('leaves a day someone else rode, and a session started on the mountain', async () => {
     const a = await join(t, 'Ann', red);
     const b = await join(t, 'Bo', blue);
