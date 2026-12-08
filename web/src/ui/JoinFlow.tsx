@@ -15,7 +15,7 @@ import { Avatar, useEscape, useStore } from './common';
 import { onColor } from './format';
 import { appJoined, inApp } from './entryBridge';
 import {
-  AppIcon, IcBack, IcCamera, IcClose, initialsOf, joinDevice, joinError, MountainArt, namesList, shrink, Swatches,
+  AppIcon, IcBack, IcCamera, IcClose, IcDownload, IcPhone, initialsOf, joinDevice, joinError, MountainArt, namesList, shrink, Swatches,
 } from './entryParts';
 import './entry.css';
 
@@ -111,6 +111,13 @@ export function JoinFlow({ onJoined, onClose }: { onJoined: (res: JoinResponse) 
           </label>
           {error && <p class="en-error" role="alert">{error}</p>}
           <button class="en-big primary" disabled={busy || !code.trim()}>{busy ? 'Checking' : 'Continue'}</button>
+          {/* In a browser over the map, the other ways in: a phone that already joined, or the app. */}
+          {onClose && !inApp() && (
+            <div class="en-join-other">
+              <button type="button" class="en-mid" onClick={() => update({ panel: 'scan' })}><IcPhone />Sign in with your phone</button>
+              <a class="en-mid" href="/welcome"><IcDownload />Get the app</a>
+            </div>
+          )}
         </form>
       </div>
     );
