@@ -344,9 +344,10 @@ export function scenarios(k = 0): Scenario[] {
     r.ski(PISTES.ridgeRoad.pts, { endStop: false, turnA: 1, turnL: 40 });
     r.ski(PISTES.connector.pts, { endStop: false });
     r.ski(BD_LOWER, {});
-    r.expectName('Big Dipper');
+    // Named for the trails it went down, in order (0.9.15), not the flat cat track between them.
+    r.expectName('Juniper, then Big Dipper');
     r.stand(60);
-    out.push(finish('cat-track', 'One run over three named pistes and a 1.6 km flat cat track; named for the piste with the most of it.', r));
+    out.push(finish('cat-track', 'One run down two named pistes joined by a 1.6 km flat cat track; named for both, in order.', r));
   }
 
   {
@@ -688,7 +689,7 @@ export function fullDay(seed = 40, phoneOpts: Partial<PhoneOpts> = {}): Scenario
   r.ski(PISTES.ridgeRoad.pts, { endStop: false, turnA: 1, turnL: 40 });
   r.ski(PISTES.connector.pts, { endStop: false });
   r.ski(BD_LOWER, {});
-  r.expectName('Big Dipper');
+  r.expectName('Juniper, then Big Dipper');
   r.walk([[20, 30], [-20, -60], [-40, -120]]);
   r.drive([...ROADS.valley].reverse(), { speed: 11, stops: [0.5] });
   return finish('full-day', 'A full day (4 h 20 min of it riding): bus, 9 rides on 5 lifts (gondola, chairs, T-bar), stall, lunch, bowl, off-piste, cat track.', r, { phone: { seed: 16 + seed, ...phoneOpts } });

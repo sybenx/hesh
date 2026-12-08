@@ -413,6 +413,13 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE riders ADD COLUMN moment_alerts INTEGER NOT NULL DEFAULT 0;
   `,
+  // 19: contract 0.9.15. A run's trails in order and its stops partway
+  // down, as JSON arrays (NULL for other types and for days processed
+  // before; PROCESSING_VERSION 4 redoes those).
+  `
+  ALTER TABLE segments ADD COLUMN trails TEXT;
+  ALTER TABLE segments ADD COLUMN stops TEXT;
+  `,
 ];
 
 /** Opens the database and brings it up to date (`upTo`: stop at that version, for tests). */

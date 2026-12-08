@@ -166,6 +166,8 @@ export interface RunMatch {
   piste: Piste | null;
   /** Share of the run's distance on the chosen piste. */
   share: number;
+  /** The trails the run went down, in order, each from the grid cell where the run got onto it (contract 0.9.15). */
+  trails: Array<{ piste: Piste; k: number }>;
 }
 
 /**
@@ -176,7 +178,7 @@ export interface RunMatch {
  * bowls drawn as a single line.
  */
 export function matchRun(g: Grid, a: number, b: number, F: Features): RunMatch {
-  if (!F.pistes.length) return { piste: null, share: 0 };
+  if (!F.pistes.length) return { piste: null, share: 0, trails: [] };
   const overlap = new Float64Array(F.pistes.length);
   const loose = new Float64Array(F.pistes.length);
   let total = 0;
@@ -184,6 +186,8 @@ export function matchRun(g: Grid, a: number, b: number, F: Features): RunMatch {
   const areas: Array<{ piste: number; poly: Polygon }> = [];
   const best = new Float64Array(F.pistes.length);
   const bestLoose = new Float64Array(F.pistes.length);
+  // Each cell's closest piste, in order, for the trails the run went down.
+  const seq: Array<{ k: number; piste: number; w: number }> = [];
   for (let k = a; k <= b; k++) {
     if (g.kind[k] === HOLE || !g.moving[k]) continue;
     const kn = Math.min(b, k + 1);
@@ -221,14 +225,17 @@ export function matchRun(g: Grid, a: number, b: number, F: Features): RunMatch {
     }
     let pick = -1;
     for (let i = 0; i < best.length; i++) if (best[i] < Infinity && (pick < 0 || best[i] < best[pick])) pick = i;
-    if (pick >= 0) overlap[pick] += w;
+    if (pick >= 0) {
+      overlap[pick] += w;
+      seq.push({ k, piste: pick, w: drop + P.TRAIL_DIST_WEIGHT * step });
+    }
     let pickLoose = -1;
     for (let i = 0; i < bestLoose.length; i++) {
       if (bestLoose[i] <= P.BOWL_R && F.pistes[i].name && (pickLoose < 0 || bestLoose[i] < bestLoose[pickLoose])) pickLoose = i;
     }
     if (pickLoose >= 0) loose[pickLoose] += w;
   }
-  if (total <= 0) return { piste: null, share: 0 };
+  if (total <= 0) return { piste: null, share: 0, trails: [] };
   let pick = -1;
   let pickScore = 0;
   for (let i = 0; i < overlap.length; i++) {
@@ -239,9 +246,71 @@ export function matchRun(g: Grid, a: number, b: number, F: Features): RunMatch {
       pickScore = score;
     }
   }
-  if (pick >= 0) return { piste: F.pistes[pick], share: overlap[pick] / total };
+  if (pick >= 0) return { piste: F.pistes[pick], share: overlap[pick] / total, trails: trailsOf(F, seq, F.pistes[pick], a, g.stepS) };
   let lp = -1;
   for (let i = 0; i < loose.length; i++) if (loose[i] > 0 && (lp < 0 || loose[i] > loose[lp])) lp = i;
-  if (lp >= 0 && loose[lp] >= P.BOWL_MIN_SHARE * total) return { piste: F.pistes[lp], share: loose[lp] / total };
-  return { piste: null, share: 0 };
+  if (lp >= 0 && loose[lp] >= P.BOWL_MIN_SHARE * total) return { piste: F.pistes[lp], share: loose[lp] / total, trails: [{ piste: F.pistes[lp], k: a }] };
+  return { piste: null, share: 0, trails: [] };
+}
+
+/**
+ * The trails a run went down, in order (contract 0.9.15): the cells' closest
+ * pistes in runs of the same trail (ways sharing a name are one trail),
+ * weighed by the skiing done on them (drop, plus a little distance: a long
+ * flat catwalk at the bottom is not what the run was). The smallest piece
+ * goes, and the pieces either side join up when they are the same trail,
+ * until every piece left holds TRAIL_MIN_SHARE of the run over TRAIL_MIN_S:
+ * crossing another trail for a few seconds is not going down it. The run's main trail (the
+ * one it is named for on its own, `piste`) always stays; each piece is told
+ * by its biggest way.
+ */
+function trailsOf(F: Features, seq: Array<{ k: number; piste: number; w: number }>, main: Piste, a: number, stepS: number): Array<{ piste: Piste; k: number }> {
+  const key = (i: number) => (F.pistes[i].name ? `n:${F.pistes[i].name}` : `i:${i}`);
+  interface Piece { key: string; k: number; w: number; n: number; by: Map<number, number> }
+  const pieces: Piece[] = [];
+  let total = 0;
+  for (const c of seq) {
+    // Unnamed connectors count for less, as they do for the run's name.
+    const w = c.w * (F.pistes[c.piste].name ? 1 : P.UNNAMED_WEIGHT);
+    total += w;
+    const kk = key(c.piste);
+    let last = pieces[pieces.length - 1];
+    if (!last || last.key !== kk) pieces.push((last = { key: kk, k: c.k, w: 0, n: 0, by: new Map() }));
+    last.w += w;
+    last.n++;
+    last.by.set(c.piste, (last.by.get(c.piste) ?? 0) + w);
+  }
+  const merge = (into: Piece, from: Piece) => {
+    into.w += from.w;
+    into.n += from.n;
+    for (const [i, w] of from.by) into.by.set(i, (into.by.get(i) ?? 0) + w);
+  };
+  const thr = P.TRAIL_MIN_SHARE * total;
+  const mk = key(main.idx);
+  const weak = (p: Piece) => p.w < thr || p.n * stepS < P.TRAIL_MIN_S;
+  for (;;) {
+    let small = -1;
+    for (let i = 0; i < pieces.length; i++) if (pieces[i].key !== mk && weak(pieces[i]) && (small < 0 || pieces[i].w < pieces[small].w)) small = i;
+    if (small < 0) break;
+    const [p] = pieces.splice(small, 1);
+    // The trails either side join up when they are the same one.
+    const prev = pieces[small - 1];
+    const next = pieces[small];
+    if (!prev && next) next.k = p.k;
+    if (prev && next && prev.key === next.key) {
+      merge(prev, next);
+      pieces.splice(small, 1);
+    }
+  }
+  const out: Array<{ piste: Piste; k: number }> = [];
+  for (const p of pieces) {
+    let bi = -1;
+    for (const [i, w] of p.by) if (bi < 0 || w > (p.by.get(bi) ?? 0)) bi = i;
+    if (bi >= 0) out.push({ piste: F.pistes[bi], k: p.k });
+  }
+  // The main trail is told by its own way wherever it shows.
+  for (let i = 0; i < out.length; i++) if (key(out[i].piste.idx) === mk) out[i] = { piste: main, k: out[i].k };
+  if (!out.some((t) => t.piste === main)) return [{ piste: main, k: a }];
+  out[0].k = a;
+  return out;
 }

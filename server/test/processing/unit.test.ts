@@ -383,7 +383,8 @@ describe('features', () => {
     const sc = byName('cat-track');
     const r = processRiderDay(sc.points, sc.events, features);
     const run = r.segments.find((s) => s.type === 'run')!;
-    expect(run.name).toBe('Big Dipper');
+    expect(run.name).toBe('Juniper, then Big Dipper');
+    expect(run.trails!.map((t) => t.osm_id)).toEqual(['way/1003', 'way/1001']);
     expect(run.osm_id).toBe('way/1001');
     expect(run.difficulty).toBe('intermediate');
     expect(r.segments.find((s) => s.type === 'lift')!.name).toBe('Eagle Express');
