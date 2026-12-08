@@ -9,6 +9,7 @@ import { riderNow, type RiderNow } from '../replay';
 import { avatarOf, state, update } from '../store';
 import { fmt, initials, onColor } from '../ui/format';
 import { follow } from './follow';
+import { liftOffset, riderHeights, type RiderHeight } from './heights';
 import { map } from './map';
 import { PlainMarker } from './pin';
 
@@ -26,6 +27,10 @@ interface Entry {
   /** The tag's width on screen, measured once per key. */
   tagW?: number;
   tagKey?: string;
+  /** In 3D, inside a building: drawn this high (map/heights.ts). */
+  lift?: RiderHeight['lift'];
+  /** Moved aside on screen (px) so it doesn't sit on another dot whose height shows. */
+  nudge?: [number, number];
 }
 const dots = new Map<string, Entry>();
 const groups = new Map<string, Entry>();
@@ -63,10 +68,15 @@ function placeName(id: string, now: RiderNow): string {
   return v;
 }
 
-/** The word under a single dot: speed while moving, else where they are, battery when low, or how long since a stale one was seen. */
-function subOf(id: string, now: RiderNow, spd: number | null, live: boolean): { text: string; low: boolean } {
+/**
+ * The word under a single dot: how much higher or lower than you inside a
+ * building, else speed while moving, else where they are, battery when low,
+ * or how long since a stale one was seen.
+ */
+function subOf(id: string, now: RiderNow, spd: number | null, live: boolean, height: string | null): { text: string; low: boolean } {
   const ls = now.ls;
   if (now.look === 'stale') return { text: live && ls ? fmt.agoShort(ls.t) : now.t ? `at ${fmt.clock(now.t)}` : '', low: false };
+  if (height && live) return { text: height, low: false };
   const lowAt = state.tunables?.battery_low_pct ?? 20;
   if (live && ls?.batt != null && ls.batt <= lowAt && !(isMe(id) && state.tracker?.charging)) return { text: `${ls.batt}%`, low: true };
   if (now.look === 'away') return { text: 'Off the slopes', low: false };
@@ -79,7 +89,7 @@ function buildDot(r: Rider): { outer: HTMLDivElement; el: HTMLDivElement } {
   const el = document.createElement('div');
   outer.appendChild(el);
   el.className = 'rdot';
-  el.innerHTML = `<div class="rdot-pulse"></div><div class="rdot-av"></div><div class="rdot-badge"></div><div class="rdot-label"><b></b><i></i></div>`;
+  el.innerHTML = `<div class="rdot-stem"></div><div class="rdot-pulse"></div><div class="rdot-av"></div><div class="rdot-badge"></div><div class="rdot-label"><b></b><i></i></div>`;
   el.addEventListener('click', (e) => {
     e.stopPropagation();
     update({ selected: state.selected === r.id ? null : r.id, panel: state.panel === 'trail' || state.panel === 'chat' ? null : state.panel, trail: null });
@@ -87,30 +97,43 @@ function buildDot(r: Rider): { outer: HTMLDivElement; el: HTMLDivElement } {
   return { outer, el };
 }
 
-/** `spd`: the speed its label shows (shownSpeed), null for none. */
-interface Item { id: string; r: Rider; now: RiderNow; spd: number | null; x: number; y: number; rank: number }
+/**
+ * `spd`: the speed its label shows (shownSpeed), null for none. `h`: how high,
+ * inside a building; `off`, how far up that is on screen; `nudge`, moved aside.
+ */
+interface Item { id: string; r: Rider; now: RiderNow; spd: number | null; x: number; y: number; rank: number; h: RiderHeight | undefined; off: [number, number] | null; nudge: [number, number] }
 
 export function drawRiders() {
   if (!map) return;
   const live = showingLive();
-  const items: Item[] = [];
+  const here: Array<{ id: string; r: Rider; now: RiderNow }> = [];
   for (const [id, r] of state.riders) {
     const now = riderNow(id);
-    if (!now.pos) continue;
-    const p = map.project([now.pos.lon, now.pos.lat]);
-    const spd = shownSpeed(id, now);
-    const rank = (state.selected === id ? 100 : 0) + (spd != null ? 10 : 0) + (now.look === 'riding' ? 5 : now.look === 'stale' ? 0 : 2);
-    items.push({ id, r, now, spd, x: p.x, y: p.y, rank });
+    if (now.pos) here.push({ id, r, now });
   }
-  // Merge dots that sit on top of each other. Stale riders and the open
-  // rider card's rider stay on their own.
+  // Inside a building: how much higher or lower than you, and in 3D how high to draw them.
+  const heights = live ? riderHeights(here) : new Map<string, RiderHeight>();
+  const items: Item[] = [];
+  for (const { id, r, now } of here) {
+    const lngLat: [number, number] = [now.pos!.lon, now.pos!.lat];
+    const p = map.project(lngLat);
+    const h = heights.get(id);
+    const off = h?.lift ? liftOffset(lngLat, h.lift) : null;
+    const spd = shownSpeed(id, now);
+    const rank = (state.selected === id ? 100 : 0) + (h?.words ? 20 : 0) + (spd != null ? 10 : 0) + (now.look === 'riding' ? 5 : now.look === 'stale' ? 0 : 2);
+    items.push({ id, r, now, spd, x: p.x + (off?.[0] ?? 0), y: p.y + (off?.[1] ?? 0), rank, h, off, nudge: [0, 0] });
+  }
+  spreadHeights(items);
+  // Merge dots that sit on top of each other. Stale riders, the open rider
+  // card's rider, and anyone whose height inside a building shows stay on
+  // their own.
   items.sort((a, b) => b.rank - a.rank);
   const clusters: Item[][] = [];
   for (const it of items) {
-    const solo = it.now.look === 'stale' || it.id === state.selected;
+    const solo = it.now.look === 'stale' || it.id === state.selected || !!it.h?.words || !!it.off;
     const c = solo ? undefined : clusters.find((g) => {
       const h = g[0];
-      return h.now.look !== 'stale' && h.id !== state.selected && Math.hypot(h.x - it.x, h.y - it.y) < MERGE_PX;
+      return h.now.look !== 'stale' && h.id !== state.selected && !h.h?.words && !h.off && Math.hypot(h.x - it.x, h.y - it.y) < MERGE_PX;
     });
     if (c) c.push(it);
     else clusters.push([it]);
@@ -122,13 +145,14 @@ export function drawRiders() {
   for (const c of clusters) {
     if (c.length === 1) {
       drawDot(c[0], live); seenDots.add(c[0].id);
-      placed.push({ e: dots.get(c[0].id)!, x: c[0].x, y: c[0].y, w: 34, keep: c[0].id === state.selected, group: false });
+      // A tag saying how high someone is in a building may also go beside its dot (dots crowd indoors).
+      placed.push({ e: dots.get(c[0].id)!, x: c[0].x, y: c[0].y, w: 34, keep: c[0].id === state.selected, group: false, side: !!c[0].h?.words });
     } else {
       const k = drawGroup(c, live); seenGroups.add(k);
       let x = 0, y = 0;
       for (const m of c) { x += m.x; y += m.y; }
       const faces = Math.min(c.length, MAX_FACES) + (c.length > MAX_FACES ? 1 : 0);
-      placed.push({ e: groups.get(k)!, x: x / c.length, y: y / c.length, w: 34 + FACE_STEP * (faces - 1), keep: false, group: true });
+      placed.push({ e: groups.get(k)!, x: x / c.length, y: y / c.length, w: 34 + FACE_STEP * (faces - 1), keep: false, group: true, side: false });
     }
   }
   placeTags(placed);
@@ -137,7 +161,7 @@ export function drawRiders() {
   for (const k of groupOrder.keys()) if (!seenGroups.has(k)) groupOrder.delete(k);
 }
 
-interface Placed { e: Entry; x: number; y: number; w: number; keep: boolean; group: boolean }
+interface Placed { e: Entry; x: number; y: number; w: number; keep: boolean; group: boolean; side: boolean }
 type Box = [number, number, number, number];
 const hits = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 /** A tag's height on screen, and the gap between it and its dot. */
@@ -147,8 +171,8 @@ const TAG_GAP = 4;
 /**
  * Name tags never sit on top of each other or on another face. In order of
  * importance (the open card's rider, then whoever is moving), each tag goes
- * under its dot, else over it, else it waits (the face still shows); the open
- * card's rider always keeps theirs.
+ * under its dot, else over it, else (a height in a building) beside it, else
+ * it waits (the face still shows); the open card's rider always keeps theirs.
  */
 function placeTags(list: Placed[]) {
   const taken: Box[] = list.map((p) => [p.x - p.w / 2, p.y - 17, p.x + p.w / 2, p.y + 17]);
@@ -160,11 +184,17 @@ function placeTags(list: Placed[]) {
     const others = taken.filter((_, j) => j !== i);
     const below: Box = [p.x - w / 2, p.y + 17 + TAG_GAP, p.x + w / 2, p.y + 17 + TAG_GAP + TAG_H];
     const above: Box = [p.x - w / 2, p.y - 17 - TAG_GAP - TAG_H, p.x + w / 2, p.y - 17 - TAG_GAP];
-    let at: 'below' | 'above' | 'off' = 'below';
-    if (!p.keep && others.some((b) => hits(below, b))) at = others.some((b) => hits(above, b)) ? 'off' : 'above';
+    const right: Box = [p.x + 17 + TAG_GAP, p.y - TAG_H / 2, p.x + 17 + TAG_GAP + w, p.y + TAG_H / 2];
+    const left: Box = [p.x - 17 - TAG_GAP - w, p.y - TAG_H / 2, p.x - 17 - TAG_GAP, p.y + TAG_H / 2];
+    const spots: Array<['below' | 'above' | 'right' | 'left', Box]> = [['below', below], ['above', above]];
+    if (p.side) spots.push(['right', right], ['left', left]);
+    const free = p.keep ? spots[0] : spots.find(([, box]) => !others.some((b) => hits(box, b)));
+    const at = free?.[0] ?? 'off';
     p.e.el.classList.toggle('tag-up', at === 'above');
+    p.e.el.classList.toggle('tag-right', at === 'right');
+    p.e.el.classList.toggle('tag-left', at === 'left');
     p.e.el.classList.toggle('tag-off', at === 'off');
-    if (at !== 'off') taken.push(at === 'below' ? below : above);
+    if (free) taken.push(free[1]);
   });
 }
 
@@ -178,8 +208,12 @@ function drawDot(it: Item, live: boolean) {
     dots.set(id, e);
   }
   e.marker.setLngLat([now.pos!.lon, now.pos!.lat]);
+  // Inside a building in 3D: up at their height (kept up to date as the map moves, watchCamera).
+  e.lift = it.off ? it.h!.lift : null;
+  e.nudge = it.nudge;
+  placeLifted(e, it.off);
   const look = now.look;
-  const sub = subOf(id, now, it.spd, live);
+  const sub = subOf(id, now, it.spd, live, it.h?.words ?? null);
   const selected = state.selected === id;
   const dim = !!state.selected && !selected;
   const key = [nameOf(r), r.color, avatarOf(r), look, sub.text, sub.low, selected, dim].join('|');
@@ -282,6 +316,47 @@ export function listNames(names: string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
+/** Least distance (px) between two dots whose height shows, so neither hides the other. */
+const SPREAD_PX = 36;
+
+/**
+ * Dots whose height shows (inside a building) never merge, so two of them can
+ * land on the same spot (phones indoors are 10 to 20 m off). Those, and any
+ * dot on top of one, are moved apart on screen just enough to see both.
+ */
+function spreadHeights(items: Item[]) {
+  const shown = (it: Item) => !!it.h?.words || !!it.off;
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      const a = items[i], b = items[j];
+      if (!shown(a) && !shown(b)) continue;
+      let dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.hypot(dx, dy);
+      if (d >= SPREAD_PX) continue;
+      if (d < 0.5) { dx = 1; dy = 0; } else { dx /= d; dy /= d; }
+      const push = (SPREAD_PX - d) / 2;
+      a.x -= dx * push; a.y -= dy * push; a.nudge = [a.nudge[0] - dx * push, a.nudge[1] - dy * push];
+      b.x += dx * push; b.y += dy * push; b.nudge = [b.nudge[0] + dx * push, b.nudge[1] + dy * push];
+    }
+  }
+}
+
+/** A dot's place on screen: up at its height inside a building, plus any nudge, with a line down to where it stands. */
+function placeLifted(e: Entry, off: [number, number] | null) {
+  const n = e.nudge ?? [0, 0];
+  const x = (off?.[0] ?? 0) + n[0], y = (off?.[1] ?? 0) + n[1];
+  const was = e.marker.getOffset();
+  if (Math.abs(was.x - x) > 0.25 || Math.abs(was.y - y) > 0.25) e.marker.setOffset([x, y]);
+  // The line from the dot down to the ground under them, only while up in a building.
+  const stem = e.el.querySelector('.rdot-stem') as HTMLElement | null;
+  if (!stem) return;
+  const len = Math.hypot(x, y);
+  if (!off || len < 6) { if (stem.style.display !== 'none') stem.style.display = 'none'; return; }
+  stem.style.display = 'block';
+  stem.style.height = `${len.toFixed(1)}px`;
+  stem.style.transform = `rotate(${Math.atan2(x, -y).toFixed(4)}rad)`;
+}
+
 /** Merging depends on the zoom: redraw after the camera settles. */
 export function watchCamera() {
   let raf = 0;
@@ -289,4 +364,15 @@ export function watchCamera() {
   map.on('zoomend', again);
   map.on('rotateend', again);
   map.on('pitchend', again);
+  // The 3D ground and buildings come and go with the tilt: heights too.
+  map.on('terrain', again);
+  // Dots up inside a building: how far up on screen changes with every move.
+  map.on('move', () => {
+    for (const e of dots.values()) {
+      if (!e.lift) continue;
+      const ll = e.marker.getLngLat();
+      const off = liftOffset([ll.lng, ll.lat], e.lift);
+      if (off) placeLifted(e, off);
+    }
+  });
 }

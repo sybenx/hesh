@@ -2,7 +2,7 @@
 // bar, the bottom card (or a rider's card, a run's card), floating chat, and
 // the sheets the map opens. The entry screens (joining, You, the day picker,
 // sharing, the watcher's menu, a day's summary) mount in the marked block.
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect } from 'preact/hooks';
 import { showingLive } from '../derive';
 import { map } from '../map/map';
 import { highlightTrail, trailAt } from '../map/trails';
@@ -15,12 +15,12 @@ import { MapMenu } from './MapMenu';
 import { MediaViewer } from './MediaViewer';
 import { MomentCard } from './MomentCard';
 import { TopRecordCard } from './RecordCards';
-import { RiderPeek, RiderSheet } from './RiderSheet';
+import { foldRiderCard, riderCardOpen, RiderSheet } from './RiderSheet';
 import { RunsLifts } from './RunsLifts';
 import { RidingNow, SaveOffer, usePlayer } from './Timeline';
 import { FollowBanner } from './Together';
 import { TrailCard } from './TrailCard';
-import { TopBar } from './TopBar';
+import { NoSignal, TopBar } from './TopBar';
 import { TvPick, TvView } from './TvView';
 // Entry screens (web entry builder):
 import { GroupSheet } from './GroupSheet';
@@ -45,22 +45,18 @@ function timelineShown(): boolean {
 }
 
 /** What sits at the bottom: a rider's card, a run's card, or the bottom card (nothing while writing in chat).
- *  Looking back, a tapped rider's card sits folded above the timeline, so
- *  dragging it follows them; tapped open, it takes the timeline's place. */
+ *  Looking back, a tapped rider's day is on the timeline (Timeline.tsx); their
+ *  whole card opens from there and folds back to it. */
 function Bottom() {
   const s = useStore();
-  const [openId, setOpenId] = useState<string | null>(null);
-  useEffect(() => { if (!s.selected) setOpenId(null); }, [s.selected]);
   let body = <BottomCard />;
-  let peek = null;
   if (s.panel === 'chat') body = <></>;
   else if (s.selected && s.riders.has(s.selected)) {
     if (!timelineShown()) body = <RiderSheet />;
-    else if (openId === s.selected) body = <RiderSheet onFold={() => setOpenId(null)} />;
-    else peek = <RiderPeek onOpen={() => setOpenId(s.selected)} />;
+    else if (riderCardOpen()) body = <RiderSheet onFold={foldRiderCard} />;
   }
   else if (s.panel === 'trail' && s.trail) body = <TrailCard />;
-  return <div class={`bottom${s.panel === 'chat' ? ' is-empty' : ''}`}><MomentCard />{peek}{body}</div>;
+  return <div class={`bottom${s.panel === 'chat' ? ' is-empty' : ''}`}><MomentCard />{body}</div>;
 }
 
 export function App() {
@@ -95,6 +91,7 @@ export function App() {
     <>
       <TopBar />
       <div class="top-stack">
+        <NoSignal />
         <TopRecordCard />
         <FollowBanner />
         <RidingNow />

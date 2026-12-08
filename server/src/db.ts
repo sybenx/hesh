@@ -413,7 +413,12 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE riders ADD COLUMN moment_alerts INTEGER NOT NULL DEFAULT 0;
   `,
-  // 19: contract 0.9.15. A run's trails in order and its stops partway
+  // 19: contract 0.9.15. The rider's latest barometer reading ({t, p} JSON),
+  // from a ping's own reading or its fix's, kept across pings without one.
+  `
+  ALTER TABLE last_seen ADD COLUMN pressure TEXT;
+  `,
+  // 20: contract 0.9.16. A run's trails in order and its stops partway
   // down, as JSON arrays (NULL for other types and for days processed
   // before; PROCESSING_VERSION 4 redoes those).
   `

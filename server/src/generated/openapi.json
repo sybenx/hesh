@@ -3074,7 +3074,7 @@
       },
       "PackageFiles": {
         "type": "object",
-        "description": "`boundary`: boundary.geojson, a FeatureCollection with one Feature\n(Polygon or MultiPolygon, properties `name`).\n\n`runs`: runs.geojson, a FeatureCollection of OSM pistes as LineString,\nMultiLineString, Polygon or MultiPolygon. Properties: `osm_id`,\n`name`, `piste:type`, `piste:difficulty`, `difficulty` (same value as\n`piste:difficulty`), `piste:grooming`. Absent keys are omitted.\n\n`lifts`: lifts.geojson, a FeatureCollection of LineString. Properties:\n`osm_id`, `name`, `aerialway`.\n\n`trees`: trees.geojson, a FeatureCollection of Polygon or\nMultiPolygon for wooded areas (OSM `natural=wood` and\n`landuse=forest`), clipped to the boundary plus about 1 km.\nProperties: `osm_id`, `class` (`wood` or `forest`). Optional; the map\ndraws it in the Snow view.\n\n`osm_id` is `way/<n>` or `relation/<n>`; `Segment.osm_id` uses the\nsame string.\n\n`access` (0.8.0): access.json, made by the server from `runs` and\n`lifts` (the pipeline does not write it). For \"Get there on Chair 11\"\non a run's card: `{\"package_version\": \"...\", \"runs\": {\"<run osm_id>\":\n[\"<lift osm_id>\", ...]}}`, the lifts that lead to that run, best first\n(fewest runs in between, then nearest). Worked out from the drawn\ngeometry: lifts are drawn bottom to top and runs top to bottom, so a\nlift leads to a run whose top is near the lift's top (or that passes\nright by it), or to a run reached from such a run. Runs no lift leads\nto are left out. Lift status comes from `ResortStatus` by `osm_ids`.\n\n`town` (0.9.6): town.pmtiles, vector tiles (MVT, `minzoom` 11 to\n`maxzoom` 15, overzoomed past it) of the streets, buildings and\nplaces around the resort, out to the near zone (boundary plus buffer\nplus `away_near_zone_km`), from the same OSM extract. Layers:\n- `roads`: LineString. `class` (`motorway`, `primary`, `secondary`,\n  `tertiary`, `street`, `service`, `path`), `name`, `bridge`/`tunnel`\n  (true when so).\n- `buildings`: Polygon. No properties.\n- `water`: Polygon and LineString (lakes, rivers, creeks). `name`.\n- `landuse`: Polygon. `class` (`park`, `grass`, `residential`,\n  `commercial`, `parking`).\n- `pois`: Point (areas as their center). `class` (`food`, `cafe`,\n  `bar`, `shop`, `grocery`, `lodging`, `bus`, `parking`, `fuel`,\n  `pharmacy`, `medical`, `other`), `name`. Only named places, plus\n  bus stops and parking.\n- `places`: Point. `class` (`town`, `village`, `hamlet`,\n  `neighbourhood`), `name`.\nOptional; the map draws it under the mountain layers.\n\n`terrain`: Terrain-RGB elevation tiles, PMTiles. `imagery`: raster\nimagery tiles, PMTiles. Both carry `tile_size`, `minzoom`, `maxzoom`.\n`terrain` and `imagery` are absent when the package has none (a quick\ntest area); `runs` and `lifts` may be empty collections. The map must\nstill work with only a boundary.\n\nIn the pipeline's `manifest.json` on disk, `url` is a bare file name.\nIn the manifest served by `/api/resorts/{id}/package`, the server\nrewrites each `url` to an absolute path (`/packages/<id>/<file>`) and\nfills `resort` (id, name, package_version and the rest) from its own\nrecords.\n",
+        "description": "`boundary`: boundary.geojson, a FeatureCollection with one Feature\n(Polygon or MultiPolygon, properties `name`).\n\n`runs`: runs.geojson, a FeatureCollection of OSM pistes as LineString,\nMultiLineString, Polygon or MultiPolygon. Properties: `osm_id`,\n`name`, `piste:type`, `piste:difficulty`, `difficulty` (same value as\n`piste:difficulty`), `piste:grooming`. Absent keys are omitted.\n\n`lifts`: lifts.geojson, a FeatureCollection of LineString. Properties:\n`osm_id`, `name`, `aerialway`.\n\n`trees`: trees.geojson, a FeatureCollection of Polygon or\nMultiPolygon for wooded areas (OSM `natural=wood` and\n`landuse=forest`), clipped to the boundary plus about 1 km.\nProperties: `osm_id`, `class` (`wood` or `forest`). Optional; the map\ndraws it in the Snow view.\n\n`osm_id` is `way/<n>` or `relation/<n>`; `Segment.osm_id` uses the\nsame string.\n\n`access` (0.8.0): access.json, made by the server from `runs` and\n`lifts` (the pipeline does not write it). For \"Get there on Chair 11\"\non a run's card: `{\"package_version\": \"...\", \"runs\": {\"<run osm_id>\":\n[\"<lift osm_id>\", ...]}}`, the lifts that lead to that run, best first\n(fewest runs in between, then nearest). Worked out from the drawn\ngeometry: lifts are drawn bottom to top and runs top to bottom, so a\nlift leads to a run whose top is near the lift's top (or that passes\nright by it), or to a run reached from such a run. Runs no lift leads\nto are left out. Lift status comes from `ResortStatus` by `osm_ids`.\n\n`town` (0.9.6): town.pmtiles, vector tiles (MVT, `minzoom` 11 to\n`maxzoom` 15, overzoomed past it) of the streets, buildings and\nplaces around the resort, out to the near zone (boundary plus buffer\nplus `away_near_zone_km`), from the same OSM extract. Layers:\n- `roads`: LineString. `class` (`motorway`, `primary`, `secondary`,\n  `tertiary`, `street`, `service`, `path`), `name`, `bridge`/`tunnel`\n  (true when so).\n- `buildings`: Polygon. `height` (0.9.15): meters from the ground\n  to the roof, from OSM `height`, else `building:levels` (3 m a\n  level, plus `roof:levels`), else an estimate from the footprint\n  (a shed, a house, a lodge); a roof with no walls (`building=roof`)\n  is 4 m. `min_height` (0.9.15): meters from the ground to the\n  bottom of a raised part (OSM `min_height`, else\n  `building:min_level`); absent when it starts at the ground.\n  Packages built before 0.9.15 have no properties; the map then\n  draws every building 8 m tall.\n- `water`: Polygon and LineString (lakes, rivers, creeks). `name`.\n- `landuse`: Polygon. `class` (`park`, `grass`, `residential`,\n  `commercial`, `parking`).\n- `pois`: Point (areas as their center). `class` (`food`, `cafe`,\n  `bar`, `shop`, `grocery`, `lodging`, `bus`, `parking`, `fuel`,\n  `pharmacy`, `medical`, `other`), `name`. Only named places, plus\n  bus stops and parking.\n- `places`: Point. `class` (`town`, `village`, `hamlet`,\n  `neighbourhood`), `name`.\nOptional; the map draws it under the mountain layers.\n\n`terrain`: Terrain-RGB elevation tiles, PMTiles. `imagery`: raster\nimagery tiles, PMTiles. Both carry `tile_size`, `minzoom`, `maxzoom`.\n`terrain` and `imagery` are absent when the package has none (a quick\ntest area); `runs` and `lifts` may be empty collections. The map must\nstill work with only a boundary.\n\nIn the pipeline's `manifest.json` on disk, `url` is a bare file name.\nIn the manifest served by `/api/resorts/{id}/package`, the server\nrewrites each `url` to an absolute path (`/packages/<id>/<file>`) and\nfills `resort` (id, name, package_version and the rest) from its own\nrecords.\n",
         "required": [
           "boundary",
           "runs",
@@ -3419,6 +3419,11 @@
             "default": 1800,
             "description": "Server side (0.9.5). An `away` position older than this is no\nlonger shown.\n"
           },
+          "height_recent_s": {
+            "type": "integer",
+            "default": 420,
+            "description": "Map side (0.9.15). How \"higher or lower than you\" inside a\nbuilding is worked out: from two people's `LastSeen.pressure`,\nonly when both readings are at most this old. Two readings a\nfew minutes apart cancel the weather (it moves the air pressure\nabout as much as 1 m of height an hour on a calm day, up to 10 m\nan hour when a storm comes in); an older reading says nothing\nabout which floor someone is on now. A phone sitting still\nindoors reads its barometer at each paused check, at most\n`paused_check_max_s` plus `gps_window_s` apart, so this stays a\nlittle above that sum. The server also leaves out a\n`LastSeen.pressure` older than this. Phones send\n`LivePing.pressure` only when it is younger than this.\n"
+          },
           "battery_stop_pct": {
             "type": "integer",
             "default": 10
@@ -3588,6 +3593,25 @@
           }
         }
       },
+      "PressureReading": {
+        "type": "object",
+        "description": "One barometer reading (0.9.15), on its own: a phone indoors reads\nits barometer at each paused check even when GPS finds no fix.\n",
+        "required": [
+          "t",
+          "p"
+        ],
+        "properties": {
+          "t": {
+            "$ref": "#/components/schemas/TimeMs",
+            "description": "When the barometer read it."
+          },
+          "p": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Barometric pressure, hPa."
+          }
+        }
+      },
       "LivePing": {
         "type": "object",
         "required": [
@@ -3629,6 +3653,10 @@
           },
           "far": {
             "$ref": "#/components/schemas/FarReport"
+          },
+          "pressure": {
+            "$ref": "#/components/schemas/PressureReading",
+            "description": "The phone's latest barometer reading (0.9.15), only while\n`riding` or `paused`, only when it is younger than\n`height_recent_s`, and only from a phone with a barometer. Sent\nwith or without `fix`: indoors there is often no fix, and this is\nhow the map can still tell someone is two floors up. Phones read\nthe barometer whenever GPS is on, paused checks included. A fix's\nown `p` still counts; this adds the readings between fixes.\n"
           },
           "back_home": {
             "type": "boolean",
@@ -4568,6 +4596,10 @@
           "fix": {
             "$ref": "#/components/schemas/Point",
             "description": "Last position inside the boundary. Absent if none today."
+          },
+          "pressure": {
+            "$ref": "#/components/schemas/PressureReading",
+            "description": "The rider's latest barometer reading (0.9.15): the newer of a\nping's `pressure` and its fix's `p` (with the fix's `t`), kept\nacross pings that carry neither. Present only while it is at most\n`height_recent_s` old when sent, and only while `riding` or\n`paused`. The map compares two riders' readings to say how much\nhigher or lower someone is than you inside a building (\"23 ft\nabove you\"), and to draw them at that height in 3D. Phones that\nsend no barometer readings never have it.\n"
           },
           "away": {
             "$ref": "#/components/schemas/Point",

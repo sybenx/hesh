@@ -2,7 +2,7 @@
 // filed under the resort that contains them, on its local date, which builds
 // the group's trips (see filing.ts); points in no resort are dropped.
 import type { DB, Seq } from './db.js';
-import type { BatchResult, Event, EventIn, FarReport, Heading, LastSeen, LiveActivity, Point, StopReason, TrackerState, Tunables } from './contract.js';
+import type { BatchResult, Event, EventIn, FarReport, Heading, LastSeen, LiveActivity, Point, PressureReading, StopReason, TrackerState, Tunables } from './contract.js';
 import { TUNABLE_DEFAULTS } from './contract.js';
 import { validator } from './contract.js';
 import { haversine } from './geo.js';
@@ -11,6 +11,7 @@ import type { Hub } from './hub.js';
 import type { Processor } from './processor.js';
 import type { GroupRow, RiderRow, Store } from './store.js';
 import { localDate } from './time.js';
+import { P } from './processing/params.js';
 import { recomputeTrip } from './admin.js';
 import { dayOverAt, LiveMatcher, PREV_MAX_MS, PREV_MIN_MS, speedOf, type PrevFix } from './live.js';
 
@@ -64,6 +65,8 @@ export interface LastSeenRow {
   day_over_at?: number | null;
   /** When a session that began waiting reached its resort (for drive-bys). */
   arrived_at?: number | null;
+  /** Contract 0.9.15: the latest barometer reading (PressureReading JSON). */
+  pressure?: string | null;
 }
 
 export interface Touched { tripId: string; day: string; riderId: string; groupId: string }
@@ -96,15 +99,16 @@ export class Ingest {
     this.insertLiveLog = db.prepare('INSERT OR IGNORE INTO live_log (rider_id, received_at, t, fix_t, state, batt) VALUES (?, ?, ?, ?, ?, ?)');
     this.upsertLastSeen = db.prepare(
       `INSERT INTO last_seen (rider_id, t, state, reason, low_power, batt, fix, src, anchor_lat, anchor_lon, moved_at, stale, state_since, fault,
-         resort_id, speed_mps, activity, recording_since, day_over_at, arrived_at, away, away_at, far, back_at)
+         resort_id, speed_mps, activity, recording_since, day_over_at, arrived_at, away, away_at, far, back_at, pressure)
        VALUES (@rider_id, @t, @state, @reason, @low_power, @batt, @fix, @src, @anchor_lat, @anchor_lon, @moved_at, 0, @state_since, @fault,
-         @resort_id, @speed_mps, @activity, @recording_since, @day_over_at, @arrived_at, @away, @away_at, @far, @back_at)
+         @resort_id, @speed_mps, @activity, @recording_since, @day_over_at, @arrived_at, @away, @away_at, @far, @back_at, @pressure)
        ON CONFLICT(rider_id) DO UPDATE SET t = excluded.t, state = excluded.state, reason = excluded.reason,
          low_power = excluded.low_power, batt = excluded.batt, fix = excluded.fix, src = excluded.src,
          anchor_lat = excluded.anchor_lat, anchor_lon = excluded.anchor_lon, moved_at = excluded.moved_at, stale = 0,
          state_since = excluded.state_since, fault = excluded.fault, resort_id = excluded.resort_id, speed_mps = excluded.speed_mps,
          activity = excluded.activity, recording_since = excluded.recording_since, day_over_at = excluded.day_over_at,
-         arrived_at = excluded.arrived_at, away = excluded.away, away_at = excluded.away_at, far = excluded.far, back_at = excluded.back_at`,
+         arrived_at = excluded.arrived_at, away = excluded.away, away_at = excluded.away_at, far = excluded.far, back_at = excluded.back_at,
+         pressure = excluded.pressure`,
     );
   }
 
@@ -290,7 +294,7 @@ export class Ingest {
   }
 
   /** A live ping: store its fix as a phone point and update last seen. */
-  live(rider: RiderRow, group: GroupRow, ping: { t?: number; batt: number | null; state: TrackerState; reason?: StopReason; low_power?: boolean; fault?: string; resort_id?: string; fix?: Point; away?: Point; far?: FarReport; back_home?: boolean }, src: SrcCode): LastSeen {
+  live(rider: RiderRow, group: GroupRow, ping: { t?: number; batt: number | null; state: TrackerState; reason?: StopReason; low_power?: boolean; fault?: string; resort_id?: string; fix?: Point; away?: Point; far?: FarReport; back_home?: boolean; pressure?: PressureReading }, src: SrcCode): LastSeen {
     const now = Date.now();
     const prev = this.getLastSeen(rider.id);
     let fixJson = prev?.fix ?? null;
@@ -348,6 +352,7 @@ export class Ingest {
     const row: LastSeenRow = {
       rider_id: rider.id,
       t: now,
+      pressure: latestPressure(prev?.pressure ?? null, ping, now),
       state: ping.state,
       reason: ping.state === 'stopped' ? ping.reason ?? null : null,
       low_power: ping.low_power === undefined ? null : ping.low_power ? 1 : 0,
@@ -539,7 +544,7 @@ export class Ingest {
         state_since: prev?.state === 'stopped' && prev.state_since !== null ? prev.state_since : Math.min(p.t, now),
         fault: null, resort_id: prev?.resort_id ?? null, speed_mps: null, activity: null, recording_since: null, day_over_at: null, arrived_at: null,
       };
-      this.upsertLastSeen.run({ away: null, away_at: null, far: null, back_at: null, ...row });
+      this.upsertLastSeen.run({ away: null, away_at: null, far: null, back_at: null, pressure: null, ...row });
       this.broadcastPing(group.id, row, tun, now);
       return;
     }
@@ -561,7 +566,7 @@ export class Ingest {
     };
     const session = this.session(prev, state, Math.min(p.t, now), now);
     Object.assign(row, this.liveFields(state, p, before, this.filing.resortAt(p.lon, p.lat), prev, session.since, tun, now));
-    this.upsertLastSeen.run({ away: null, away_at: null, far: null, back_at: null, ...row });
+    this.upsertLastSeen.run({ away: null, away_at: null, far: null, back_at: null, pressure: null, ...row });
     this.broadcastPing(group.id, row, tun, now);
   }
 
@@ -593,7 +598,23 @@ export class Ingest {
   }
 }
 
-export type StaleTunables = Pick<Tunables, 'stale_after_s' | 'paused_stale_after_s' | 'away_hide_after_s'>;
+export type StaleTunables = Pick<Tunables, 'stale_after_s' | 'paused_stale_after_s' | 'away_hide_after_s' | 'height_recent_s'>;
+
+/**
+ * The rider's latest barometer reading after a ping (contract 0.9.15): the
+ * newest of the one kept, the ping's own and its fix's. None once the phone
+ * is waiting or stopped. JSON, or null.
+ */
+export function latestPressure(kept: string | null, ping: { state: TrackerState; pressure?: PressureReading; fix?: Point }, now = Date.now()): string | null {
+  if (ping.state !== 'riding' && ping.state !== 'paused') return null;
+  const ok = (r: PressureReading | null | undefined): r is PressureReading =>
+    !!r && validTime(r.t, now) && r.t <= now + 60_000 && Number.isFinite(r.p) && r.p >= P.P_MIN_HPA && r.p <= P.P_MAX_HPA;
+  let best: PressureReading | null = kept ? JSON.parse(kept) as PressureReading : null;
+  if (!ok(best)) best = null;
+  const fromFix = ping.fix && typeof ping.fix.p === 'number' ? { t: ping.fix.t, p: ping.fix.p } : null;
+  for (const r of [ping.pressure, fromFix]) if (ok(r) && (!best || r.t > best.t)) best = { t: r.t, p: r.p };
+  return best ? JSON.stringify(best) : null;
+}
 
 /** Slower than this (m/s) is not steady progress: no time is given. */
 const HEADING_MIN_MPS = 2;
@@ -653,6 +674,11 @@ export function lastSeenView(row: LastSeenRow, tun: StaleTunables, now = Date.no
     if (!fixDay || fixDay(fix.t)) out.fix = fix;
   }
   if (row.resort_id) out.resort_id = row.resort_id;
+  if (row.pressure && (row.state === 'riding' || row.state === 'paused')) {
+    const r = JSON.parse(row.pressure) as PressureReading;
+    const recentMs = (tun.height_recent_s ?? (TUNABLE_DEFAULTS.height_recent_s as number)) * 1000;
+    if (now - r.t <= recentMs) out.pressure = r;
+  }
   if (members && row.away && row.away_at !== null && row.away_at !== undefined) {
     const hideMs = (tun.away_hide_after_s ?? (TUNABLE_DEFAULTS.away_hide_after_s as number)) * 1000;
     if (now - row.away_at < hideMs) out.away = JSON.parse(row.away) as Point;

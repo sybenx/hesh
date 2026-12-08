@@ -5,7 +5,7 @@ import { downloadUrl, type Media } from '../api';
 import { focusOn } from '../map/map';
 import { isLive, update } from '../store';
 import { Avatar, useStore } from './common';
-import { fmt } from './format';
+import { fmt, shownMedia } from './format';
 import { IconChat, IconChevron, IconClose, IconDownload, IconPin } from './icons';
 import { segmentAt } from '../derive';
 import { dayName } from '../time';
@@ -29,7 +29,7 @@ function Video({ m }: { m: Media }) {
     return (
       <div class="viewer-media">
         <img src={m.preview_url ?? undefined} alt="" class="viewer-img" />
-        <p class="viewer-note">The video is still uploading. It shows up here when it's in.</p>
+        <p class="viewer-note">This video is still on its way.</p>
       </div>
     );
   }
@@ -44,7 +44,7 @@ function Video({ m }: { m: Media }) {
 export function MediaViewer() {
   const s = useStore();
   const m = s.viewer ? s.media.get(s.viewer) : undefined;
-  const items = [...s.media.values()].filter((x) => x.preview_url).sort((a, b) => a.taken_at - b.taken_at);
+  const items = shownMedia();
   const i = m ? items.findIndex((x) => x.id === m.id) : -1;
   const go = (d: number) => { const n = items[i + d]; if (n) update({ viewer: n.id }); };
   const touch = useRef<{ x: number; y: number } | null>(null);
