@@ -24,17 +24,19 @@
 // Play goes through the whole day: runs at RUN_RATE, lifts and walks faster,
 // breaks squeezed to a moment (the speeds are in dayline.ts).
 import type { JSX } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Segment } from '../api';
 import { bookmarksOf } from '../bookmarks';
 import { everyonePieces, pieceAt, piecesOf, playAdvance, playFrom, resetPlay, runTitle, RUN_RATE, stretchAt, stretchesOf, UNSORTED_MS, type Piece, type PieceKind, type Stretch } from '../dayline';
 import { finishHighlights, highlightStep, highlightsReady, playHighlights } from '../highlights';
 import { goLive } from '../live';
 import { follow, noteScrub, reframeStretch } from '../map/follow';
+import { viewerMoveCount } from '../map/map';
 import { cachePackage, pkgKey } from '../offline';
 import { dayRange, riderNow, ridingNowCount } from '../replay';
 import { isLive, serverNow, state, update, viewT } from '../store';
 import { useStore } from './common';
+import { showEveryone } from './Controls';
 import { Everyone, stripRiders, type StripMark } from './Everyone';
 import { fmt, statusLine } from './format';
 import { IconChevron, IconClose, IconDownload, IconPause, IconPlay } from './icons';
@@ -48,6 +50,8 @@ const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const PUSH_PX = 36;
 /** Let go of a slider this close to now (ms) on today: back to live. */
 const LIVE_SNAP_MS = 5_000;
+/** A finger moving up or down this far (px) on the bottom card, quickly, folds or opens the history. */
+const SWIPE_PX = 40;
 /** Live, a finger this close (px) to the day slider's knob grabs it; elsewhere on the bar does nothing. */
 const KNOB_GRAB_PX = 26;
 /** A finger sliding this far (px) on the day slider moves the time; less is a tap. */
@@ -268,7 +272,7 @@ function HistorySlider({ lo, hi, T, live, onSet }: { lo: number; hi: number; T: 
         ))}
       </div>
       <div class="slider-track"><div class="slider-fill" style={{ width: `${(f * 100).toFixed(2)}%` }} /></div>
-      <div class="slider-thumb" style={{ left: `${(f * 100).toFixed(2)}%` }}><span class="slider-bubble">{fmt.clock(T)}</span></div>
+      <div class="slider-thumb" style={{ left: `${(f * 100).toFixed(2)}%` }}><span class={`slider-bubble${edge(f)}`}>{fmt.clock(T)}</span></div>
     </div>
   );
 }
@@ -286,6 +290,12 @@ function winAt(list: Stretch[], T: number, lo: number, hi: number): Win {
   if (i > 0) return { a: list[i - 1].end, b: Math.max(list[i - 1].end + 1000, list[i].start), kind: null };
   return { a: list[list.length - 1].end, b: Math.max(hi, list[list.length - 1].end + 1000), kind: null };
 }
+
+/** Near either end of a slider the time over its knob leans inward, so it stays on screen. */
+const edge = (f: number) => (f < 0.1 ? ' at-start' : f > 0.9 ? ' at-end' : '');
+
+/** Lines under the fine slider found too long for it (the short one shows instead). */
+const tight = new Set<string>();
 
 /** The pieces either side of the one the fine slider covers, for its arrows. */
 function steps(list: Stretch[], win: Win): { prev: Stretch | null; next: Stretch | null } {
@@ -305,10 +315,10 @@ function steps(list: Stretch[], win: Win): { prev: Stretch | null; next: Stretch
 function StretchBar({ win, T, at, onSet, mine, prev, next, onPrev, onNext, center, endWord }: {
   win: Win; T: number; at: (t: number) => Win; onSet: (t: number) => void; mine: boolean;
   prev: boolean; next: boolean; onPrev: () => void; onNext: () => void;
-  center: string | null; endWord: string | null;
+  center: Line | null; endWord: string | null;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const g = useRef({ on: false, x: 0, push: 0 });
+  const g = useRef({ on: false, x: 0, y: 0, x0: 0, moved: false, push: 0 });
   const [drag, setDrag] = useState(false);
   const f = win.b > win.a ? clamp((T - win.a) / (win.b - win.a), 0, 1) : 1;
 
@@ -326,15 +336,48 @@ function StretchBar({ win, T, at, onSet, mine, prev, next, onPrev, onNext, cente
     else if (d.push < -PUSH_PX) { d.push = 0; onSet(w.a - 1000); }
     else onSet(clamp(t, w.a, w.b - 1000));
   };
+  const place = (cx: number) => {
+    const r = ref.current!.getBoundingClientRect();
+    onSet(win.a + clamp((cx - r.left) / r.width, 0, 0.999) * (win.b - win.a));
+  };
   const down = (e: PointerEvent) => {
     try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* lost pointer */ }
-    if (state.playing) update({ playing: false });
-    g.current = { on: true, x: e.clientX, push: 0 };
-    setDrag(true);
-    const r = ref.current!.getBoundingClientRect();
-    onSet(win.a + clamp((e.clientX - r.left) / r.width, 0, 0.999) * (win.b - win.a));
+    g.current = { on: true, x: e.clientX, y: e.clientY, x0: e.clientX, moved: false, push: 0 };
   };
-  const up = () => { if (!g.current.on) return; g.current.on = false; setDrag(false); letGo(); };
+  const move = (e: PointerEvent) => {
+    const d = g.current;
+    if (!d.on) return;
+    if (!d.moved) {
+      const dx = Math.abs(e.clientX - d.x0), dy = Math.abs(e.clientY - d.y);
+      // Up or down is a swipe on the card, not the slider.
+      if (dy >= SLIDE_PX && dy > dx) { d.on = false; return; }
+      if (dx < SLIDE_PX) return;
+      d.moved = true;
+      setDrag(true);
+      if (state.playing) update({ playing: false });
+      place(d.x0);
+      d.x = d.x0;
+    }
+    slide(e.clientX);
+  };
+  const up = () => {
+    const d = g.current;
+    if (!d.on) return;
+    d.on = false;
+    setDrag(false);
+    if (!d.moved) { if (state.playing) update({ playing: false }); place(d.x0); }
+    letGo();
+  };
+  const cancel = () => { g.current.on = false; setDrag(false); };
+  // The line between the two times: the short one when the full one doesn't fit.
+  const cRef = useRef<HTMLElement>(null);
+  const [, remeasured] = useState(0);
+  const tooLong = center !== null && tight.has(center.full);
+  useLayoutEffect(() => {
+    const el = cRef.current;
+    if (!el || !center || tooLong) return;
+    if (el.scrollWidth > el.clientWidth + 1) { tight.add(center.full); remeasured((k) => k + 1); }
+  });
   const key = (e: KeyboardEvent) => {
     const step = e.shiftKey ? 30_000 : 5_000;
     if (e.key === 'ArrowLeft') onSet(T - step);
@@ -350,15 +393,15 @@ function StretchBar({ win, T, at, onSet, mine, prev, next, onPrev, onNext, cente
         <button type="button" class="round tl-step" aria-label="Previous part of the day" disabled={!prev} onClick={onPrev}><IconChevron dir="left" /></button>
         <div class={`slider stretch-slider${drag ? ' is-drag' : ''}${mine ? ' is-mine' : ''}`} ref={ref} role="slider" tabIndex={0}
           aria-label="This part of the day" aria-valuemin={win.a} aria-valuemax={win.b} aria-valuenow={T} aria-valuetext={fmt.clockSec(T)}
-          onPointerDown={down} onPointerMove={(e) => { if (g.current.on) slide(e.clientX); }} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
+          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onKeyDown={key}>
           <div class="slider-track"><div class="slider-fill" style={{ width: `${(f * 100).toFixed(2)}%` }} /></div>
-          <div class="slider-thumb" style={{ left: `${(f * 100).toFixed(2)}%` }}><span class="slider-bubble">{fmt.clockSec(T)}</span></div>
+          <div class="slider-thumb" style={{ left: `${(f * 100).toFixed(2)}%` }}><span class={`slider-bubble${edge(f)}`}>{fmt.clockSec(T)}</span></div>
         </div>
         <button type="button" class="round tl-step" aria-label="Next part of the day" disabled={!next} onClick={onNext}><IconChevron dir="right" /></button>
       </div>
       <div class="tl-stretch-ends">
         <span>{fmt.clock(win.a)}</span>
-        {center && <b>{center}</b>}
+        {center && <b ref={cRef}>{tooLong ? center.short : center.full}</b>}
         <span>{endWord ?? fmt.clock(win.b)}</span>
       </div>
     </div>
@@ -412,10 +455,16 @@ function names(ids: string[]): string {
   return n.join(' and ');
 }
 
-/** Everyone at T, under the lower slider: "Ben · Run 3 · South Look Ma", "Ben and DUNK skiing", "Nobody skiing · 48 min". */
-function everyoneLine(T: number, win: Win): string | null {
+/** A line under the fine slider, and a shorter one for when it doesn't fit. */
+interface Line { full: string; short: string }
+
+const plural = (n: number, what: string) => `${n} people ${what}`;
+
+/** Everyone at T, under the fine slider: "Ben · Run 3 · South Look Ma", "Theo on Kestrel · Leo on
+ *  Bunny Hop", "Nobody skiing · 48 min"; when it doesn't fit, "Ben · Run 3", "2 people skiing". */
+function everyoneLine(T: number, win: Win): Line | null {
   if (win.kind === null) return null;
-  if (win.kind === 'break') return `Nobody skiing · ${fmt.duration(win.b - win.a)}`;
+  if (win.kind === 'break') return { full: `Nobody skiing · ${fmt.duration(win.b - win.a)}`, short: 'Nobody skiing' };
   const kind = pieceAt(everyonePieces(), T)?.kind ?? win.kind;
   const who: { id: string; p: Piece }[] = [];
   for (const id of stripRiders()) {
@@ -424,16 +473,31 @@ function everyoneLine(T: number, win: Win): string | null {
   }
   if (!who.length) return null;
   const ids = who.map((w) => w.id);
+  const n = who.length;
   switch (kind) {
-    case 'run': return who.length === 1 ? `${names(ids)} · ${runTitle(who[0].p)}` : `${names(ids)} skiing`;
+    case 'run': {
+      if (n === 1) {
+        const full = `${names(ids)} · ${runTitle(who[0].p)}`;
+        return { full, short: full.split(' · ').slice(0, 2).join(' · ') };
+      }
+      const many = plural(n, 'skiing');
+      if (n > 2) return { full: many, short: many };
+      // Two: together on one run, or each on their own.
+      const [a, b] = who.map((w) => w.p.seg?.name ?? null);
+      if (a && a === b) return { full: `${names(ids)} on ${a}`, short: `${names(ids)} skiing` };
+      if (a && b) return { full: `${names([ids[0]])} on ${a} · ${names([ids[1]])} on ${b}`, short: many };
+      return { full: many, short: many };
+    }
     case 'lift': {
       const lift = who[0].p.seg?.name;
-      return lift && who.every((w) => w.p.seg?.name === lift) ? `${names(ids)} on ${lift}` : `${names(ids)} on lifts`;
+      const short = n === 1 ? `${names(ids)} on a lift` : plural(n, 'on lifts');
+      return { full: lift && who.every((w) => w.p.seg?.name === lift) ? `${names(ids)} on ${lift}` : `${names(ids)} on lifts`, short };
     }
-    case 'walk': case 'hop': return `${names(ids)} walking`;
+    case 'walk': case 'hop': return { full: `${names(ids)} walking`, short: n === 1 ? `${names(ids)} walking` : plural(n, 'walking') };
     case 'wait': {
       const lift = liftAfter(who[0].id, who[0].p);
-      return lift && who.every((w) => liftAfter(w.id, w.p) === lift) ? `${names(ids)} waiting for ${lift}` : `${names(ids)} stopped`;
+      const full = lift && who.every((w) => liftAfter(w.id, w.p) === lift) ? `${names(ids)} waiting for ${lift}` : `${names(ids)} stopped`;
+      return { full, short: n === 1 ? `${names(ids)} waiting` : plural(n, 'waiting') };
     }
     default: return null;
   }
@@ -449,8 +513,59 @@ function pickRow(id: string, t: number | null, run: Piece | null) {
   else follow([id]);
 }
 
+/** The rider whose day the timeline last opened, and the map's hand moves then:
+ *  back to everyone pulls the map out to them unless it was moved by hand since. */
+let oneShown: string | null = null;
+let movesAtOne = 0;
+
+function backToEveryone() {
+  if (viewerMoveCount() === movesAtOne) showEveryone();
+  else closeRider();
+}
+
+/** A quick swipe down on the bottom card folds the history; up opens it (the time stays).
+ *  A swipe that scrolled everyone's rows is a scroll. */
+function useCardSwipe(ref: { current: HTMLElement | null }, on: boolean) {
+  useEffect(() => {
+    const card = ref.current?.closest('.bottom') as HTMLElement | null;
+    if (!card || !on) return;
+    let g: { x: number; y: number; t: number; sc: HTMLElement | null; top: number } | null = null;
+    const start = (e: TouchEvent) => {
+      if (e.touches.length !== 1) { g = null; return; }
+      const t = e.touches[0];
+      const sc = (e.target as Element | null)?.closest?.('.ev-scroll') as HTMLElement | null;
+      g = { x: t.clientX, y: t.clientY, t: performance.now(), sc, top: sc?.scrollTop ?? 0 };
+    };
+    const end = (e: TouchEvent) => {
+      const d = g;
+      g = null;
+      if (!d || e.changedTouches.length !== 1) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - d.x, dy = t.clientY - d.y;
+      if (performance.now() - d.t > 700 || Math.abs(dy) < SWIPE_PX || Math.abs(dy) < 2 * Math.abs(dx)) return;
+      const sc = d.sc;
+      if (sc && sc.scrollHeight > sc.clientHeight + 1) {
+        const max = sc.scrollHeight - sc.clientHeight - 1;
+        if (sc.scrollTop !== d.top || (dy > 0 ? d.top > 0 : d.top < max)) return;
+      }
+      if (dy > 0 && state.history) update({ history: false });
+      else if (dy < 0 && !state.history) update({ history: true });
+    };
+    const cancel = () => { g = null; };
+    card.addEventListener('touchstart', start, { passive: true });
+    card.addEventListener('touchend', end, { passive: true });
+    card.addEventListener('touchcancel', cancel, { passive: true });
+    return () => {
+      card.removeEventListener('touchstart', start);
+      card.removeEventListener('touchend', end);
+      card.removeEventListener('touchcancel', cancel);
+    };
+  }, [on]);
+}
+
 export function Timeline({ rows = false }: { rows?: boolean }) {
   const s = useStore();
+  const root = useRef<HTMLDivElement>(null);
   const [lo, hiNow] = dayRange();
   const today = s.date === s.today;
   // Today's end moves with the clock: drawn to the minute, so the rows aren't redrawn every frame.
@@ -461,6 +576,9 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
   const strip = rows && ids.length > 0;
   const open = strip && s.history;
   const one = open && s.selected && s.riders.has(s.selected) ? s.selected : null;
+  const sel = s.selected && s.riders.has(s.selected) ? s.selected : null;
+  if (sel !== oneShown) { oneShown = sel; if (sel) movesAtOne = viewerMoveCount(); }
+  useCardSwipe(root, strip && !live);
 
   // With no signal the live end is the last word anyone sent.
   const quiet = live && (!s.online || s.stream === 'retrying');
@@ -498,7 +616,7 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
     top = (
       <div class="tl-head" key="head">
         <div class="tl-left">{play}<div class="tl-time"><b>{clock}</b>{label && <small>{label}</small>}</div></div>
-        <button type="button" class="icon-btn" aria-label="Back to everyone" onClick={closeRider}><IconClose size={18} /></button>
+        <button type="button" class="icon-btn" aria-label="Back to everyone" onClick={backToEveryone}><IconClose size={18} /></button>
       </div>
     );
   } else {
@@ -545,7 +663,7 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
   }
 
   return (
-    <div class={`tl${strip ? ' has-rows' : ''}${open ? ' is-open' : ''}`}>
+    <div class={`tl${strip ? ' has-rows' : ''}${open ? ' is-open' : ''}`} ref={root}>
       {top}
       {history}
       {/* The same element as the history opens over it, so a slide carries on. */}

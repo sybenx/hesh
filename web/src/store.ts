@@ -120,6 +120,8 @@ export interface State {
   /** What the TV shows: whoever is riding and the highlights when nobody is ('live'), or only the highlights. */
   tvMode: 'live' | 'highlights';
   panel: Panel;
+  /** Inside the app: a big screen's sign-in code waiting for "Sign in on the other screen?" */
+  approveLink: string | null;
   viewer: string | null;
   toast: string | null;
   /** inside the Android app: the tracker's state, from window.Corduroy.onTrackerState */
@@ -202,6 +204,7 @@ export const state: State = {
   autoCamera: (() => { try { return localStorage.getItem('corduroy.autoCamera') === '1'; } catch { return false; } })(),
   following: false,
   panel: null,
+  approveLink: null,
   viewer: null,
   toast: null,
   tracker: null,

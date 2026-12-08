@@ -11,6 +11,7 @@
 //   'days'       DayPicker
 //   'compare'    ComparePanel (phone vs watch, from Your day or Garmin)
 //   'scan'       ScanSheet (sign in with your phone, from joining)
+// LinkSheet asks "Sign in on the other screen?" inside the app (state.approveLink).
 // CompareAsk asks once whether to compare your day, over the map or Your day.
 import { ComparePanel } from './Compare';
 import { CompareAsk } from './CompareAsk';
@@ -19,7 +20,7 @@ import { DayPage } from './DayPage';
 import { Garmin } from './Garmin';
 import { Invite } from './Invite';
 import { JoinOverlay } from './JoinFlow';
-import { ScanSheet } from './ScanSignIn';
+import { LinkSheet, ScanSheet } from './ScanSignIn';
 import { WatchMenu } from './WatchMenu';
 import { Settings } from './You';
 import './entry.css';
@@ -36,6 +37,7 @@ export function EntryScreens() {
       <ComparePanel />
       <JoinOverlay />
       <ScanSheet />
+      <LinkSheet />
       <CompareAsk />
     </>
   );

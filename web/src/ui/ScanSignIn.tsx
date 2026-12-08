@@ -84,6 +84,28 @@ type PageState = 'loading' | 'ask' | 'busy' | 'done' | 'gone' | 'error' | 'no-to
 
 /** The phone's side: "Sign in on the other screen?" */
 export function LinkPage({ code }: { code: string }) {
+  return <LinkAsk code={code} onDone={() => location.replace('/')} />;
+}
+
+/**
+ * Inside the app the same question opens over the map (state.approveLink),
+ * because switching the app's view from the map to a page of its own could
+ * leave the screen blank on some phones (2026-12-08).
+ */
+export function LinkSheet() {
+  const s = useStore();
+  const code = s.approveLink;
+  if (!code) return null;
+  return (
+    <section class="en-overlay" role="dialog" aria-label="Sign in on the other screen">
+      <div class="en-scroll">
+        <LinkAsk key={code} code={code} onDone={() => update({ approveLink: null })} />
+      </div>
+    </section>
+  );
+}
+
+function LinkAsk({ code, onDone }: { code: string; onDone: () => void }) {
   const [st, setSt] = useState<PageState>(getToken() ? 'loading' : 'no-token');
   const [me, setMe] = useState<Me | null>(null);
 
@@ -99,7 +121,7 @@ export function LinkPage({ code }: { code: string }) {
     try { await api.approveLink(code); setSt('done'); }
     catch (err) { setSt(err instanceof HttpError && err.status === 404 ? 'gone' : 'error'); }
   };
-  const toMap = () => location.replace('/');
+  const toMap = onDone;
   const android = /Android/i.test(navigator.userAgent);
   const iphone = !android && /iPhone|iPod/.test(navigator.userAgent);
 
@@ -123,7 +145,7 @@ export function LinkPage({ code }: { code: string }) {
   } else if (st === 'ask' || st === 'busy') {
     body = (
       <>
-        {me && <div class="center"><Avatar r={me.rider} size={64} /></div>}
+        {me && <div class="center" style={{ display: 'flex', justifyContent: 'center' }}><Avatar r={me.rider} size={64} /></div>}
         <h1 class="en-h1">Sign in on the other screen?</h1>
         <p class="en-text">It will show the map as {me?.rider.name ?? 'you'}.</p>
         <button type="button" class="en-big primary" disabled={st === 'busy'} onClick={() => void approve()}>{st === 'busy' ? 'Signing in' : 'Sign in'}</button>

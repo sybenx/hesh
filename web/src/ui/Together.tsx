@@ -8,7 +8,8 @@ import { IconClose } from './icons';
 export function FollowBanner() {
   const s = useStore();
   // The highlights card already says who is playing.
-  if (!s.following || !s.followIds.length || s.selected || s.highlights) return null;
+  // Nor while the history is open: the map moving with the time is what sliding it means.
+  if (!s.following || !s.followIds.length || s.selected || s.highlights || s.history) return null;
   const riders = s.followIds.map((id) => s.riders.get(id)).filter((r) => !!r);
   if (!riders.length) return null;
   const meId = s.me?.rider.id;

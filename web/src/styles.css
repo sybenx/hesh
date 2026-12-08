@@ -314,6 +314,8 @@ h2, p { margin: 0; }
 .mark { position: absolute; top: -5px; width: 17px; height: 17px; margin-left: -8.5px; fill: var(--c); filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.25)); }
 /* The time over the thumb only while dragging: the clock above says it otherwise. */
 .slider:not(.is-drag) .slider-bubble { display: none; }
+.slider-bubble.at-start { transform: translateX(-15%); }
+.slider-bubble.at-end { transform: translateX(-85%); }
 .tl-ends { display: flex; justify-content: space-between; font-size: var(--fs-caption); color: var(--faint); margin: 1px 0 6px; font-variant-numeric: tabular-nums; }
 
 /* riding-now banner while looking back */

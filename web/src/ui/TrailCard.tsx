@@ -5,6 +5,7 @@ import { liftStatusOf, runStatusOf } from '../map/status';
 import { DIFFICULTY_COLOR } from '../map/style';
 import { highlightTrail, liftToTop } from '../map/trails';
 import { state, update } from '../store';
+import { addDays, dtf } from '../time';
 import { Avatar, useStore } from './common';
 import { fmt } from './format';
 import { IconClose, IconLift } from './icons';
@@ -17,6 +18,15 @@ export const DIFF_WORD: Record<string, string> = {
 };
 
 /** The trail mark: circle, square or diamond in the run's color. */
+/** "today", "yesterday", "on Saturday" (this past week), else "on Sat, Dec 6": the day the card is about. */
+function groupDay(date: string | null, today: string | null): string {
+  if (!date || date === today) return 'today';
+  if (today && date === addDays(today, -1)) return 'yesterday';
+  const recent = !!today && date >= addDays(today, -6) && date < today;
+  return 'on ' + dtf(undefined, recent ? { weekday: 'long', timeZone: 'UTC' } : { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+    .format(Date.parse(date + 'T12:00:00Z'));
+}
+
 export function DiffMark({ d }: { d: string | null | undefined }) {
   const c = (d && DIFFICULTY_COLOR[d]) || '#8a929e';
   const shape = d === 'intermediate' || d === 'freeride' ? 'sq' : d === 'advanced' || d === 'expert' || d === 'extreme' ? 'dia' : 'dot';
@@ -70,7 +80,7 @@ export function TrailCard() {
       )}
       {who.length > 0 && (
         <div>
-          <h3 class="label">Your group today</h3>
+          <h3 class="label">Your group {groupDay(s.date, s.today)}</h3>
           <div class="trail-who">
             {who.map((w) => {
               const r = s.riders.get(w.riderId);
