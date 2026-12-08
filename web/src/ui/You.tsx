@@ -310,7 +310,7 @@ export function Settings() {
               <Row icon={<IcPeople />} title={`Group code: ${code}`}
                 onClick={() => void copyText(code, 'Group code copied')} end={<span class="en-chip-btn grey">Copy</span>} />
             )}
-            <Row icon={<IcDownload />} title="Add a Garmin watch day"
+            <Row icon={<IcDownload />} title="Add a day from your Garmin watch"
               onClick={() => update({ panel: 'garmin' })} end={<span class="en-row-end"><IcNext /></span>} />
             {!app && <PushRow />}
             {app && tracker?.setup_needed && (
