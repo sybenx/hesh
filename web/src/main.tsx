@@ -1,8 +1,9 @@
 import { render } from 'preact';
 import './tokens.css';
 import './styles.css';
-import { initToken } from './auth';
-import { installNativeBridge } from './nativeApp';
+import { getToken, initToken } from './auth';
+import { inApp, installNativeBridge } from './nativeApp';
+import { update } from './store';
 import { registerServiceWorker } from './offline';
 import { Welcome } from './ui/Welcome';
 
@@ -50,6 +51,10 @@ if (path === '/welcome') {
   document.documentElement.classList.add('page');
   document.title = 'Hesh Ski Tracker';
   render(<Welcome />, document.getElementById('ui')!);
+} else if (/^\/link\/[A-Za-z0-9_-]+$/.test(path) && inApp() && getToken()) {
+  // Inside the app: ask over the map instead (see LinkSheet); a page of its
+  // own could stay blank there.
+  location.replace('/?link=' + encodeURIComponent(path.slice('/link/'.length)));
 } else if (/^\/link\/[A-Za-z0-9_-]+$/.test(path)) {
   // Scan to sign in (0.9.4): the phone that scanned a big screen's code.
   document.documentElement.classList.add('page');
@@ -62,5 +67,13 @@ if (path === '/welcome') {
   document.title = 'Join · Hesh';
   void loaded(import('./ui/JoinFlow')).then((m) => render(<m.JoinPage />, document.getElementById('ui')!));
 } else {
+  const params = new URLSearchParams(location.search);
+  const link = params.get('link');
+  if (link && /^[A-Za-z0-9_-]{16,64}$/.test(link)) {
+    update({ approveLink: link });
+    params.delete('link');
+    const rest = params.toString();
+    history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+  }
   void loaded(import('./mapApp')).then((m) => m.startMap());
 }
