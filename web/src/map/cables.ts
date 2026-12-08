@@ -477,6 +477,36 @@ export function cablesShown(): boolean {
   return !!shownOn?.getTerrain() && cables.length > 0 && lastFrame != null;
 }
 
+/** Farther than this from its lift's line, a rider is left where they are (a wrong match). */
+const ON_CABLE_M = 100;
+
+/**
+ * Where someone riding this lift is on its cable: the nearest point of the
+ * line to them, and the cable's height there (map elevation units, terrain
+ * exaggeration included). Null without drawn cables, for a lift that runs on
+ * the snow, or when they are far from it.
+ */
+export function onCable(osmId: string | null | undefined, lon: number, lat: number): { lngLat: [number, number]; z: number } | null {
+  if (!osmId || !cablesShown()) return null;
+  const p = maplibregl.MercatorCoordinate.fromLngLat([lon, lat]);
+  let best: { x: number; y: number; z: number; d2: number } | null = null;
+  for (const c of cables) {
+    if (c.osmId !== osmId) continue;
+    for (let i = 1; i < c.pts.length; i++) {
+      const a = c.pts[i - 1], b = c.pts[i];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const len2 = dx * dx + dy * dy;
+      const t = len2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
+      const x = a.x + dx * t, y = a.y + dy * t;
+      const d2 = (p.x - x) ** 2 + (p.y - y) ** 2;
+      if (!best || d2 < best.d2) best = { x, y, z: a.z + (b.z - a.z) * t, d2 };
+    }
+  }
+  if (!best || Math.sqrt(best.d2) > ON_CABLE_M * p.meterInMercatorCoordinateUnits()) return null;
+  const ll = new maplibregl.MercatorCoordinate(best.x, best.y).toLngLat();
+  return { lngLat: [ll.lng, ll.lat], z: best.z };
+}
+
 /** Mark a lift's cable as tapped (or none). */
 export function selectCable(osmId: string | null) {
   if (selected === osmId) return;
