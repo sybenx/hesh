@@ -221,10 +221,12 @@ export function planOf(riderId: string | null): Piece[] {
   return riderId ? piecesOf(riderId) : everyonePieces();
 }
 
-/** Where Play starts: the time shown, or the day's start when live (null) or at the end of a day that's over. */
-export function playFrom(t: number | null, riderId: string | null, today: boolean): number | null {
+/** Where Play starts: the time shown, or the day's start when live (null) or at the end of a day that's over.
+ *  `lo`/`hi`: the timeline's ends, for a day with nothing sorted into runs and lifts yet. */
+export function playFrom(t: number | null, riderId: string | null, today: boolean, lo: number, hi: number): number {
   const plan = planOf(riderId);
-  if (!plan.length) return t;
+  // Nothing sorted yet: play the tracks from the timeline's start (playing on from live would end at once).
+  if (!plan.length) return t === null || t >= hi - 1000 ? lo : t;
   if (t === null || (t >= plan[plan.length - 1].end && !today)) return plan[0].start;
   return t;
 }
