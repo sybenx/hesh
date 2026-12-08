@@ -1,5 +1,5 @@
 // TV view: Hesh on a laptop plugged into a TV. Full screen, no controls, the
-// screen kept awake, and it plays by itself for hours. Two ways, picked when
+// screen kept awake (awake.ts), and it plays by itself for hours. Two ways, picked when
 // it starts (Play on a TV):
 // - Live and highlights: while anyone is out (riding a lift counts: they're
 //   on the mountain), live, with where everyone is down the side and an
@@ -27,7 +27,6 @@ const FRESH_MS = 3 * 60_000;
 /** How often to look for news to replay while live. */
 const NEWS_EVERY_MS = 30_000;
 
-let wakeLock: { release(): Promise<void> } | null = null;
 let timer: number | null = null;
 /** What the TV is doing: the show, live, or an instant replay. */
 let phase: 'show' | 'live' | 'replay' = 'show';
@@ -36,17 +35,6 @@ let quietSince: number | null = null;
 let newsAt = 0;
 /** Moments already on the TV (or there before it started). */
 const seen = new Set<string>();
-
-async function keepAwake() {
-  try {
-    const wl = (navigator as unknown as { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock;
-    if (wl && document.visibilityState === 'visible') wakeLock = await wl.request('screen');
-  } catch { /* not offered here: the laptop's own settings decide */ }
-}
-
-document.addEventListener('visibilitychange', () => {
-  if (state.tv && document.visibilityState === 'visible') void keepAwake();
-});
 
 /** Full screen needs a tap or click: from the map menu, or the first tap on a TV link. */
 export function fullScreen() {
@@ -75,7 +63,6 @@ export function enterTv(mode: 'live' | 'highlights' = state.tvMode) {
   setWholeDay(false);
   update({ tv: true, tvMode: mode, panel: null, selected: null, trail: null, following: false, followAuto: false, followIds: [], highlights: null, playing: false });
   fullScreen();
-  void keepAwake();
   quietSince = null;
   if (liveMode() && someoneOut()) toLive();
   else { phase = 'show'; startShow(); }
@@ -86,8 +73,6 @@ export function leaveTv() {
   if (!state.tv) return;
   if (timer !== null) { clearInterval(timer); timer = null; }
   stopShow();
-  void wakeLock?.release().catch(() => {});
-  wakeLock = null;
   try { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); } catch { /* fine */ }
   update({ tv: false, highlights: null, playing: false, following: false, followAuto: false, followIds: [] });
   goLive();
