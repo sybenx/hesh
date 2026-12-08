@@ -21,8 +21,16 @@ Test fixtures for run and lift status matching.
   packages carry it from contract 0.9.18), and the OSM ids of the runs and
   lifts the family rode on 6 and 7 December (ids only, no riders). Same OSM
   licence as above.
-- `beginner-slow-runs.json`: one phone track of a beginner's two slow runs
-  near Eagle's Nest (7 December 2026, 12:55 to 14:00 local), trimmed, rider
-  and ids left out, with the phone's own pause and resume events and the
-  lift and run shapes near it from the map package. Same OSM licence as
-  above. Used by `processing/beginner.test.ts`.
+- `beginner-slow-runs.json`: three phone tracks from one group near Eagle's
+  Nest (7 December 2026), trimmed, riders and ids left out: a beginner's two
+  slow runs (12:55 to 14:00 local, with only the phone's own pause and resume
+  events), a friend's slow run after lunch with the phone pausing itself
+  mid-run (12:55 to 13:25), and a helper's slow run down Coyote Crossing
+  that a watch timed at 13:42:08 to 13:52:08 and 305 m (13:15 to 14:00).
+  With the lift, run and building shapes near them from the map package.
+  Same OSM licence as above. Used by `processing/beginner.test.ts`.
+- `trail-slow-descent.json`: two phone tracks skiing together down mapped
+  beginner trails at walking pace with long stops (6 December 2026, 15:36 to
+  16:03 local), trimmed, riders and ids left out, with the lift, run and
+  building shapes near them from the map package. Same OSM licence as above.
+  Used by `processing/beginner.test.ts`.
