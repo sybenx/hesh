@@ -3176,15 +3176,23 @@ export interface components {
             /**
              * @description 0.9.21. Short stretches of closed runs that riders use to get from
              *     one open run to the next. When an open run ends where only closed
-             *     runs go on, and following a closed run downhill (the way it is
+             *     runs go on, and following closed runs downhill (the way they are
              *     drawn) for at most about 300 m reaches another open run or the
              *     bottom of an open lift, that stretch is a link. The page closes a
              *     run as a whole, while the bit of it that joins two open runs is
              *     often skied (Coyote Crossing into Ski School Ledges at Vail, over
-             *     the end of Practice Parkway). Clients draw each link as open, in
-             *     its run's own colour, on top of the closed run. The run itself
-             *     stays closed everywhere else, on its card too. Absent when there
-             *     is no map to match.
+             *     the end of Practice Parkway).
+             *
+             *     Where riders' runs at the resort on the status's day went across
+             *     the gap, the links are the closed stretches they skied (every way
+             *     they took). Until anyone has, it is the likeliest way: the
+             *     shortest, staying on one run rather than changing to another.
+             *     When new runs change the links, the server sends `resort_status`
+             *     again so open maps fetch them.
+             *
+             *     Clients draw each link as open, in its run's own colour, on top of
+             *     the closed run. The run itself stays closed everywhere else, on
+             *     its card too. Absent when there is no map to match.
              */
             links?: {
                 /** @description The closed run (runs.geojson) the stretch is part of. */
