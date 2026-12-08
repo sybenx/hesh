@@ -63,6 +63,8 @@ h2, p { margin: 0; }
 .topbar-open { flex: none; display: flex; align-items: center; gap: 2px; min-height: 36px; padding: 2px 8px; border-radius: 10px; font-size: var(--fs-caption); line-height: 15px; font-weight: 600; color: var(--green); background: var(--green-tint); text-align: left; white-space: nowrap; }
 .topbar-counts { display: flex; flex-direction: column; align-items: flex-start; }
 .topbar-asof { font-weight: 500; color: var(--muted); }
+/* Status from an earlier day: grey, so it doesn't read as today's. */
+.topbar-open.old { color: var(--muted); background: var(--press); }
 .topbar-open:active { background: rgba(22, 131, 61, 0.18); }
 .topbar-update { flex: none; display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px; border-radius: 10px; font-size: var(--fs-caption); font-weight: 650; color: #fff; background: var(--green); white-space: nowrap; }
 .topbar-update:active { filter: brightness(0.9); }
@@ -726,8 +728,6 @@ html.page #ui { position: static; pointer-events: auto; }
 .trail-head .icon-btn { align-self: center; }
 .trail-mark { width: 40px; height: 40px; border-radius: var(--radius-button); background: var(--press); display: grid; place-items: center; flex: none; color: #4a515c; }
 .st.big { font-size: var(--fs-caption); padding: 4px 10px; }
-.trail-st { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
-.trail-head .trail-st small { font-size: var(--fs-caption); margin-top: 0; white-space: nowrap; }
 .st-closed { color: var(--muted); }
 .trail-lift { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-button); background: rgba(20, 26, 36, 0.04); font-size: var(--fs-body); }
 .trail-lift b { font-weight: 650; }
