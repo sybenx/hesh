@@ -425,6 +425,27 @@ const MIGRATIONS: string[] = [
   ALTER TABLE segments ADD COLUMN trails TEXT;
   ALTER TABLE segments ADD COLUMN stops TEXT;
   `,
+  // 21: contract 0.9.20. How much a rider has skied (NULL until someone
+  // says), what the TV leaves out of a trip's show (JSON array of keys, NULL
+  // for none), and "did something new" notes, filed under the trip and day
+  // the rider they are about was riding at `t`.
+  `
+  ALTER TABLE riders ADD COLUMN level TEXT;
+  ALTER TABLE trips ADD COLUMN tv_hidden TEXT;
+  CREATE TABLE notes (
+    id TEXT PRIMARY KEY,
+    group_id TEXT NOT NULL,
+    trip_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    rider_id TEXT NOT NULL,
+    author_id TEXT NOT NULL,
+    t INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX notes_day ON notes(trip_id, day, t);
+  CREATE INDEX notes_rider ON notes(rider_id);
+  `,
 ];
 
 /** Opens the database and brings it up to date (`upTo`: stop at that version, for tests). */

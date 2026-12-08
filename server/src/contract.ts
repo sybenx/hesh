@@ -12,6 +12,9 @@ export const API_VERSION: string = doc.info.version;
 
 export type S = components['schemas'];
 export type Rider = S['Rider'];
+export type RiderLevel = S['RiderLevel'];
+export type Note = S['Note'];
+export type NoteIn = S['NoteIn'];
 export type FarReport = S['FarReport'];
 export type Heading = S['Heading'];
 export type Group = S['Group'];

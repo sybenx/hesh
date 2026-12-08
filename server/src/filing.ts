@@ -161,7 +161,7 @@ export class Filing {
       for (const d of this.db.prepare('SELECT day FROM trip_days WHERE trip_id = ?').all(drop.id) as Array<{ day: string }>) {
         if (!moved.some((m) => m.day === d.day)) moved.push({ day: d.day, riderId });
       }
-      for (const table of ['points', 'events', 'media', 'messages']) {
+      for (const table of ['points', 'events', 'media', 'messages', 'notes']) {
         this.db.prepare(`UPDATE ${table} SET trip_id = ? WHERE trip_id = ?`).run(keep.id, drop.id);
       }
       for (const table of ['segments', 'day_stats', 'source_days', 'trip_days']) {

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { removeRider, removeTrip } from './admin.js';
 import type { Ctx } from './app.js';
 import { ApiError } from './errors.js';
+import { validator, type RiderLevel } from './contract.js';
 import type { Helpers } from './routes-media-chat.js';
 import type { Auth } from './store.js';
 
@@ -51,18 +52,33 @@ export async function registerOrganizerRoutes(app: FastifyInstance, ctx: Ctx, h:
       return store.groupView(store.getGroup(a.group.id)!);
     });
 
+    // Organizers make others organizers; anyone in the group sets how much a
+    // rider has skied (0.9.20), so a parent can set it for a child.
     api.patch('/api/riders/:id', async (req) => {
       const a = h.auth(req);
-      organizerOnly(a);
       const { id } = req.params as { id: string };
       const r = UUID.test(id) ? store.getRider(id.toLowerCase()) : undefined;
       if (!r || r.group_id !== a.group.id) throw new ApiError(404, 'not_found', 'No such rider.');
-      const body = req.body as { organizer?: unknown } | undefined;
-      if (typeof body?.organizer !== 'boolean') throw new ApiError(422, 'invalid', 'Send { "organizer": true or false }.', { organizer: 'must be a boolean' });
-      if (!body.organizer && r.organizer && store.organizerCount(a.group.id) <= 1) {
-        throw new ApiError(422, 'last_organizer', 'The group needs at least one organizer. Make someone else an organizer first.');
+      const body = req.body as { organizer?: unknown; level?: unknown } | undefined;
+      const details: Record<string, string> = {};
+      if (!body || typeof body !== 'object' || (body.organizer === undefined && body.level === undefined)) details.body = 'send organizer or level';
+      if (body?.organizer !== undefined && typeof body.organizer !== 'boolean') details.organizer = 'must be a boolean';
+      if (body?.level !== undefined && !validator('RiderLevel')(body.level)) details.level = 'must be first_time, a_few_times, lots or null';
+      if (Object.keys(details).length) throw new ApiError(422, 'invalid', 'Send organizer (true or false) or level.', details);
+      const organizer = body!.organizer as boolean | undefined;
+      const level = body!.level as RiderLevel | undefined;
+      if (organizer !== undefined) {
+        organizerOnly(a);
+        if (!organizer && r.organizer && store.organizerCount(a.group.id) <= 1) {
+          throw new ApiError(422, 'last_organizer', 'The group needs at least one organizer. Make someone else an organizer first.');
+        }
       }
-      const view = store.riderView(store.setOrganizer(r.id, body.organizer));
+      let row = r;
+      db.transaction(() => {
+        if (organizer !== undefined) row = store.setOrganizer(r.id, organizer);
+        if (level !== undefined) row = store.updateRider(r.id, { level });
+      })();
+      const view = store.riderView(row);
       hub.broadcast(a.group.id, { type: 'rider', rider: view });
       return view;
     });

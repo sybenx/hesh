@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { DB } from './db.js';
 import { getMeta, setMeta } from './db.js';
 import { checkCode, hashCode, normalizeCode } from './auth.js';
-import type { GeoJsonPolygon, Group, ResortSummary, Rider, Trip, Tunables } from './contract.js';
+import type { GeoJsonPolygon, Group, ResortSummary, Rider, RiderLevel, Trip, Tunables } from './contract.js';
 import { TUNABLE_DEFAULTS } from './contract.js';
 import { dayRange, addDays, localDate } from './time.js';
 
@@ -14,10 +14,10 @@ export const DEFAULT_PALETTE = [
 ];
 
 export interface GroupRow { id: string; name: string; code_salt: string; code_hash: string; palette: string; tunables: string; created_at: number; code?: string | null }
-export interface RiderRow { id: string; group_id: string; name: string; color: string; avatar_path: string | null; media_public: number; organizer: number; created_at: number; updated_at: number; compare?: number | null; share_hr?: number; moment_alerts?: number }
+export interface RiderRow { id: string; group_id: string; name: string; color: string; avatar_path: string | null; media_public: number; organizer: number; created_at: number; updated_at: number; compare?: number | null; share_hr?: number; moment_alerts?: number; level?: string | null }
 export interface DeviceRow { id: string; rider_id: string; platform: string; device_name: string | null; token_hash: string; created_at: number }
 export interface ResortRow { id: string; name: string; timezone: string; lifts_close: string; buffer_m: number; boundary: string; package_version: string; hidden: number; status_url: string | null; ski_area_id?: string | null; map_building?: number; created_at: number; updated_at: number }
-export interface TripRow { id: string; group_id: string; resort_id: string; start_date: string; end_date: string; created_at: number }
+export interface TripRow { id: string; group_id: string; resort_id: string; start_date: string; end_date: string; created_at: number; tv_hidden?: string | null }
 
 export interface Auth { device: DeviceRow; rider: RiderRow; group: GroupRow }
 
@@ -133,6 +133,7 @@ export class Store {
       compare: r.compare == null ? null : !!r.compare,
       share_heart_rate: r.share_hr === undefined ? true : !!r.share_hr,
       moment_alerts: !!r.moment_alerts,
+      level: (r.level ?? null) as RiderLevel,
     };
   }
 
@@ -160,7 +161,7 @@ export class Store {
     return row;
   }
 
-  updateRider(id: string, patch: { name?: string; color?: string; media_public?: boolean; compare?: boolean; share_heart_rate?: boolean; moment_alerts?: boolean }): RiderRow {
+  updateRider(id: string, patch: { name?: string; color?: string; media_public?: boolean; compare?: boolean; share_heart_rate?: boolean; moment_alerts?: boolean; level?: RiderLevel }): RiderRow {
     const r = this.getRider(id)!;
     const next = {
       name: patch.name ?? r.name,
@@ -169,10 +170,12 @@ export class Store {
       compare: patch.compare === undefined ? r.compare ?? null : patch.compare ? 1 : 0,
       share_hr: patch.share_heart_rate === undefined ? r.share_hr ?? 1 : patch.share_heart_rate ? 1 : 0,
       moment_alerts: patch.moment_alerts === undefined ? r.moment_alerts ?? 0 : patch.moment_alerts ? 1 : 0,
+      // undefined: unchanged; null: cleared (0.9.20).
+      level: patch.level === undefined ? r.level ?? null : patch.level,
       updated_at: Math.max(Date.now(), r.updated_at + 1),
     };
     this.db.transaction(() => {
-      this.db.prepare('UPDATE riders SET name = ?, color = ?, media_public = ?, compare = ?, share_hr = ?, moment_alerts = ?, updated_at = ? WHERE id = ?').run(next.name, next.color, next.media_public, next.compare, next.share_hr, next.moment_alerts, next.updated_at, id);
+      this.db.prepare('UPDATE riders SET name = ?, color = ?, media_public = ?, compare = ?, share_hr = ?, moment_alerts = ?, level = ?, updated_at = ? WHERE id = ?').run(next.name, next.color, next.media_public, next.compare, next.share_hr, next.moment_alerts, next.level, next.updated_at, id);
       if (patch.media_public !== undefined) {
         // Changing the rider setting clears per-item choices.
         this.db.prepare('UPDATE media SET public_override = NULL WHERE rider_id = ? AND public_override IS NOT NULL').run(id);
@@ -319,6 +322,22 @@ export class Store {
     return this.db.prepare('SELECT * FROM trips ORDER BY end_date DESC').all() as TripRow[];
   }
 
+  /** What the TV leaves out of the trip's show (0.9.20), kept as given. */
+  tvHidden(t: TripRow): string[] {
+    if (!t.tv_hidden) return [];
+    try {
+      const v = JSON.parse(t.tv_hidden) as unknown;
+      return Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  setTvHidden(tripId: string, keys: string[]): TripRow {
+    this.db.prepare('UPDATE trips SET tv_hidden = ? WHERE id = ?').run(keys.length ? JSON.stringify(keys) : null, tripId);
+    return this.getTrip(tripId)!;
+  }
+
   /** Ride days of the trip, ascending. */
   tripDays(tripId: string): string[] {
     return (this.db.prepare('SELECT day FROM trip_days WHERE trip_id = ? ORDER BY day').all(tripId) as Array<{ day: string }>).map((r) => r.day);
@@ -340,6 +359,7 @@ export class Store {
       end_date: t.end_date,
       days: this.tripDays(t.id),
       status: this.tripStatus(t, r, now),
+      tv_hidden: this.tvHidden(t),
     };
   }
 }

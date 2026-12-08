@@ -8,7 +8,7 @@ import { gunzipSync } from 'node:zlib';
 import { deviceToken, loadSecret, tokenFromHeader, tokenHash } from './auth.js';
 import { randomUUID } from 'node:crypto';
 import type { Config } from './config.js';
-import { API_VERSION, errorDetails, validator, type ErrorCode, type LivePing } from './contract.js';
+import { API_VERSION, errorDetails, validator, type ErrorCode, type LivePing, type NoteIn, type RiderLevel } from './contract.js';
 import { buildDay, riderDays, todaysLastSeen } from './day.js';
 import { openDb, Seq, type DB } from './db.js';
 import { Hub, type Client } from './hub.js';
@@ -33,6 +33,7 @@ import { Filing } from './filing.js';
 import { LiveMatcher } from './live.js';
 import { Links } from './link.js';
 import { MotionFiles } from './motion.js';
+import { Notes } from './notes.js';
 
 export interface Ctx {
   cfg: Config;
@@ -47,6 +48,8 @@ export interface Ctx {
   /** Raw motion files (0.9.16). */
   motion: MotionFiles;
   messages: Messages;
+  /** "Did something new" (0.9.20). */
+  notes: Notes;
   filing: Filing;
   /** Set in buildApp once the push transport is ready. */
   push: Push;
@@ -164,7 +167,8 @@ export function createContext(cfg: Config, log: { error: (o: object, m: string) 
   media.minFreeBytes = cfg.minFreeBytes;
   const motion = new MotionFiles(cfg.dataDir, { dayMaxBytes: cfg.motionDayMaxBytes, maxBytes: cfg.motionMaxBytes, minFreeBytes: cfg.motionMinFreeBytes });
   const messages = new Messages(db, store, seq, hub, filing);
-  return { cfg, db, store, seq, hub, processor, ingest, secret, media, motion, messages, filing, push: undefined as unknown as Push };
+  const notes = new Notes(db, store, hub, filing);
+  return { cfg, db, store, seq, hub, processor, ingest, secret, media, motion, messages, notes, filing, push: undefined as unknown as Push };
 }
 
 export interface BuildOptions {
@@ -385,7 +389,7 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
 
     api.patch('/api/me', async (req) => {
       const a = auth(req);
-      const body = check<{ name?: string; color?: string; media_public?: boolean; compare?: boolean; share_heart_rate?: boolean; moment_alerts?: boolean }>('RiderUpdate', req.body);
+      const body = check<{ name?: string; color?: string; media_public?: boolean; compare?: boolean; share_heart_rate?: boolean; moment_alerts?: boolean; level?: RiderLevel }>('RiderUpdate', req.body);
       const name = body.name?.trim();
       if (body.name !== undefined && !name) throw new ApiError(422, 'invalid', 'Name is empty.', { name: 'must not be blank' });
       if (body.color !== undefined && !store.palette(a.group).includes(body.color)) {
@@ -393,7 +397,7 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
       }
       const c = store.conflict(a.group.id, name, body.color, a.rider.id);
       if (c) throw new ApiError(409, c, c === 'name_taken' ? 'Someone already has that name.' : 'Someone already has that color.');
-      const r = store.updateRider(a.rider.id, { name, color: body.color, media_public: body.media_public, compare: body.compare, share_heart_rate: body.share_heart_rate, moment_alerts: body.moment_alerts });
+      const r = store.updateRider(a.rider.id, { name, color: body.color, media_public: body.media_public, compare: body.compare, share_heart_rate: body.share_heart_rate, moment_alerts: body.moment_alerts, level: body.level });
       const view = store.riderView(r);
       hub.broadcast(a.group.id, { type: 'rider', rider: view });
       if (body.media_public !== undefined) ctx.media.riderVisibilityChanged(a.rider.id);
@@ -438,6 +442,20 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
       return ingest.storeEvents(a.rider, events);
     });
 
+    // "Did something new" (0.9.20): anyone in the group, about anyone in it.
+    api.post('/api/notes', async (req) => {
+      const a = auth(req);
+      return ctx.notes.post(a, check<NoteIn>('NoteIn', req.body));
+    });
+
+    api.delete('/api/notes/:id', async (req, reply) => {
+      const a = auth(req);
+      const id = (req.params as { id: string }).id;
+      if (!UUID.test(id)) throw new ApiError(404, 'not_found', 'No such note.');
+      ctx.notes.remove(a, id);
+      return reply.code(204).send();
+    });
+
     // ---------------------------------------------------------- read
 
     api.get('/api/trips', async (req) => {
@@ -472,6 +490,26 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
       const cursor = seq.current();
       const reader = { riderId: a && a.group.id === trip.group_id ? a.rider.id : null, groupId: viewer.groupId };
       return buildDay(db, store, trip, date, cursor, since, rider, Date.now(), ctx.media.forDay(trip.id, date, viewer, since, rider), reader);
+    });
+
+    // What the TV leaves out of a trip's show (0.9.20): anyone in the group, the whole list at once.
+    api.put('/api/trips/:id/tv-hidden', async (req) => {
+      const a = auth(req);
+      const id = (req.params as { id: string }).id;
+      const trip = UUID.test(id) ? store.getTrip(id.toLowerCase()) : undefined;
+      if (!trip || trip.group_id !== a.group.id || !tripVisible(trip, a)) throw new ApiError(404, 'not_found', 'No such trip.');
+      const keys = (req.body as { keys?: unknown } | undefined)?.keys;
+      if (!Array.isArray(keys) || keys.length > 1000 || !keys.every((k) => typeof k === 'string' && k.length >= 1 && k.length <= 200)) {
+        throw new ApiError(422, 'invalid', 'Send { "keys": [...] } with up to 1000 keys of 1 to 200 characters.', { keys: 'must be up to 1000 strings of 1 to 200 characters' });
+      }
+      const before = store.tvHidden(trip);
+      const updated = store.setTvHidden(trip.id, keys as string[]);
+      if (JSON.stringify(before) !== JSON.stringify(keys)) {
+        // No trip event on the stream: a day update makes open maps and the TV fetch the trip again.
+        const days = store.tripDays(trip.id);
+        hub.broadcast(a.group.id, { type: 'day_updated', trip_id: trip.id, date: days[days.length - 1] ?? trip.end_date, rider_id: a.rider.id });
+      }
+      return store.tripView(updated);
     });
 
     // A rider's days and totals, for All the numbers (0.9.10): their group only.

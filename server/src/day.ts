@@ -5,6 +5,7 @@ import { eventView, lastSeenView, type EventRow, type Ingest, type LastSeenRow }
 import type { Filing } from './filing.js';
 import type { RiderRow, Store, TripRow } from './store.js';
 import { dayMoments } from './moments.js';
+import { dayNotes } from './notes.js';
 import { localDate } from './time.js';
 
 interface PtRow { rider_id: string; src: number; t: number; lat: number; lon: number; alt: number | null; spd: number | null }
@@ -172,6 +173,8 @@ export function buildDay(db: DB, store: Store, trip: TripRow, date: string, curs
     moments: dayMoments(db, trip.id, date)
       .filter((m) => m.rider_ids.every((id) => riders.some((r) => r.id === id)))
       .filter((m) => !riderFilter || m.rider_ids.includes(riderFilter)),
+    // "Did something new" (0.9.20): always the whole list, like moments.
+    notes: dayNotes(db, trip.id, date, riderFilter),
   };
   if (since !== null) day.removed_media = media.removed;
 
