@@ -30,3 +30,12 @@ Spec: https://claude.ai/artifact/Aj7jiHqYgzbStArxygj3xy ("Family ski tracker: bu
 - No new Cloudflare resources (Workers, Pages, R2, DNS records, tunnel routes) without his explicit yes for that one thing. Host on his own machines.
 - No em dashes in user-facing copy.
 - Clean up what you start: one emulator (the shared `keykintest` AVD), one dev server, one test browser at a time; close each in the same turn; never kill what another session started. Gradle daemons may stay with a 20-minute idle timeout in `gradle.properties`.
+
+## The map's bottom card
+
+Aaron, 2026-12-08, after features kept pushing the riders out of it: the bottom card is the Dec 6 layout, and it stays that way.
+
+- Play, the time and LIVE (or Back to live) on one line; one slider for the whole day with a dot for each photo and message; its start time and "Now" under it; the rider strip (everyone, swipe sideways) under that.
+- The rider strip shows every time: live or looking back, signed in or watching, with the history open or closed.
+- A new feature never takes the strip's place and never makes the card change shape by mode. Give it a spot of its own: a map button on the right (Chat, Keep skiers in view), the top bar, the map menu, or Your day. If you think it has to go in the bottom card, ask Aaron first.
+- `npm run shots -- days replay` (web/) fails if the strip is missing.
