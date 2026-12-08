@@ -4,6 +4,7 @@ import type { DB } from './db.js';
 import { haversine } from './geo.js';
 import type { S } from './contract.js';
 import type { ResortFeatures } from './processing/index.js';
+import { Shapes } from './status-shapes.js';
 
 export type ResortStatusIn = S['ResortStatusIn'];
 export type ResortStatus = S['ResortStatus'];
@@ -42,7 +43,6 @@ export const looseKey = (name: string) => key(words(base(name)).filter((w) => !K
 
 interface Named { osm_id: string; name: string }
 
-/** Matches status names to map features, from the strictest rule to the loosest. */
 /** The segment part of a name ("Lower" in "X - Lower" or "Lower X"), or "". */
 function segment(name: string): string {
   const i = name.lastIndexOf(' - ');
@@ -113,22 +113,226 @@ function named(fc: GeoJSON.FeatureCollection | undefined): Named[] {
   return out;
 }
 
-/** Status entries with the map features they name. */
-export function matchStatus(input: ResortStatusIn, features: ResortFeatures | null): Pick<ResortStatus, 'lifts' | 'runs'> {
+type Matched = Pick<ResortStatus, 'lifts' | 'runs' | 'area_closed'>;
+
+/** Status entries with the map features they name, and what the map shows closed besides. */
+export function matchStatus(input: ResortStatusIn, features: ResortFeatures | null): Matched {
   const lifts = new NameMatcher(named(features?.lifts));
   const runs = new NameMatcher(named(features?.runs));
-  const out = {
+  const out: Matched = {
     lifts: input.lifts.map((l) => ({ ...l, osm_ids: lifts.match(l.name) })),
     runs: input.runs.map((r) => ({ ...r, osm_ids: runs.match(r.name) })),
   };
-  splitParts(out.runs, features?.runs);
+  if (!features) return out;
+  byNumber(out.lifts, features.lifts);
+  nearMisses(out.lifts, named(features.lifts));
+  nearMisses(out.runs, named(features.runs));
+  splitParts(out.runs, features.runs);
+  const shapes = new Shapes([features.runs, features.lifts]);
+  loneOfAKind(out.lifts, features.lifts, shapes);
+  out.area_closed = areaClosed(out, features, shapes);
   return out;
+}
+
+// ------------------------------------------------------------ lifts by number
+
+/** The lift number in a status name: "Gopher Hill #12" -> "12". */
+function numberOf(name: string): string | null {
+  const m = /#\s*(\d+)\b/.exec(name) ?? /\bno\.?\s*(\d+)\b/i.exec(name);
+  return m ? String(Number(m[1])) : null;
+}
+
+/**
+ * Lifts the names left unmatched, by their number: "Thunder Cat Carpet #35"
+ * is the map's "Surface Lift" with ref 35. Only when one lift (in one or more
+ * pieces, all with the same name) has that number and no other entry has
+ * named it already.
+ */
+function byNumber(lifts: Array<{ name: string; osm_ids: string[] }>, fc: GeoJSON.FeatureCollection) {
+  const claimed = new Set(lifts.flatMap((l) => l.osm_ids));
+  const byRef = new Map<string, Array<{ id: string; name: string }>>();
+  for (const f of fc.features) {
+    const p = (f.properties ?? {}) as { osm_id?: unknown; ref?: unknown; name?: unknown };
+    if (typeof p.osm_id !== 'string' || (typeof p.ref !== 'string' && typeof p.ref !== 'number')) continue;
+    for (const r of String(p.ref).split(';')) {
+      const k = /^\s*\d+\s*$/.test(r) ? String(Number(r)) : null;
+      if (k) (byRef.get(k) ?? byRef.set(k, []).get(k)!).push({ id: p.osm_id, name: typeof p.name === 'string' ? p.name : '' });
+    }
+  }
+  const numbers = lifts.map((l) => numberOf(l.name));
+  for (const [i, l] of lifts.entries()) {
+    const n = numbers[i];
+    if (l.osm_ids.length || !n || numbers.filter((x) => x === n).length > 1) continue;
+    const found = byRef.get(n) ?? [];
+    if (!found.length || new Set(found.map((x) => x.name)).size > 1 || found.some((x) => claimed.has(x.id))) continue;
+    l.osm_ids = found.map((x) => x.id);
+    for (const x of found) claimed.add(x.id);
+  }
+}
+
+// ------------------------------------------------------------ one letter off
+
+/** Edit distance, stopping early past `max`. */
+function editDistance(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let low = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      low = Math.min(low, cur[j]);
+    }
+    if (low > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/**
+ * A name one letter off from a map name nobody else took ("Mil Creek Road"
+ * for "Mill Creek Road"): only names of eight letters or more, and only when
+ * exactly one map name is that close.
+ */
+function nearMisses(entries: Array<{ name: string; osm_ids: string[] }>, features: Named[]) {
+  const claimed = new Set(entries.flatMap((e) => e.osm_ids));
+  const free = new Map<string, string[]>();
+  for (const f of features) {
+    if (claimed.has(f.osm_id)) continue;
+    const k = fullKey(f.name);
+    if (k.length >= 8) (free.get(k) ?? free.set(k, []).get(k)!).push(f.osm_id);
+  }
+  for (const e of entries) {
+    if (e.osm_ids.length) continue;
+    const k = fullKey(e.name);
+    if (k.length < 8) continue;
+    const close = [...free.keys()].filter((fk) => editDistance(k, fk, 1) <= 1);
+    if (close.length !== 1) continue;
+    e.osm_ids = free.get(close[0])!.slice();
+    free.delete(close[0]);
+  }
+}
+
+// ------------------------------------------------------------ the one left in an area
+
+/** What kind of lift a name says it is, or null when it doesn't say. */
+const KIND_OF_WORD: Record<string, string> = {
+  carpet: 'carpet', platter: 'drag', poma: 'drag', tbar: 'drag', jbar: 'drag', rope: 'drag', tow: 'drag',
+  gondola: 'gondola', tram: 'gondola', chair: 'chair', chairlift: 'chair', express: 'chair', quad: 'chair', triple: 'chair', double: 'chair', six: 'chair',
+};
+const KIND_OF_AERIALWAY: Record<string, string> = {
+  magic_carpet: 'carpet', platter: 'drag', 't-bar': 'drag', 'j-bar': 'drag', drag_lift: 'drag', rope_tow: 'drag',
+  gondola: 'gondola', cable_car: 'gondola', mixed_lift: 'chair', chair_lift: 'chair',
+};
+function kindOfName(name: string): string | null {
+  for (const w of words(name.replace(/\b([tj])-bar\b/gi, '$1bar'))) if (KIND_OF_WORD[w]) return KIND_OF_WORD[w];
+  return null;
+}
+
+/** A map lift with no name of its own: none, a number, or only kind words ("Surface Lift"). */
+function unnamed(name: unknown): boolean {
+  return typeof name !== 'string' || !name.trim() || /^\s*#?\d+\s*$/.test(name) || !looseKey(name);
+}
+
+/** Farthest a lift can be from the nearest lift the page and map agree on, to count as in that lift's area. */
+const AREA_REACH_M = 1500;
+
+/**
+ * Lifts still unmatched on both sides, area by area: a lift on the page pairs
+ * with an unnamed map lift when, in that area, each is the only one the other
+ * could be (same kind, or the page's name doesn't say). A map lift's area is
+ * the page area of the nearest lift already matched.
+ */
+function loneOfAKind(lifts: ResortStatus['lifts'], fc: GeoJSON.FeatureCollection, shapes: Shapes) {
+  const claimed = new Map<string, string | undefined>(); // map lift -> its page area
+  for (const l of lifts) for (const id of l.osm_ids) claimed.set(id, l.area);
+  if (!claimed.size) return;
+  const free: Array<{ id: string; kind: string | null; area: string }> = [];
+  for (const f of fc.features) {
+    const p = (f.properties ?? {}) as { osm_id?: unknown; name?: unknown; aerialway?: unknown };
+    if (typeof p.osm_id !== 'string' || claimed.has(p.osm_id) || !unnamed(p.name)) continue;
+    let best = Infinity, area: string | undefined;
+    for (const [id, a] of claimed) {
+      const d = shapes.distance(p.osm_id, id, Math.min(best, AREA_REACH_M));
+      if (d < best) { best = d; area = a; }
+    }
+    if (area === undefined || best > AREA_REACH_M) continue;
+    free.push({ id: p.osm_id, kind: typeof p.aerialway === 'string' ? KIND_OF_AERIALWAY[p.aerialway] ?? null : null, area });
+  }
+  const fits = (k: string | null, m: { kind: string | null }) => !k || !m.kind || k === m.kind;
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const l of lifts) {
+      if (l.osm_ids.length || !l.area) continue;
+      const k = kindOfName(l.name);
+      const maps = free.filter((m) => m.area === l.area && fits(k, m));
+      if (maps.length !== 1) continue;
+      const rivals = lifts.filter((o) => o !== l && !o.osm_ids.length && o.area === l.area && fits(kindOfName(o.name), maps[0]));
+      if (rivals.length) continue;
+      l.osm_ids = [maps[0].id];
+      free.splice(free.indexOf(maps[0]), 1);
+      changed = true;
+    }
+  }
+}
+
+// ------------------------------------------------------------ what the page leaves out
+
+/** How close a matched run or lift must be to speak for one the page leaves out. */
+const NEAR_M = 100;
+
+/**
+ * Runs and lifts no entry names, in a part of the mountain the page says is
+ * shut: everything matched within NEAR_M of them is closed, and so is
+ * everything the page lists in those areas. Bowls, glades and unnamed
+ * connectors there are closed too; anything near something open is left as
+ * it is.
+ */
+function areaClosed(m: Matched, features: ResortFeatures, shapes: Shapes): NonNullable<ResortStatus['area_closed']> {
+  // Per area: is anything open there?
+  const openArea = new Map<string, boolean>();
+  const mark = (area: string | undefined, open: boolean) => { if (area) openArea.set(area, (openArea.get(area) ?? false) || open); };
+  for (const r of m.runs) mark(r.area, r.open);
+  for (const l of m.lifts) mark(l.area, l.status !== 'closed');
+  // Per matched feature: open if any entry naming it is, and the areas of those entries.
+  const state = new Map<string, { open: boolean; areas: Set<string | undefined> }>();
+  const note = (id: string, open: boolean, area: string | undefined) => {
+    const s = state.get(id) ?? state.set(id, { open: false, areas: new Set() }).get(id)!;
+    s.open ||= open;
+    s.areas.add(area);
+  };
+  for (const r of m.runs) for (const id of r.osm_ids) note(id, r.open, r.area);
+  for (const l of m.lifts) for (const id of l.osm_ids) note(id, l.status !== 'closed', l.area);
+  const shut = (id: string): boolean => {
+    let any = false;
+    for (const [other, s] of state) {
+      if (shapes.distance(id, other, NEAR_M) > NEAR_M) continue;
+      if (s.open) return false;
+      for (const a of s.areas) if (a !== undefined && openArea.get(a) !== false) return false;
+      any = true;
+    }
+    return any;
+  };
+  const left = (fc: GeoJSON.FeatureCollection) => fc.features
+    .map((f) => f.properties?.osm_id)
+    .filter((id): id is string => typeof id === 'string' && !state.has(id));
+  return {
+    runs: [...new Set(left(features.runs))].filter(shut),
+    lifts: [...new Set(left(features.lifts))].filter(shut),
+  };
 }
 
 // ------------------------------------------------------------ parts of one run
 
-/** Where a part sits on its run, top to bottom. */
+/** Where a part sits on its run, top (0) to bottom (2): "Upper Middle" is 0.5. */
 const POSITION: Record<string, number> = { upper: 0, top: 0, middle: 1, mid: 1, lower: 2, bottom: 2 };
+function position(name: string): number | undefined {
+  const i = name.lastIndexOf(' - ');
+  const m = i > 0 ? null : SEGMENT_PREFIX.exec(name);
+  const ws = i > 0 ? words(name.slice(i + 3)) : m ? [m[1].toLowerCase()] : [];
+  if (!ws.length || ws.some((w) => POSITION[w] === undefined)) return undefined;
+  return ws.reduce((s, w) => s + POSITION[w], 0) / ws.length;
+}
 
 export interface Piece { id: string; coords: number[][]; len: number }
 
@@ -213,8 +417,9 @@ export function shareOut(ordered: Piece[], parts: number): string[][] {
  * A page that lists "X - Upper" and "X - Lower" for a map run drawn as one
  * "X" names the same pieces twice. Gives each part its own share of the
  * pieces instead, top to bottom, so a closed upper part does not hide an
- * open lower one. Left as matched when the parts are not plain upper,
- * middle and lower, or the pieces do not line up as one run.
+ * open lower one. Left as matched when the parts are not upper, middle and
+ * lower (or "Upper Middle" and the like), when the top or bottom part is
+ * missing, or when the pieces do not line up as one run.
  */
 function splitParts(runs: Array<{ name: string; osm_ids: string[] }>, fc: GeoJSON.FeatureCollection | undefined) {
   if (!fc) return;
@@ -228,17 +433,17 @@ function splitParts(runs: Array<{ name: string; osm_ids: string[] }>, fc: GeoJSO
   }
   for (const entries of groups.values()) {
     if (entries.length < 2) continue;
-    const pos = entries.map((e) => POSITION[segment(e.name)]);
+    const pos = entries.map((e) => position(e.name));
     if (pos.some((p) => p === undefined) || new Set(pos).size !== pos.length) continue;
-    const shape = [...pos].sort().join('');
-    const slots = shape === '02' ? [0, 2] : shape === '012' ? [0, 1, 2] : null;
-    if (!slots) continue;
+    // Both ends listed ("Upper" and "Lower"), so the parts cover the whole run.
+    const slots = (pos as number[]).slice().sort((a, b) => a - b);
+    if (slots[0] !== 0 || slots[slots.length - 1] !== 2) continue;
     const pieces = entries[0].osm_ids.map((id) => byId.get(id)).map((f) => (f ? pieceOf(f) : null));
     if (pieces.some((p) => !p)) continue;
     const ordered = orderPieces(pieces as Piece[]);
     if (!ordered) continue;
     const shares = shareOut(ordered, slots.length);
-    entries.forEach((e, i) => { e.osm_ids = shares[slots.indexOf(pos[i])]; });
+    entries.forEach((e, i) => { e.osm_ids = shares[slots.indexOf(pos[i]!)]; });
   }
 }
 

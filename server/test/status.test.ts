@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { StreamEvent } from '../src/contract.js';
 import { openDb } from '../src/db.js';
 import { matchStatus, NameMatcher, orderPieces, shareOut, StatusStore, type Piece, type ResortStatusIn } from '../src/status.js';
+import { Shapes } from '../src/status-shapes.js';
 import { DEFAULT_PALETTE } from '../src/store.js';
 import { join, setup, type T } from './helpers.js';
 
@@ -50,7 +51,7 @@ describe('matching Vail\'s status page to the map', () => {
     expect(input.lifts).toHaveLength(34);
     expect(input.runs).toHaveLength(277);
     expect(m.lifts.filter((l) => l.osm_ids.length)).toHaveLength(28);
-    expect(m.runs.filter((r) => r.osm_ids.length)).toHaveLength(239);
+    expect(m.runs.filter((r) => r.osm_ids.length)).toHaveLength(240); // with "Mil Creek Road" for "Mill Creek Road"
   });
 
   it('ignores lift numbers, kind words, accents and punctuation', () => {
@@ -162,6 +163,84 @@ describe('a run listed in parts on one map run', () => {
     const odd = matchStatus({ source_time: 1, lifts: [], runs: [{ name: "Cub's Way - East", open: true }, { name: "Cub's Way - West", open: false }] }, { runs: fc, lifts: { type: 'FeatureCollection', features: [] } });
     expect(odd.runs[0].osm_ids).toHaveLength(4);
     expect(odd.runs[1].osm_ids).toHaveLength(4);
+  });
+});
+
+describe('Vail on 7 December 2026, against what the family rode', () => {
+  // The page as shared at 11:42 AM, the map package with each lift's OSM ref
+  // (as packages are built from 0.9.15 on), and the runs and lifts the family
+  // rode on 6 and 7 December (osm ids only).
+  const fx = fixture('vail-status-2026-12-07.json') as {
+    source_time: number; lifts: ResortStatusIn['lifts']; runs: ResortStatusIn['runs']; ridden: string[];
+    features: { runs: GeoJSON.FeatureCollection; lifts: GeoJSON.FeatureCollection };
+  };
+  const input: ResortStatusIn = { source_time: fx.source_time, lifts: fx.lifts, runs: fx.runs };
+  const m = matchStatus(input, fx.features);
+  const lift = (n: string) => m.lifts.find((l) => l.name === n)!.osm_ids;
+  const run = (n: string) => m.runs.find((r) => r.name === n)!.osm_ids.slice().sort();
+  // As every client draws it: open if any entry naming it is open; area_closed is closed.
+  const shown = (id: string): 'open' | 'closed' | 'none' => {
+    const runs = m.runs.filter((r) => r.osm_ids.includes(id));
+    const lifts = m.lifts.filter((l) => l.osm_ids.includes(id));
+    if (runs.some((r) => r.open) || lifts.some((l) => l.status !== 'closed')) return 'open';
+    if (runs.length || lifts.length || m.area_closed!.runs.includes(id) || m.area_closed!.lifts.includes(id)) return 'closed';
+    return 'none';
+  };
+
+  it('matches 32 of 34 lifts and 240 of 277 runs', () => {
+    expect(m.lifts.filter((l) => l.osm_ids.length)).toHaveLength(32);
+    expect(m.runs.filter((r) => r.osm_ids.length)).toHaveLength(240);
+    // Not on the map: Gopher Hill is drawn as abandoned, Patty Bahn not at all.
+    expect(m.lifts.filter((l) => !l.osm_ids.length).map((l) => l.name)).toEqual(['Gopher Hill #12', 'Patty Bahn']);
+  });
+
+  it('finds the learner lifts by their number, and the last carpet as the only one left', () => {
+    expect(lift('Thunder Cat Carpet #35')).toEqual(['way/191557300']); // "Surface Lift", ref 35, ridden four times
+    expect(lift('Lightning Coyote #18')).toEqual(['way/191557303']); // "Surface Lift", ref 18
+    expect(lift('Adventure Ridge Tubing #28')).toEqual(['way/444879005']); // "Tubing Hill Lift", ref 28
+    expect(lift('Lionshead Magic Carpet #34')).toEqual(['way/258694653']); // the one unnamed carpet in Lionshead
+    expect(shown('way/191557300')).toBe('open');
+  });
+
+  it('guesses no carpet when the map has no numbers', () => {
+    const lifts: GeoJSON.FeatureCollection = {
+      type: 'FeatureCollection',
+      features: fx.features.lifts.features.map((f) => ({ ...f, properties: { ...f.properties, ref: undefined } })),
+    };
+    const old = matchStatus(input, { runs: fx.features.runs, lifts });
+    expect(old.lifts.filter((l) => l.osm_ids.length)).toHaveLength(28);
+    for (const n of ['Thunder Cat Carpet #35', 'Lightning Coyote #18', 'Lionshead Magic Carpet #34']) expect(old.lifts.find((l) => l.name === n)!.osm_ids).toEqual([]);
+  });
+
+  it('takes a name one letter off, and nothing looser', () => {
+    expect(run('Mil Creek Road')).toHaveLength(12); // the map's "Mill Creek Road"
+    expect(run('Two Elk Ridge')).toEqual([]); // not "Two Elk Connector"
+    expect(run("Rip's Ride Teaching Area")).toEqual([]); // not drawn on the map
+  });
+
+  it('gives each of four parts its own share of a run', () => {
+    // Born Free: Upper, Upper Middle, Lower Middle closed; Lower open.
+    expect(run('Born Free - Upper')).toEqual(['way/95401207']);
+    expect(run('Born Free - Upper Middle')).toEqual(['way/1564018111']);
+    expect(run('Born Free - Lower Middle')).toEqual(['way/95401574']);
+    expect(run('Born Free - Lower')).toEqual(['way/190601954', 'way/208190101', 'way/95401573']);
+  });
+
+  it('shows closed the runs the page leaves out in the shut back bowls, and nothing next to anything open', () => {
+    const closed = new Set(m.area_closed!.runs);
+    expect(closed.size).toBe(50);
+    for (const id of ['way/1561881371', 'way/1561881376', 'way/191569237']) expect(closed.has(id)).toBe(true); // "Sunup Bowl", "China Bridge Access Road"
+    const shapes = new Shapes([fx.features.runs, fx.features.lifts]);
+    const open = [...m.runs.filter((r) => r.open).flatMap((r) => r.osm_ids), ...m.lifts.filter((l) => l.status !== 'closed').flatMap((l) => l.osm_ids)];
+    for (const id of closed) for (const o of open) expect(shapes.distance(id, o, 100)).toBeGreaterThan(100);
+    expect(m.area_closed!.lifts).toEqual([]);
+  });
+
+  it('shows open what the family rode, but for a 5 ft shuffle and a part closed the next day', () => {
+    const closed = fx.ridden.filter((id) => shown(id) === 'closed');
+    // Practice Parkway: a few steps across it. Born Free's top piece: ridden on
+    // 6 December; on the 7th the page says its upper part is closed.
+    expect(closed.sort()).toEqual(['way/191940887', 'way/95401207']);
   });
 });
 

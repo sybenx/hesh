@@ -15,3 +15,9 @@ Test fixtures for run and lift status matching.
   ("Cub's Way - Lower", "Cub's Way - Upper") from one snapshot (5 December
   2026), with those runs' shapes from the map package. Same OSM licence as
   above.
+- `vail-status-2026-12-07.json`: Vail's status page as shared at 11:42 AM on
+  7 December 2026 (names, open or status, area), the map package's runs and
+  lifts (coordinates rounded to about 1 m, each lift with its OSM `ref` as
+  packages carry it from contract 0.9.15), and the OSM ids of the runs and
+  lifts the family rode on 6 and 7 December (ids only, no riders). Same OSM
+  licence as above.
