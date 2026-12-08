@@ -3191,8 +3191,9 @@ export interface components {
              *     again so open maps fetch them.
              *
              *     Clients draw each link as open, in its run's own colour, on top of
-             *     the closed run. The run itself stays closed everywhere else, on
-             *     its card too. Absent when there is no map to match.
+             *     the closed run, and a tap on it shows the open run it leads into.
+             *     The run itself stays closed everywhere else, on its card too.
+             *     Absent when there is no map to match.
              */
             links?: {
                 /** @description The closed run (runs.geojson) the stretch is part of. */
