@@ -298,20 +298,22 @@ gzip, possibly several members back to back (\`zcat\` and Python's \`gzip\`
 read them as one stream). Decompressed, little-endian:
 
 1. \`HESHMOT1\` (8 ASCII bytes), u32 \`n\`, then \`n\` bytes of JSON: the header.
-   \`t0\` is the UTC ms every record's time counts from; \`recording\` and
+   \`t0\` is the UTC ms the file began, which every record's time counts from; \`recording\` and
    \`seq\` tie the files of one stretch of Riding together; \`accel\`, \`gyro\`,
    \`baro\` give each sensor's \`hz\`, \`scale\`, \`unit\` and what the phone says
    about it (or null when not recorded); \`records\` gives each record kind's
    size in bytes (kind byte included) so unknown kinds can be skipped.
 2. Records, each a u8 kind and then:
-   - 1, accelerometer: u32 dt, i16 x, y, z. Times \`accel.scale\` = m/s²,
+   - 1, accelerometer: i32 dt, i16 x, y, z. Times \`accel.scale\` = m/s²,
      gravity included (a phone lying face up reads z = +9.81).
-   - 2, gyroscope: u32 dt, i16 x, y, z. Times \`gyro.scale\` = rad/s.
-   - 3, barometer: u32 dt, f32 hPa.
+   - 2, gyroscope: i32 dt, i16 x, y, z. Times \`gyro.scale\` = rad/s.
+   - 3, barometer: i32 dt, f32 hPa.
 
    Axes are the phone's: x to the right, y up the screen, z out of the
    screen. A record's time is \`t0 + dt / 10\` UTC ms (dt counts tenths of a
-   millisecond), the same clock as the track points.
+   millisecond), the same clock as the track points. dt can be slightly
+   negative (readings arrive in batches), and different kinds may
+   interleave a few seconds out of order: sort by time if it matters.
 
 ## Reading one in Python
 
@@ -329,11 +331,11 @@ def read_hmot(path):
     while i < len(raw):
         kind = raw[i]
         if kind in (1, 2):
-            dt, x, y, z = struct.unpack_from('<Ihhh', raw, i + 1)
+            dt, x, y, z = struct.unpack_from('<ihhh', raw, i + 1)
             s = head['accel' if kind == 1 else 'gyro']['scale']
             out[kind].append((head['t0'] + dt / 10, x * s, y * s, z * s))
         elif kind == 3:
-            dt, hpa = struct.unpack_from('<If', raw, i + 1)
+            dt, hpa = struct.unpack_from('<if', raw, i + 1)
             out[3].append((head['t0'] + dt / 10, hpa))
         i += sizes[kind]
     return head, out
