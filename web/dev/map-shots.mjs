@@ -134,6 +134,20 @@ async function main() {
     await shot('stop-confirm');
   });
 
+  if (want('limits')) await session('app-limits', { app: { state: 'recording', since_ms: Date.now() - 3600_000, battery_pct: 71, limited: true, alerts_off: true } }, async (page, shot) => {
+    await page.waitForSelector('.top-card');
+    await shot('limited');
+    ok(await page.locator('.top-card', { hasText: 'Your phone may stop Hesh recording' }).count() === 1, 'limited: its card shows while recording');
+    await page.locator('.top-card .btn', { hasText: 'Not now' }).click();
+    await page.waitForTimeout(300);
+    await shot('alerts-off');
+    ok(await page.locator('.top-card', { hasText: 'Turn on notifications' }).count() === 1, 'no notifications: asked next');
+    await page.locator('.top-card .btn', { hasText: 'Allow notifications' }).click();
+    ok((await page.evaluate(() => window.__calls)).includes('openSetup'), 'Allow notifications opens the app setup');
+    await tracker(page, { state: 'idle', limited: true, alerts_off: false });
+    ok(await page.locator('.top-card', { hasText: 'may stop Hesh' }).count() === 0, 'limited: nothing while not recording');
+  });
+
   if (want('live')) await session('live', { app: { state: 'recording', since_ms: Date.now() - 3600_000 } }, async (page, shot) => {
     await shot('');
     // A rider's card from the strip.

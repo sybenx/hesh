@@ -19,17 +19,27 @@ export function lowerBound(fixes: Fix[], t0: number): number {
 /**
  * Path length over fixes [i0, i1], in 3D, on lightly smoothed positions.
  * A step counts only once the rider has moved further than the fix accuracy
- * from the last counted point, so standing still adds nothing.
+ * from the last counted point, so standing still adds nothing. Fixes worse
+ * than DIST_ACC_MAX are left out when there are better ones (a phone whose
+ * positions wander 50 m would add the wander), and no step is longer than
+ * DIST_SPEED_K times the speed the phone reported over it.
  */
 export function pathDistance(fixes: Fix[], alts: Float64Array, i0: number, i1: number): number {
   if (i1 <= i0) return 0;
-  const sx = (i: number): [number, number] => {
-    const f = fixes[i];
+  let idx: number[] = [];
+  for (let i = i0; i <= i1; i++) if (fixes[i].accEff <= P.DIST_ACC_MAX) idx.push(i);
+  if (idx.length < 2) {
+    idx = [];
+    for (let i = i0; i <= i1; i++) idx.push(i);
+  }
+  const sx = (n: number): [number, number] => {
+    const f = fixes[idx[n]];
     let x = f.x;
     let y = f.y;
     let c = 1;
-    for (const j of [i - 1, i + 1]) {
-      if (j < i0 || j > i1) continue;
+    for (const m of [n - 1, n + 1]) {
+      if (m < 0 || m >= idx.length) continue;
+      const j = idx[m];
       if (Math.abs(fixes[j].t - f.t) > 2000) continue;
       x += fixes[j].x;
       y += fixes[j].y;
@@ -38,18 +48,28 @@ export function pathDistance(fixes: Fix[], alts: Float64Array, i0: number, i1: n
     return [x / c, y / c];
   };
   let total = 0;
-  let [ax, ay] = sx(i0);
-  let az = alts[i0];
-  for (let i = i0 + 1; i <= i1; i++) {
-    const [x, y] = sx(i);
-    const d = Math.hypot(x - ax, y - ay);
-    const thr = clamp(fixes[i].accEff, P.DIST_STEP_MIN, P.DIST_STEP_MAX);
-    if (d < thr && i < i1) continue;
+  let [ax, ay] = sx(0);
+  let az = alts[idx[0]];
+  let at = fixes[idx[0]].t;
+  // Fastest reported speed since the last counted point (NaN: none reported).
+  let vMax = NaN;
+  const last = idx.length - 1;
+  for (let n = 1; n <= last; n++) {
+    const i = idx[n];
+    const f = fixes[i];
+    for (let j = idx[n - 1] + 1; j <= i; j++) if (Number.isFinite(fixes[j].spd)) vMax = Number.isFinite(vMax) ? Math.max(vMax, fixes[j].spd) : fixes[j].spd;
+    const [x, y] = sx(n);
+    let d = Math.hypot(x - ax, y - ay);
+    const thr = clamp(f.accEff, P.DIST_STEP_MIN, P.DIST_STEP_MAX);
+    if (d < thr && n < last) continue;
+    if (Number.isFinite(vMax) && f.t - at <= P.DIST_SPEED_MAX_GAP_S * 1000) d = Math.min(d, P.DIST_SPEED_K * Math.max(vMax, P.DIST_SPEED_FLOOR) * ((f.t - at) / 1000) + thr);
     const z = alts[i];
     const dz = Number.isFinite(z) && Number.isFinite(az) ? z - az : 0;
     total += Math.sqrt(d * d + dz * dz);
     ax = x;
     ay = y;
+    at = f.t;
+    vMax = NaN;
     if (Number.isFinite(z)) az = z;
   }
   return total;

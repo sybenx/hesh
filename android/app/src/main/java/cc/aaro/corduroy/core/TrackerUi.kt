@@ -33,6 +33,10 @@ object TrackerUi {
         val skiArea: Pair<String, String>? = null,
         /** Recording will start by itself on reaching a mountain: auto start on, allowed, and not quieted by a STOP today (0.8.6). */
         val autoTrack: Boolean = false,
+        /** Hesh may not show notifications, so a stop or a problem reaches the rider only here. */
+        val alertsOff: Boolean = false,
+        /** The phone limits Hesh in the background (battery optimization or restricted). */
+        val limited: Boolean = false,
     )
 
     private data class Shown(
@@ -62,6 +66,8 @@ object TrackerUi {
             put("setup_needed", i.setupNeeded)
             put("ski_area", i.skiArea?.let { (id, name) -> JSONObject().put("id", id).put("name", name) } ?: JSONObject.NULL)
             put("auto_track", i.autoTrack)
+            put("alerts_off", i.alertsOff)
+            put("limited", i.limited)
         }
     }
 

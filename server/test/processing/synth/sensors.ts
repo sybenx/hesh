@@ -75,6 +75,13 @@ export interface PhoneOpts {
   noPause?: boolean;
   /** Multiplier on every horizontal and altitude error. */
   noise?: number;
+  /**
+   * A phone whose fixes jump about: this share of fixes (default half) lands
+   * this many meters (sigma) off, each on its own, and says so in its
+   * accuracy. Nessa's phone on 2026-12-07 wandered 30-70 m like that.
+   */
+  jitter?: number;
+  jitterShare?: number;
 }
 
 export function phone(r: Rider, o: PhoneOpts): { points: ProcPoint[]; events: ProcEvent[] } {
@@ -161,6 +168,11 @@ function phoneFix(
     acc = rng.range(80, 200);
     dx = acc * rng.normal() * 0.7;
     dy = acc * rng.normal() * 0.7;
+  }
+  if (o.jitter && rng.chance(o.jitterShare ?? 0.5)) {
+    dx += o.jitter * rng.normal();
+    dy += o.jitter * rng.normal();
+    acc = Math.max(acc, Math.min(120, o.jitter * Math.exp(0.2 * rng.normal())));
   }
   const x = s.x + nx + 0.8 * rng.normal() + dx;
   const y = s.y + ny + 0.8 * rng.normal() + dy;

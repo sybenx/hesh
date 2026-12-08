@@ -118,6 +118,38 @@ class GeoAndJsonTest {
         assertEquals(600L, Json.parseTunables(JSONObject().put("height_recent_s", 600)).heightRecentS)
     }
 
+    @Test fun newTunablesParseWithDefaults() {
+        val d = Json.parseTunables(JSONObject())
+        assertEquals(60L, d.moveDriftWindowS)
+        assertEquals(2.0, d.moveDriftSigmas, 0.0)
+        assertEquals(0.4, d.pressureMoveHpa, 0.0)
+        assertEquals(600L, d.quickResumeS)
+        assertEquals(3, d.quickResumeMotionN)
+        assertEquals(120L, d.quickResumeMotionS)
+        assertEquals(0L, d.waitAfterCloseMin)
+        val o = Json.parseTunables(JSONObject().put("move_drift_window_s", 90).put("pressure_move_hpa", 0.6).put("quick_resume_s", 0).put("wait_after_close_min", 15))
+        assertEquals(90L, o.moveDriftWindowS)
+        assertEquals(0.6, o.pressureMoveHpa, 0.0)
+        assertEquals(0L, o.quickResumeS)
+        assertEquals(15L, o.waitAfterCloseMin)
+    }
+
+    @Test fun moveRulesDrift() {
+        // Four fixes a side, 80 m accuracy, 200 m apart: moved. 40 m apart: noise.
+        fun f(t: Long, dLatM: Double) = Fix(t, 45.0 + dLatM / 111_000, -115.0, acc = 80.0)
+        val far = (0 until 8).map { f(it * 8_000L, if (it < 4) 0.0 else 200.0) }
+        assertNotNull(MoveRules.drift(far, 60_000, 2.0, 30.0, 100.0))
+        val near = (0 until 8).map { f(it * 8_000L, if (it < 4) 0.0 else 40.0) }
+        assertNull(MoveRules.drift(near, 60_000, 2.0, 30.0, 100.0))
+        assertNull("too few", MoveRules.drift(far.take(3), 60_000, 2.0, 30.0, 100.0))
+        val trail = MoveRules.PressureTrail()
+        for (i in 0..70) trail.add(i * 1000L, 750.0 - i * 0.01)
+        assertEquals(0.6, trail.change(60_000)!!, 0.05)
+        assertNull("not a full window yet", MoveRules.PressureTrail().apply { add(0, 750.0); add(10_000, 749.0) }.change(60_000))
+        assertTrue(MoveRules.steadyMotion(listOf(0L, 50_000L, 100_000L), 110_000L, 3, 120_000L))
+        assertFalse(MoveRules.steadyMotion(listOf(0L, 50_000L, 100_000L), 130_000L, 3, 120_000L))
+    }
+
     @Test fun sessionRoundTrip() {
         val s = Session(
             state = TrackerState.PAUSED, reason = "x", since = 5, dayOverAt = 99, lowPower = true,

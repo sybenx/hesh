@@ -63,6 +63,8 @@ export function fromLastSeen(id: string): TrackerUiState | null {
     setup_needed: false,
     ski_area: null,
     auto_track: null,
+    alerts_off: false,
+    limited: false,
   };
 }
 
@@ -277,7 +279,7 @@ export function Settings() {
                 checked={!!info.photos_allowed}
                 onChange={(on) => (on ? inTheApp(appAllowPhotos) : (setInfo({ ...info }), toast("Turn photo access off in your phone's settings for Hesh.")))} />
             )}
-            <Switch title={info ? 'Show them to people who are just watching' : 'Show your photos and videos to people who are just watching'}
+            <Switch title={info ? "Show them to people you've sent the map to" : "Show your photos and videos to people you've sent the map to"}
               checked={me.media_public} disabled={busy === 'media'}
               onChange={(on) => void change('media', { media_public: on })} />
             {info && (
@@ -311,7 +313,7 @@ export function Settings() {
           <div class="en-rows">
             {code && (
               <Row icon={<IcPeople />} title={`Group code: ${code}`}
-                onClick={() => void copyText(code, 'Group code copied')} end={<span class="en-chip-btn grey">Copy</span>} />
+                onClick={() => void copyText(code, 'Group code copied')} end={<span class="en-chip-btn grey">Copy to invite</span>} />
             )}
             <Row icon={<IcDownload />} title="Add a day from your Garmin watch"
               onClick={() => update({ panel: 'garmin' })} end={<span class="en-row-end"><IcNext /></span>} />
@@ -327,7 +329,7 @@ export function Settings() {
           </div>
 
           <div class="en-rows">
-            <Row title="Join as someone else" tone="link" onClick={joinAsSomeoneElse} />
+            <Row title="Switch to someone else on this phone" tone="link" onClick={joinAsSomeoneElse} />
             <Row title="Leave the group" tone="danger" onClick={() => { setError(null); setLeaving(true); }} />
           </div>
 

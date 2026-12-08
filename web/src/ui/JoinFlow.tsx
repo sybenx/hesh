@@ -223,7 +223,7 @@ function useHasToken(): boolean {
 
 /**
  * Over the map: opened from the watcher's menu or Chat. Inside the Android
- * app with no token (first run, after "Join as someone else", after a 401)
+ * app with no token (first run, after "Switch to someone else on this phone", after a 401)
  * it shows on its own and can't be closed: the app is for riders.
  */
 export function JoinOverlay() {

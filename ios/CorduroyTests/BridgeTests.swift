@@ -28,9 +28,11 @@ final class BridgeTests: XCTestCase {
         let o = ui(MachineState())
         XCTAssertEqual(o["state"] as? String, "idle")
         for k in ["v", "state", "resort_id", "since_ms", "stop_reason", "stopped_at_ms", "battery_pct", "charging", "low_power",
-                  "day_ends_at_ms", "setup_needed", "ski_area", "auto_track"] {
+                  "day_ends_at_ms", "setup_needed", "ski_area", "auto_track", "alerts_off", "limited"] {
             XCTAssertNotNil(o[k], k)
         }
+        XCTAssertEqual(o["alerts_off"] as? Bool, false)
+        XCTAssertEqual(ui(MachineState()) { $0.alertsOff = true; $0.limited = true }["limited"] as? Bool, true)
         XCTAssertTrue(o["resort_id"] is NSNull)
         // And it reads back as JSON.
         let text = TrackerUi.string(TrackerUi.Input(state: MachineState(), now: noon, calendar: utc))

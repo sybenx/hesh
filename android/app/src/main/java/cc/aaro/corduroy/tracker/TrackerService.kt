@@ -147,6 +147,8 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
     private lateinit var media: MediaWatcher
     private lateinit var ridingLock: PowerManager.WakeLock
     private lateinit var netLock: PowerManager.WakeLock
+    /** Held a moment after a barometer reading, so the tracker sees it before the phone sleeps again. */
+    private lateinit var baroLock: PowerManager.WakeLock
     private var ready = false
     private var starting = false
 
@@ -178,7 +180,10 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
         machine = TrackerMachine(SystemClock, this, this)
         location = LocationEngine(this, ::onLocation)
         motion = MotionDetector(this) { main.post { machine.onMotion() } }
-        baro = Barometer(this) { hPa -> main.post { if (ready) machine.onPressure(hPa) } }
+        baro = Barometer(this) { at, hPa ->
+            if (!ridingLock.isHeld) baroLock.acquire(2_000)
+            main.post { if (ready) machine.onPressure(hPa, at) }
+        }
         jumps = JumpSensor(
             this,
             params = { cc.aaro.corduroy.core.JumpParams.from(machine.config?.tunables ?: cc.aaro.corduroy.core.Tunables()) },
@@ -189,6 +194,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         ridingLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "corduroy:riding").apply { setReferenceCounted(false) }
         netLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "corduroy:net")
+        baroLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "corduroy:baro").apply { setReferenceCounted(false) }
 
         battery = readBattery(registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED)))
         locationWasOn = Health.locationOn(this)
@@ -761,7 +767,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
         }
         try {
             location.start(intervalMs)
-            baro.start()
+            updateBaro()
             lastFixAt = System.currentTimeMillis()
             // At full rate the CPU is busy anyway; hold it awake so timers and pings run.
             // In battery saver mode let it sleep between fixes.
@@ -797,7 +803,12 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
      */
     private fun updateBaro() {
         val st = if (ready) machine.session.state else null
-        if (location.intervalMs != 0L || st == TrackerState.RIDING || st == TrackerState.PAUSED) baro.start() else baro.stop()
+        when {
+            location.intervalMs != 0L || st == TrackerState.RIDING -> baro.start()
+            // Paused between checks (0.9.19): a climb or drop starts a check, so the phone may wake for it.
+            st == TrackerState.PAUSED -> baro.start(wakeEveryS = (machine.config?.tunables?.pausedCheckMinS ?: 30L).toInt().coerceIn(5, 300))
+            else -> baro.stop()
+        }
     }
 
     override fun motion(armed: Boolean) {

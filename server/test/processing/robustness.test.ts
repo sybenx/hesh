@@ -4,7 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { processRiderDay } from '../../src/processing/index.js';
 import { MIN_IDLE_S, score } from './score.js';
-import { scenarios } from './synth/scenarios.js';
+import { fullDay, scenarios } from './synth/scenarios.js';
+import { LIFTS, pathLength, terrain } from './synth/world.js';
 
 const SEEDS = Number(process.env.SEEDS ?? 6);
 
@@ -94,5 +95,23 @@ describe('robustness', () => {
     expect(total.countExact / total.days).toBeGreaterThanOrEqual(0.95);
     expect(rate(total.names)).toBeGreaterThanOrEqual(0.97);
     expect(rate(total.bounds)).toBeGreaterThanOrEqual(0.9);
+  });
+
+  // Half the fixes 50 m off, each on its own, as Nessa's phone did on
+  // 2026-12-07 (a 2.8 km gondola came out at 5.4 km).
+  it(`keeps distance near the truth with fixes jumping 50 m, ${SEEDS} seeds`, { timeout: 600_000 }, () => {
+    const lines = new Map(Object.values(LIFTS).map((l) => [l.name, Math.hypot(pathLength(l.pts), terrain(...l.pts[l.pts.length - 1]) - terrain(...l.pts[0]))]));
+    const errs: string[] = [];
+    for (let k = 1; k <= SEEDS; k++) {
+      const sc = fullDay(40 + k, { jitter: 50 });
+      const res = processRiderDay(sc.points, sc.events, sc.features);
+      const err = (res.stats.distance_m - sc.truthStats.distance) / sc.truthStats.distance;
+      if (Math.abs(err) > 0.15) errs.push(`k${k} run distance ${res.stats.distance_m.toFixed(0)} vs ${sc.truthStats.distance.toFixed(0)}`);
+      for (const g of res.segments) {
+        const L = g.type === 'lift' && g.name ? lines.get(g.name) : undefined;
+        if (L !== undefined && g.distance_m > 1.01 * L) errs.push(`k${k} ${g.name} ${g.distance_m.toFixed(0)} m, line ${L.toFixed(0)} m`);
+      }
+    }
+    expect(errs).toEqual([]);
   });
 });

@@ -47,7 +47,8 @@
 //    Walks and hops count toward none of them.
 import { alignSources, fuseSourceAltitude } from './altitude.js';
 import { bySource, despike, mergeSources, sanitize, type CleanStats, type Fix } from './clean.js';
-import { loadFeatures, matchRun, type Features } from './features.js';
+import { cellsOnTrail, loadFeatures, matchRun, type Features } from './features.js';
+import { namedRunsOf } from './group.js';
 import type { Polygon } from './geo.js';
 import { buildGrid, HOLE, hysteresisSum, type Grid } from './grid.js';
 import { detectLifts, type Explain, type Ride } from './lifts.js';
@@ -97,8 +98,10 @@ export interface ProcOptions {
  *    of Wi-Fi or cell fixes, are lift rides (were runs on the piste below).
  * 4: contract 0.9.17: runs list their trails and stops; beginner laps are
  *    runs; short walks and skates show; no walking inside buildings.
+ * 5: slow runs across gaps and on trails, accurate distances and names,
+ *    lunch kept whole.
  */
-export const PROCESSING_VERSION = 4;
+export const PROCESSING_VERSION = 5;
 
 export function processRiderDay(points: ProcPoint[], events: ProcEvent[], features: ResortFeatures | null, opts: ProcOptions = {}): ProcResult {
   return run(points, events, features, null, opts).result;
@@ -170,7 +173,7 @@ function run(points: ProcPoint[], events: ProcEvent[], features: ResortFeatures 
   const F = loadFeatures(features, proj);
   const rides = detectLifts(g, F, merged, explain);
   const paused = pausedIntervals(events);
-  const { segs: cellSegs, real } = segmentDay(g, rides, paused, { hops: hopTimes(events), onArea: opts.onArea ? cellsOnArea(g, merged, opts.onArea) : null, indoors: F && F.buildings.length ? cellsIndoors(g, F) : null });
+  const { segs: cellSegs, real } = segmentDay(g, rides, paused, { hops: hopTimes(events), onArea: opts.onArea ? cellsOnArea(g, merged, opts.onArea) : null, indoors: F && F.buildings.length ? cellsIndoors(g, F, 0) : null, nearBuilding: F && F.buildings.length ? cellsIndoors(g, F, P.TRAVEL_LODGE_NEAR_M) : null, onTrail: F && F.pistes.length ? cellsOnTrail(g, F) : null });
   const segments = toSegments(g, merged, alts, cellSegs, F, real);
   const stats = dayStats(segments, events);
   return {
@@ -255,15 +258,20 @@ function cellsOnArea(g: Grid, fixes: Fix[], onArea: (lat: number, lon: number) =
 }
 
 /** Per grid cell, whether it sits inside a building footprint. */
-function cellsIndoors(g: Grid, F: Features): Uint8Array {
-  const out = new Uint8Array(g.n);
+/** Per grid cell: the building (numbered from 1) it is inside, or within r m of; 0 none. */
+function cellsIndoors(g: Grid, F: Features, r: number): Int32Array {
+  const out = new Int32Array(g.n);
   const near: Polygon[] = [];
+  const num = new Map<Polygon, number>(F.buildings.map((p, i) => [p, i + 1]));
   for (let k = 0; k < g.n; k++) {
     if (g.kind[k] === HOLE) continue;
-    for (const p of F.buildingIndex.query(g.x[k], g.y[k], 0, near)) {
-      if (p.contains(g.x[k], g.y[k])) {
-        out[k] = 1;
-        break;
+    let best = r;
+    for (const p of F.buildingIndex.query(g.x[k], g.y[k], r, near)) {
+      const d = p.contains(g.x[k], g.y[k]) ? 0 : r > 0 ? p.edgeDist(g.x[k], g.y[k]) : Infinity;
+      if (d <= best) {
+        out[k] = num.get(p) ?? 1;
+        best = d;
+        if (d === 0) break;
       }
     }
   }
@@ -351,7 +359,7 @@ function toSegments(g: Grid, fixes: Fix[], alts: Float64Array, segs: CellSeg[], 
       difficulty,
       vertical_m: round1(vertical),
       // Idle: only where the rider really moved (a walk, a bus), never GPS wander at a table.
-      distance_m: round1(silent ? silent.line?.line.length ?? silent.m.chord : s.type === 'idle' ? realDistance(g, s.a, s.b, real) : pathDistance(fixes, alts, i0, i1)),
+      distance_m: round1(silent ? silent.line?.line.length ?? silent.m.chord : s.type === 'idle' ? realDistance(g, s.a, s.b, real) : liftCap(s, pathDistance(fixes, alts, i0, i1))),
       top_speed_mps: round2(silent ? silent.m.vMed : s.type === 'idle' ? realTopSpeed(g, fixes, s.a, s.b, real) : topSpeed(fixes, i0, i1)),
     };
     if (s.type === 'run') {
@@ -360,6 +368,14 @@ function toSegments(g: Grid, fixes: Fix[], alts: Float64Array, segs: CellSeg[], 
     }
     return out;
   });
+}
+
+/** A ride on a mapped lift is never longer than the lift line and its climb (wandering fixes in a gondola cabin add to it). */
+function liftCap(s: { type: string; ride?: Ride | null }, d: number): number {
+  const L = s.type === 'lift' ? s.ride?.line : null;
+  if (!L || !s.ride) return d;
+  const climb = Number.isFinite(s.ride.m.climb) ? s.ride.m.climb : 0;
+  return Math.min(d, Math.hypot(L.line.length, climb));
 }
 
 /** 3D distance over grid cells where the rider really moved. */
@@ -404,10 +420,8 @@ function dayStats(segments: ProcSegment[], events: ProcEvent[]): ProcStats {
     st.vertical_m += s.vertical_m;
     st.distance_m += s.distance_m;
     st.top_speed_mps = Math.max(st.top_speed_mps, s.top_speed_mps);
-    // Each trail by name, in the order first skied (0.9.17).
-    const names = s.trails?.length ? s.trails.map((t) => t.name) : [s.name];
-    for (const n of names) if (n && !st.named_runs.includes(n)) st.named_runs.push(n);
   }
+  st.named_runs = namedRunsOf(segments);
   st.vertical_m = round1(st.vertical_m);
   st.distance_m = round1(st.distance_m);
   // Jumps count inside runs only: a phone dropped from a chair is not air.

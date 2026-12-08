@@ -2,12 +2,12 @@
 // this phone's tracker. Recording starts and stops on its own, so there is no
 // Stop: "At <ski area>?" (SkiAreaCard), Start skiing (MapStart, only when auto
 // start can't run), Waiting, AutoStopped at the bottom; BatterySaver,
-// BatteryStop and LocationOff under the top bar.
-import { addSkiArea, inApp, openLocationSettings, skipSkiArea, startAnyway, startSkiing, type TrackerUiState } from '../nativeApp';
+// BatteryStop, LocationOff, Limited and AlertsOff under the top bar.
+import { addSkiArea, inApp, openLocationSettings, openSetup, skipSkiArea, startAnyway, startSkiing, type TrackerUiState } from '../nativeApp';
 import { state, update } from '../store';
 import { useStore } from './common';
 import { fmt } from './format';
-import { IconCheck, IconLocationOff } from './icons';
+import { IconBell, IconCheck, IconLocationOff } from './icons';
 
 /** The resort this phone records at, else the one on the map. */
 export function resortName(t: TrackerUiState | null): string | null {
@@ -200,6 +200,46 @@ export function TopRecordCard() {
         </div>
       </section>
     );
+  }
+  // The phone holds Hesh back in the background while it records: it can stop with the screen off.
+  if (t.limited && (t.state === 'recording' || t.state === 'paused' || t.state === 'waiting')) {
+    const key = `limited:${s.today}`;
+    if (!s.dismissed.has(key)) {
+      return (
+        <section class="top-card glass" role="status">
+          <div class="rec-row bare">
+            <span class="grow-col">
+              <b class="rec-title">Your phone may stop Hesh recording</b>
+            </span>
+          </div>
+          <div class="card-actions bare">
+            <button class="btn" onClick={() => dismiss(key)}>Not now</button>
+            <button class="btn primary" onClick={() => { dismiss(key); openSetup(); }}>Let it record all day</button>
+          </div>
+        </section>
+      );
+    }
+  }
+  // No notifications: a stop would only show here. Asked once a day, on opening.
+  if (t.alerts_off) {
+    const key = `alerts:${s.today}`;
+    if (!s.dismissed.has(key)) {
+      return (
+        <section class="top-card glass" role="status">
+          <div class="rec-row bare">
+            <span class="rec-ico warn"><IconBell size={20} /></span>
+            <span class="grow-col">
+              <b class="rec-title">Turn on notifications</b>
+              <small class="rec-text">So Hesh can tell you when recording stops on its own.</small>
+            </span>
+          </div>
+          <div class="card-actions bare">
+            <button class="btn" onClick={() => dismiss(key)}>Not now</button>
+            <button class="btn primary" onClick={() => { dismiss(key); openSetup(); }}>Allow notifications</button>
+          </div>
+        </section>
+      );
+    }
   }
   // Battery saver: fewer fixes so the phone lasts the day.
   if ((t.state === 'recording' || t.state === 'paused') && t.low_power && !t.charging) {

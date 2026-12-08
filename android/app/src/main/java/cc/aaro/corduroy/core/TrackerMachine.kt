@@ -137,6 +137,18 @@ data class Session(
     /** While Waiting: when waiting gives up with day_over (every resort's day over), UTC ms. */
     val waitEndsAt: Long = 0,
     /**
+     * Waiting after leaving a resort (contract 0.9.19): it ends at this time,
+     * that resort's lifts close plus wait_after_close_min, if sooner; 0 for none.
+     */
+    val waitCloseAt: Long = 0,
+    /** The current paused check saw a fix farther from the pause spot than that fix's own accuracy (0.9.19). */
+    val checkStirred: Boolean = false,
+    /**
+     * The last resume came from the barometer or steady motion, not a fix
+     * (0.9.19): no quick resume again until a fix shows movement.
+     */
+    val quickResumed: Boolean = false,
+    /**
      * Drive-by (contract 0.8.1): this session began from Waiting (or from a
      * rough-fix START, 0.8.5), so leaving before it counts as real waits again.
      */
@@ -204,8 +216,20 @@ class TrackerMachine(
 
     private val t: Tunables get() = config?.tunables ?: Tunables()
 
-    /** Latest barometer reading (fed while GPS is on). Not persisted. */
+    /** Latest barometer reading. Not persisted. */
     private var pressureNow: Double? = null
+
+    /** Barometer readings for the last while (0.9.19). Not persisted. */
+    private val trail = MoveRules.PressureTrail()
+
+    /** Riding: recent fixes no worse than record_max_accuracy_m, for drift (0.9.19). Not persisted. */
+    private val recent = ArrayDeque<Fix>()
+
+    /** Paused: recent motion signals, for steady motion (0.9.19). Not persisted. */
+    private val motionAt = ArrayDeque<Long>()
+
+    /** Riding: the barometer is what counts as movement right now (for the log). */
+    private var baroMoving = false
 
     // ------------------------------------------------------------------ rules
 
@@ -256,10 +280,25 @@ class TrackerMachine(
      * over has passed. Without any readable resort (no settings yet), the end
      * of the phone's own day, so a wait never runs on and on.
      */
-    private fun waitEnd(cfg: TrackerConfig?, since: Long): Long {
-        cfg?.let { latestDayOver(it, since) }?.let { return it }
-        val zone = clock.zone()
-        return DayRules.localDate(since, zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    private fun waitEnd(cfg: TrackerConfig?, since: Long, closeAt: Long = 0): Long {
+        val end = cfg?.let { latestDayOver(it, since) } ?: run {
+            val zone = clock.zone()
+            DayRules.localDate(since, zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        }
+        return if (closeAt > 0) min(end, closeAt) else end
+    }
+
+    /**
+     * Waiting after leaving the session resort (0.9.19) ends at its lifts
+     * close plus wait_after_close_min, on the session's ski day; 0 when that
+     * can't be read.
+     */
+    private fun leftWaitEnd(s: Session, now: Long): Long {
+        val r = resort ?: return 0
+        val zone = DayRules.zone(r.timezone) ?: return 0
+        val close = DayRules.close(r.liftsClose) ?: return 0
+        val day = DayRules.parseDate(s.skiDate) ?: DayRules.localDate(now, zone)
+        return DayRules.dayOverAt(day, close, zone, t.waitAfterCloseMin)
     }
 
     private fun phoneDate(now: Long): String = DayRules.localDate(now, clock.zone()).toString()
@@ -494,7 +533,7 @@ class TrackerMachine(
      * left) sends a `state` event, carrying that resort (0.8.3). With
      * [lookNow] (START found no fix) the first check runs at once.
      */
-    private fun enterWaiting(now: Long, why: String, leftResortId: String? = null, lookNow: Boolean = false): StartResult {
+    private fun enterWaiting(now: Long, why: String, leftResortId: String? = null, lookNow: Boolean = false, closeAt: Long = 0): StartResult {
         val prev = session
         val b = battery.read()
         val keepFault = prev.state.running && prev.fault != null
@@ -503,7 +542,8 @@ class TrackerMachine(
             state = TrackerState.WAITING,
             reason = why,
             since = now,
-            waitEndsAt = waitEnd(config, now),
+            waitEndsAt = waitEnd(config, now, closeAt),
+            waitCloseAt = closeAt,
             nextCheckAt = if (lookNow) now else now + t.waitingCheckS * 1000,
             lowPower = b != null && !b.charging && b.percent <= t.batteryLowPct,
             lastBattery = b?.percent ?: prev.lastBattery,
@@ -513,7 +553,10 @@ class TrackerMachine(
         )
         // The saved session resort stays on disk for photos still to upload; a new one replaces it on arrival.
         resort = null
-        ports.log("Waiting ($why): a check every ${t.waitingCheckS} s until every resort's day is over")
+        ports.log(
+            if (closeAt > 0) "Waiting ($why): a check every ${t.waitingCheckS} s until ${(session.waitEndsAt - now) / 60_000} min from now"
+            else "Waiting ($why): a check every ${t.waitingCheckS} s until every resort's day is over",
+        )
         ports.gps(false, 0)
         ports.motion(false)
         if (leftResortId != null) announce(resortId = leftResortId)
@@ -583,9 +626,65 @@ class TrackerMachine(
         persistThrottled(now)
     }
 
-    /** Barometer reading in hPa, fed while the barometer runs (with GPS). */
-    fun onPressure(hPa: Double) {
-        if (hPa > 0) pressureNow = hPa
+    /** Pressure in hPa at [now] by the newest readings' average, else the latest reading. */
+    private fun pressureAvg(): Double? = trail.now() ?: pressureNow
+
+    /**
+     * Barometer reading in hPa taken at [at], fed while the barometer runs
+     * (with GPS, and all through Riding and Paused). Contract 0.9.19: while
+     * Riding a change of pressure_move_hpa over move_drift_window_s counts as
+     * movement (a gondola with poor fixes); while Paused a change since the
+     * last check starts a check at once, and in a young pause resumes Riding.
+     */
+    fun onPressure(hPa: Double, at: Long = clock.now()) {
+        if (!(hPa > 0) || !hPa.isFinite()) return
+        pressureNow = hPa
+        trail.add(at, hPa)
+        val s = session
+        val now = clock.now()
+        when (s.state) {
+            TrackerState.RIDING -> {
+                val moved = (trail.change(t.moveDriftWindowS * 1000) ?: 0.0) >= t.pressureMoveHpa
+                if (moved != baroMoving) {
+                    baroMoving = moved
+                    ports.log(if (moved) "Barometer moving: counts as moving" else "Barometer steady")
+                }
+                if (moved && now > s.lastMoveAt) {
+                    session = s.copy(lastMoveAt = now)
+                    persistThrottled(now)
+                }
+            }
+            TrackerState.PAUSED -> pausedPressure(now)
+            else -> Unit
+        }
+    }
+
+    /** Paused: the barometer moved since the last check (or the pause). */
+    private fun pausedPressure(now: Long) {
+        val s = session
+        val cur = pressureAvg() ?: return
+        val ref = s.checkPressure
+        if (ref == null) {
+            session = s.copy(checkPressure = cur)
+            return
+        }
+        if (kotlin.math.abs(cur - ref) < t.pressureMoveHpa) return
+        if (quickResumeOk(s, now)) {
+            quickResume("the barometer moved ${String.format(java.util.Locale.US, "%.1f", cur - ref)} hPa")
+            return
+        }
+        if (s.checking) return
+        ports.log("Barometer moved while paused: checking now")
+        startCheck(now)
+    }
+
+    /** A pause young enough (quick_resume_s) to resume without a fix, and the last resume was not such a one. */
+    private fun quickResumeOk(s: Session, now: Long): Boolean =
+        s.state == TrackerState.PAUSED && t.quickResumeS > 0 && now - s.since <= t.quickResumeS * 1000 && !s.quickResumed
+
+    private fun quickResume(why: String) {
+        ports.log("Quick resume: $why")
+        enterRiding("Moving again", quick = true)
     }
 
     /**
@@ -597,17 +696,26 @@ class TrackerMachine(
         val s = session
         if (s.state != TrackerState.PAUSED) return
         val now = clock.now()
+        // Steady motion (0.9.19): in a young pause, enough signals close together resume Riding.
+        motionAt.addLast(now)
+        while (motionAt.isNotEmpty() && motionAt.first() < now - t.quickResumeMotionS * 1000) motionAt.removeFirst()
+        if (quickResumeOk(s, now) && MoveRules.steadyMotion(motionAt.toList(), now, t.quickResumeMotionN, t.quickResumeMotionS * 1000)) {
+            motionAt.clear()
+            quickResume("${t.quickResumeMotionN} motion signals in ${t.quickResumeMotionS} s")
+            return
+        }
+        // The gap is left alone (0.9.19): only a check that sees a real move, or the barometer, resets it.
         if (s.checking) {
-            session = s.copy(checkGapS = t.pausedCheckMinS, checkByMotion = true)
+            session = s.copy(checkByMotion = true)
             return
         }
         ports.log("Motion signal while paused: checking now")
         val earliest = s.lastCheckEndAt + t.pausedCheckMinS * 1000
         if (now >= earliest) {
-            session = s.copy(checkGapS = t.pausedCheckMinS, checkByMotion = true)
+            session = s.copy(checkByMotion = true)
             startCheck(now)
         } else {
-            session = s.copy(checkGapS = t.pausedCheckMinS, checkByMotion = true, nextCheckAt = min(s.nextCheckAt, earliest))
+            session = s.copy(checkByMotion = true, nextCheckAt = min(s.nextCheckAt, earliest))
             persist()
         }
     }
@@ -703,7 +811,7 @@ class TrackerMachine(
         val s = session
         if (s.state == TrackerState.WAITING) {
             val now = clock.now()
-            val ends = waitEnd(cfg, s.since)
+            val ends = waitEnd(cfg, s.since, s.waitCloseAt)
             if (ends != s.waitEndsAt) {
                 session = s.copy(waitEndsAt = ends)
                 ports.log("Waiting gives up ${(ends - now) / 60_000} min from now")
@@ -768,7 +876,7 @@ class TrackerMachine(
         val now = clock.now()
         ports.log("Picked up ${saved.state.wire} after a restart")
         if (saved.state == TrackerState.WAITING) {
-            if (cfg != null || saved.waitEndsAt <= 0) session = session.copy(waitEndsAt = waitEnd(cfg, saved.since))
+            if (cfg != null || saved.waitEndsAt <= 0) session = session.copy(waitEndsAt = waitEnd(cfg, saved.since, saved.waitCloseAt))
             if (checkStops(now)) return
             // A check cut short by the restart runs again at once.
             session = session.copy(checking = false, checkSawGood = false, nextCheckAt = if (saved.checking) now else saved.nextCheckAt)
@@ -936,26 +1044,41 @@ class TrackerMachine(
     // ------------------------------------------------------------------ movement and checks
 
     private fun trackMovement(fix: Fix, good: Boolean, now: Long) {
-        if (!good) return
+        // Rough fixes count too, by their drift over move_drift_window_s (0.9.19).
+        if (recordable(fix) && fix.acc != null) {
+            recent.addLast(fix)
+            while (recent.isNotEmpty() && recent.first().t <= fix.t - t.moveDriftWindowS * 1000) recent.removeFirst()
+        }
         val s = session
         val ref = s.ref
-        when {
-            ref == null -> session = s.copy(ref = fix, beyond = 0)
-            speedMove(fix) -> moved(fix, now)
-            beyondRadius(ref, fix) -> {
-                val k = s.beyond + 1
-                if (k >= Rules.MOVE_CONFIRM_FIXES) moved(fix, now) else session = s.copy(beyond = k)
+        if (good) {
+            when {
+                ref == null -> session = s.copy(ref = fix, beyond = 0)
+                speedMove(fix) -> { moved(fix, now); return }
+                beyondRadius(ref, fix) -> {
+                    val k = s.beyond + 1
+                    if (k >= Rules.MOVE_CONFIRM_FIXES) { moved(fix, now); return }
+                    session = s.copy(beyond = k)
+                }
+                s.beyond != 0 -> session = s.copy(beyond = 0)
             }
-            s.beyond != 0 -> session = s.copy(beyond = 0)
+        }
+        // Only on rough fixes: good ones have the rules above, and drift would hold a stop up by half the window.
+        if (good) return
+        val d = MoveRules.drift(recent.toList(), t.moveDriftWindowS * 1000, t.moveDriftSigmas, t.moveRadiusM, t.recordMaxAccuracyM)
+        if (d != null) {
+            if (now - session.lastMoveAt > 10_000) ports.log("Rough fixes drifted ${d.toInt()} m: counts as moving")
+            moved(fix, now)
         }
     }
 
+    /** A fix showed movement: it becomes the reference, and a quick resume is confirmed (0.9.19). */
     private fun moved(fix: Fix, now: Long) {
-        session = session.copy(ref = fix, beyond = 0, lastMoveAt = now)
+        session = session.copy(ref = fix, beyond = 0, lastMoveAt = now, quickResumed = false)
     }
 
     private fun startCheck(now: Long) {
-        session = session.copy(checking = true, checkStartedAt = now, checkSawGood = false, checkGoodFixes = 0, beyond = 0)
+        session = session.copy(checking = true, checkStartedAt = now, checkSawGood = false, checkGoodFixes = 0, beyond = 0, checkStirred = false)
         ports.log("Paused check${if (session.checkByMotion) " (motion)" else ""}: GPS on for up to ${t.gpsWindowS} s")
         ports.gps(true, t.fixIntervalMs)
         persist()
@@ -977,13 +1100,15 @@ class TrackerMachine(
             return
         }
         val far = beyondRadius(spot, fix)
+        // 0.9.19: farther than the fix's own accuracy is a real move, not fidgeting.
+        if (distanceM(spot, fix) > (fix.acc ?: 0.0)) session = session.copy(checkStirred = true)
         val k = if (far) s.beyond + 1 else 0
         if (speedMove(fix) || (sharp && far) || k >= Rules.MOVE_CONFIRM_FIXES) {
-            session = s.copy(ref = fix, beyond = 0)
+            session = session.copy(ref = fix, beyond = 0)
             enterRiding("Moving again")
             return
         }
-        session = s.copy(beyond = k)
+        session = session.copy(beyond = k)
         // After a motion signal the rider may just be starting off (a car pulling out of its
         // spot): don't settle on the first near fix, give the move a few seconds to show.
         val settled = !s.checkByMotion ||
@@ -1000,14 +1125,15 @@ class TrackerMachine(
      */
     private fun endCheck(now: Long) {
         val s = session
-        val pNow = pressureNow
+        val pNow = pressureAvg()
         val pPrev = s.checkPressure
-        val climbing = pNow != null && pPrev != null && abs(pNow - pPrev) >= Rules.PRESSURE_MOTION_HPA
+        val climbing = pNow != null && pPrev != null && abs(pNow - pPrev) >= t.pressureMoveHpa
         val doubled = min(max(s.checkGapS, t.pausedCheckMinS) * 2, t.pausedCheckMaxS)
+        // 0.9.19: back to the minimum only for a real move or the barometer; fidgeting keeps doubling.
         val (gap, why) = when {
-            s.checkByMotion -> t.pausedCheckMinS to "moved a little, looking again soon"
-            s.checkSawGood -> doubled to "still in the same spot"
-            climbing -> t.pausedCheckMinS to "no fix, but the barometer moved"
+            climbing -> t.pausedCheckMinS to "the barometer moved, looking again soon"
+            s.checkStirred -> t.pausedCheckMinS to "moved a little, looking again soon"
+            s.checkSawGood -> doubled to if (s.checkByMotion) "moved in place, still in the same spot" else "still in the same spot"
             // No barometer to tell a gondola from a lodge: stay frequent for a while, then back off
             // so a phone sitting indoors doesn't keep GPS on half the lunch.
             s.pausedNoFix && (pNow == null || pPrev == null) && s.fixlessChecks + 1 <= Rules.FIXLESS_MIN_CHECKS ->
@@ -1018,6 +1144,7 @@ class TrackerMachine(
             checking = false,
             checkSawGood = false,
             checkByMotion = false,
+            checkStirred = false,
             beyond = 0,
             checkGapS = gap,
             nextCheckAt = now + gap * 1000,
@@ -1035,8 +1162,9 @@ class TrackerMachine(
 
     // ------------------------------------------------------------------ transitions
 
-    private fun enterRiding(reason: String) {
+    private fun enterRiding(reason: String, quick: Boolean = false) {
         val now = clock.now()
+        recent.clear()
         session = session.copy(
             state = TrackerState.RIDING,
             reason = reason,
@@ -1044,8 +1172,10 @@ class TrackerMachine(
             lastMoveAt = now,
             checking = false,
             checkSawGood = false,
+            checkStirred = false,
             beyond = 0,
             pausedNoFix = false,
+            quickResumed = quick,
         )
         ports.log("Riding: $reason")
         ports.motion(false)
@@ -1076,8 +1206,11 @@ class TrackerMachine(
             checkGapS = t.pausedCheckMinS,
             nextCheckAt = now + t.pausedCheckMinS * 1000,
             lastCheckEndAt = 0,
-            checkPressure = pressureNow,
+            checkPressure = pressureAvg(),
+            checkStirred = false,
         )
+        motionAt.clear()
+        baroMoving = false
         ports.log(if (noFix) "Paused: no good fix for ${t.pauseAfterStillS} s" else "Paused: no movement for ${t.pauseAfterStillS} s")
         ports.gps(false, 0)
         ports.motion(true)
@@ -1092,7 +1225,13 @@ class TrackerMachine(
         val place = resort?.name ?: s.resortName.ifBlank { "the resort" }
         ports.log("Left $place before riding a lift: a drive-by, waiting for the next resort")
         awayBegin(s, now)
-        enterWaiting(now, "Drove past $place", leftResortId = s.resortId)
+        val closeAt = leftWaitEnd(s, now)
+        if (closeAt in 1..now) {
+            ports.log("Left $place after its lifts closed: not waiting for another resort")
+            stop(StopReason.DAY_OVER)
+            return
+        }
+        enterWaiting(now, "Drove past $place", leftResortId = s.resortId, closeAt = closeAt)
     }
 
     /**
@@ -1102,9 +1241,11 @@ class TrackerMachine(
      * while the phone is still inside it). Not once every resort's day is over.
      */
     private fun leftResort(now: Long) {
-        val again = waitEnd(config, now) > now && ports.waitAfterLeaving()
+        // 0.9.19: only until the left resort's lifts close, not until every resort's day is over.
+        val closeAt = leftWaitEnd(session, now)
+        val again = waitEnd(config, now, closeAt) > now && ports.waitAfterLeaving()
         stop(StopReason.BOUNDARY, waitAgain = again)
-        if (again) enterWaiting(clock.now(), "Left ${session.reason.removePrefix("You left ")}")
+        if (again) enterWaiting(clock.now(), "Left ${session.reason.removePrefix("You left ")}", closeAt = closeAt)
     }
 
     private fun awayBegin(s: Session, now: Long) {
@@ -1269,6 +1410,9 @@ class TrackerMachine(
     }
 
     private fun keep(fix: Fix, now: Long) {
+        // Phones hand the same fix over more than once: one point per fix time.
+        val last = session.lastFix
+        if (last != null && fix.t <= last.t) return
         ports.record(fix)
         session = session.copy(lastFix = fix, lastFixAt = now)
     }

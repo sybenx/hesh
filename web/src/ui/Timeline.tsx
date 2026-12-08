@@ -411,11 +411,11 @@ function everyoneLine(T: number, win: Win): string | null {
 
 // ---------------------------------------------------------------- the two views
 
-/** "Follow the action": the camera picks who to show (map/director.ts); remembered on this device. */
+/** "Keep skiers in view": the camera picks who to show (map/director.ts); remembered on this device. */
 function FollowRiders({ on }: { on: boolean }) {
   return (
     <button class={`hl-btn${on ? ' on' : ''}`} aria-pressed={on} onClick={() => setAutoCamera(!on)}>
-      Follow the action
+      Keep skiers in view
     </button>
   );
 }

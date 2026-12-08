@@ -510,16 +510,17 @@ describe('walks and hops (0.9.4)', () => {
     }
   });
 
-  it('calls a steady 4 km/h down a 20% slope a walk, as on 2026-12-06', () => {
+  it('calls a steady 4 km/h down a 20% slope off the trails a walk', () => {
     for (const seed of [3, 4, 5]) {
       const r = new Rider(T0, [-905, 1320], seed);
       r.queue(60, LIFTS.eagle.pts[0]);
       r.ride(LIFTS.eagle);
       r.stand(30);
       const t0 = r.t;
-      r.move([[-990, 3280], [-840, 2800]], 1.15, { pauseEvery: 90, pauseS: 15 });
+      // 100-200 m beside Juniper, down the same slope.
+      r.move([[-1000, 3300], [-1150, 3100], [-1000, 2700]], 1.15, { pauseEvery: 90, pauseS: 15 });
       const t1 = r.t;
-      r.ski([[-840, 2800], [-1080, 2300], [-890, 1800], [-905, 1320]], { name: 'Juniper' });
+      r.ski([[-1000, 2700], [-1080, 2300], [-890, 1800], [-905, 1320]], { name: 'Juniper' });
       r.stand(60);
       const ph = phone(r, { seed: seed + 100 });
       const res = processRiderDay(ph.points, ph.events, features);
@@ -527,6 +528,25 @@ describe('walks and hops (0.9.4)', () => {
       expect(walks, `seed ${seed}`).toHaveLength(1);
       expect(overlapS(walks[0], t0, t1)).toBeGreaterThan(0.8 * (t1 - t0) / 1000);
       expect(res.stats.run_count).toBe(1);
+    }
+  });
+
+  it('calls the same pace down a mapped trail sliding, as Ben and a friend did on 2026-12-06', () => {
+    for (const seed of [3, 4, 5]) {
+      const r = new Rider(T0, [-905, 1320], seed);
+      r.queue(60, LIFTS.eagle.pts[0]);
+      r.ride(LIFTS.eagle);
+      r.stand(30);
+      const t0 = r.t;
+      r.move([[-990, 3280], [-840, 2800]], 1.15, { pauseEvery: 90, pauseS: 15 });
+      r.ski([[-840, 2800], [-1080, 2300], [-890, 1800], [-905, 1320]], { name: 'Juniper' });
+      r.stand(60);
+      const ph = phone(r, { seed: seed + 100 });
+      const res = processRiderDay(ph.points, ph.events, features);
+      expect(res.segments.filter((s) => s.type === 'walk' || s.type === 'hop'), `seed ${seed}`).toEqual([]);
+      const runs = res.segments.filter((s) => s.type === 'run');
+      expect(runs, `seed ${seed}`).toHaveLength(1);
+      expect(Math.abs(runs[0].start - t0) / 1000, `seed ${seed}`).toBeLessThanOrEqual(30);
     }
   });
 
@@ -779,6 +799,35 @@ describe('stops, short walks and lodges (0.9.17)', () => {
     for (const seed of [3, 4, 5]) {
       expect(lodgeDay(seed, 600, false).res.segments.filter((s) => s.type === 'walk'), `seed ${seed}`).toHaveLength(1);
       expect(lodgeDay(seed, 600, true).res.segments.filter((s) => s.type === 'walk'), `seed ${seed}`).toEqual([]);
+    }
+  });
+
+  it('keeps lunch whole: 10 min on a lodge deck, 70 m round to the door, a minute there, 15 min inside, then out (processing 5)', () => {
+    const ring: XY[] = [[-900, 3200], [-860, 3200], [-860, 3240], [-900, 3240], [-900, 3200]];
+    const building: GeoJSON.Feature = { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring.map(([x, y]) => toLatLon(x, y).reverse())] } };
+    for (const seed of [1, 3, 5, 6, 7]) {
+      for (const lodge of [false, true]) {
+        const r = new Rider(T0, [-905, 1320], seed);
+        r.queue(60, LIFTS.eagle.pts[0]);
+        r.ride(LIFTS.eagle);
+        r.stand(20);
+        r.walk([[-1000, 3300], [-845, 3220]], 1.1);
+        r.stand(600);
+        const t0 = r.t;
+        r.walk([[-845, 3220], [-845, 3255], [-880, 3255]], 1.1);
+        const t1 = r.t;
+        r.stand(60);
+        r.walk([[-880, 3255], [-880, 3220]], 1.1);
+        r.lodge(900);
+        r.walk([[-880, 3220], [-880, 3255], [-1000, 3300]], 1.1);
+        r.stand(30);
+        const ph = phone(r, { seed: seed + 100 });
+        const f: ResortFeatures = { ...features, ...(lodge ? { buildings: { type: 'FeatureCollection', features: [building] } } : {}) };
+        const walks = processRiderDay(ph.points, ph.events, f).segments.filter((s) => s.type === 'walk');
+        const round = walks.filter((w) => overlapS(w, t0, t1) > 0);
+        if (lodge) expect(round, `seed ${seed}`).toEqual([]);
+        else expect(round, `seed ${seed}`).toHaveLength(1);
+      }
     }
   });
 });

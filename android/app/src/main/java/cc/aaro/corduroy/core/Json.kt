@@ -101,6 +101,13 @@ object Json {
             awayRoadSpeedMps = o.optDouble("away_road_speed_mps", d.awayRoadSpeedMps).takeIf { it.isFinite() && it > 0 } ?: d.awayRoadSpeedMps,
             awayNearKm = o.optDouble("away_near_km", d.awayNearKm).takeIf { it.isFinite() && it >= 0 } ?: d.awayNearKm,
             heightRecentS = o.optLong("height_recent_s", d.heightRecentS).coerceAtLeast(1),
+            moveDriftWindowS = o.optLong("move_drift_window_s", d.moveDriftWindowS).coerceAtLeast(10),
+            moveDriftSigmas = o.optDouble("move_drift_sigmas", d.moveDriftSigmas).takeIf { it.isFinite() && it >= 0 } ?: d.moveDriftSigmas,
+            pressureMoveHpa = o.optDouble("pressure_move_hpa", d.pressureMoveHpa).takeIf { it.isFinite() && it > 0 } ?: d.pressureMoveHpa,
+            quickResumeS = o.optLong("quick_resume_s", d.quickResumeS).coerceAtLeast(0),
+            quickResumeMotionN = o.optInt("quick_resume_motion_n", d.quickResumeMotionN).coerceAtLeast(1),
+            quickResumeMotionS = o.optLong("quick_resume_motion_s", d.quickResumeMotionS).coerceAtLeast(1),
+            waitAfterCloseMin = o.optLong("wait_after_close_min", d.waitAfterCloseMin).coerceAtLeast(0),
             motion = MotionSettings.from(o),
         )
     }
@@ -252,6 +259,9 @@ object Json {
         s.fault?.let { put("fault", it.wire) }
         put("faultSince", s.faultSince)
         put("waitEndsAt", s.waitEndsAt)
+        put("waitCloseAt", s.waitCloseAt)
+        put("checkStirred", s.checkStirred)
+        put("quickResumed", s.quickResumed)
         put("fromWaiting", s.fromWaiting)
         put("rodeLift", s.rodeLift)
         s.lowBaroM?.takeIf { it.isFinite() }?.let { put("lowBaroM", it) }
@@ -299,6 +309,9 @@ object Json {
             fault = TrackerFault.fromWire(o.optString("fault", "")),
             faultSince = o.optLong("faultSince"),
             waitEndsAt = o.optLong("waitEndsAt"),
+            waitCloseAt = o.optLong("waitCloseAt"),
+            checkStirred = o.optBoolean("checkStirred"),
+            quickResumed = o.optBoolean("quickResumed"),
             fromWaiting = o.optBoolean("fromWaiting"),
             rodeLift = o.optBoolean("rodeLift"),
             lowBaroM = if (o.has("lowBaroM")) o.getDouble("lowBaroM") else null,
