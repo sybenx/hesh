@@ -327,26 +327,32 @@ function captionOf(id: string, T: number): { title: string; sub: string | null; 
     if (T < list[0].start) return { title: 'Not out yet', ...none };
     // After their last run or lift: only the last few minutes of today can be riding not sorted yet.
     if (state.date !== state.today) return { title: 'Done for the day', ...none };
-    if (T < serverNow() - UNSORTED_MS) return { title: 'Not riding', ...none };
-    return { title: statusLine(riderNow(id), false), ...none };
+    const now = riderNow(id);
+    if (T >= serverNow() - UNSORTED_MS && now.look === 'riding') return { title: statusLine(now, false), ...none };
+    return { title: 'Done skiing for now', ...none };
   }
   const dur = fmt.duration(p.end - p.start);
   const g = p.seg;
   switch (p.kind) {
     case 'run':
-      return { title: runTitle(p), sub: `${fmt.height(g!.vertical_m)} drop · ${fmt.speed(g!.top_speed_mps)} · ${dur}`, diff: g!.difficulty ?? null };
+      return { title: runTitle(p), sub: `${fmt.height(g!.vertical_m)} drop · fastest ${fmt.speed(g!.top_speed_mps)} · ${dur}`, diff: g!.difficulty ?? null };
     case 'lift': return { title: `${g?.name ?? 'Lift'} · ${dur}`, sub: null, diff: undefined };
     case 'walk': return { title: `Walking · ${dur}`, sub: null, diff: undefined };
-    case 'hop': return { title: `Hopping · ${dur}`, sub: null, diff: undefined };
-    case 'wait': return { title: `Waiting · ${dur}`, sub: null, diff: undefined };
+    case 'hop': return { title: `Hopping across the flats · ${dur}`, sub: null, diff: undefined };
+    case 'wait': {
+      // A short wait right before a lift is its line.
+      const q = list[list.indexOf(p) + 1];
+      const lift = q && q.kind === 'lift' && q.start <= p.end ? q.seg?.name : null;
+      return { title: lift ? `Waiting for ${lift} · ${dur}` : `Waiting · ${dur}`, sub: null, diff: undefined };
+    }
     default: return { title: `Break · ${dur}`, sub: null, diff: undefined };
   }
 }
 
-/** Everyone on a break at T: "Break · 48 min" over the band. */
+/** Nobody out on the slopes at T: "Nobody skiing · 48 min" over the band. */
 function everyoneNote(T: number): string | null {
   const p = pieceAt(everyonePieces(), T);
-  return p && p.kind === 'break' ? `Break · ${fmt.duration(p.end - p.start)}` : null;
+  return p && p.kind === 'break' ? `Nobody skiing · ${fmt.duration(p.end - p.start)}` : null;
 }
 
 // ---------------------------------------------------------------- the two views

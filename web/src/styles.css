@@ -849,7 +849,7 @@ html.page #ui { position: static; pointer-events: auto; }
 .ev-overlay { position: absolute; left: var(--ev-label); right: 0; top: 0; bottom: 0; pointer-events: none; z-index: 2; }
 .ev-now { position: absolute; top: 0; bottom: -2px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); }
 /* The stretch the band above shows. */
-.ev-win { position: absolute; top: 0; bottom: 0; min-width: 6px; margin-left: -1px; border-radius: 4px; background: rgba(20, 26, 36, 0.06); }
+.ev-win { position: absolute; top: 0; bottom: 0; min-width: 6px; border: 1.5px solid rgba(20, 26, 36, 0.55); border-radius: 5px; box-sizing: border-box; }
 .ev-row { display: flex; align-items: stretch; height: 32px; }
 .ev-who { flex: none; width: var(--ev-label); display: flex; align-items: center; gap: 5px; min-width: 0; padding: 0 4px 0 0; box-sizing: border-box; text-align: left; }
 button.ev-who { margin-left: -4px; padding-left: 4px; width: calc(var(--ev-label) + 4px); border-radius: 10px; }
@@ -863,15 +863,16 @@ button.ev-who:active { background: var(--press); }
 .ev-mark { position: absolute; top: 1px; width: 12px; height: 12px; margin-left: -6px; padding: 0; display: grid; place-items: center; border-radius: 50%; color: var(--text); z-index: 1; }
 /* A finger-sized target around the small mark. */
 .ev-mark::before { content: ''; position: absolute; inset: -8px -6px -4px; }
-.ev-mark i { width: 6px; height: 6px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 1.5px #fff; }
 .ev-mark.is-photo { background: #c9ced6; box-shadow: 0 0 0 1.5px #fff; }
 .ev-mark.is-photo img { width: 12px; height: 12px; border-radius: 50%; object-fit: cover; }
-.ev-mark.is-chat, .ev-mark.is-bookmark { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
+.ev-mark.is-chat, .ev-mark.is-bookmark, .ev-mark.is-moment { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
 .ev-ticks { position: relative; height: 14px; margin: 2px 0 0 var(--ev-label); font-size: var(--fs-caption); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ev-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 
 /* The band: the day sliding under a fixed playhead (drag it). */
 .band { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; cursor: grab; outline: none; border-radius: 10px; background: rgba(20, 26, 36, 0.04); }
+/* The day slides in and out under soft edges rather than being cut off. */
+.band::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 2; border-radius: inherit; background: linear-gradient(to right, rgba(246, 247, 249, 0.95), rgba(246, 247, 249, 0) 16px, rgba(246, 247, 249, 0) calc(100% - 16px), rgba(246, 247, 249, 0.95)); }
 .band.is-drag { cursor: grabbing; }
 .band:focus-visible { box-shadow: 0 0 0 2px rgba(35, 104, 225, 0.5); }
 .band-in { position: absolute; top: 0; bottom: 0; left: 50%; will-change: transform; }
@@ -900,7 +901,6 @@ button.ev-who:active { background: var(--press); }
 .band-mark::before { content: ''; position: absolute; inset: -6px -4px; }
 .band-mark.is-photo { background: #c9ced6; box-shadow: 0 0 0 1.5px #fff, 0 1px 3px rgba(0, 0, 0, 0.25); }
 .band-mark img { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; }
-.band-mark i { width: 8px; height: 8px; border-radius: 50%; background: var(--text); }
 .band-mark svg { width: 11px; height: 11px; }
 
 /* One person. */

@@ -123,12 +123,13 @@ export function Pieces({ list, left, width, px, numbers = false, breakPx = BREAK
   );
 }
 
-/** A mark's look: a photo's picture, a speech bubble, a flag or a dot. */
+/** A mark's look: a photo's picture, a speech bubble, a flag or a star. */
 export function MarkFace({ m }: { m: StripMark }) {
   if (m.kind === 'photo' && m.img) return <img src={m.img} alt="" loading="lazy" draggable={false} />;
   if (m.kind === 'chat') return <IconChat size={11} />;
   if (m.kind === 'bookmark') return <svg width="10" height="11" viewBox="0 0 24 26" aria-hidden="true"><path d="M5 2h14v21l-7-5-7 5z" fill="currentColor" /></svg>;
-  return <i />;
+  // A moment (a big air, a fastest run): a small star.
+  return <svg width="10" height="10" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" fill="currentColor" /></svg>;
 }
 
 /** Marks of one kind closer together than `gap` (ms) show as the first of them. */
