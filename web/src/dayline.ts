@@ -8,8 +8,7 @@ import { serverNow, state } from './store';
 // ---------------------------------------------------------------- playback speeds
 //
 // How fast Play goes through each kind of stretch (track ms per real ms), all
-// in one place. Dragging the timeline never uses these: it moves at the
-// rider's own pace (the timeline's scale).
+// in one place. Dragging the timeline's sliders never uses these.
 
 /** A ten-minute run plays in half a minute. */
 export const RUN_RATE = 20;
@@ -171,12 +170,48 @@ export function everyonePieces(): Piece[] {
   return out;
 }
 
-/** Everyone's run starts, in time order: where a fast drag stops. */
-export function runStarts(riderId: string | null): number[] {
-  const ids = riderId ? [riderId] : [...state.riders.keys()];
-  const out: number[] = [];
-  for (const id of ids) for (const p of piecesOf(id)) if (p.kind === 'run') out.push(p.start);
-  return out.sort((a, b) => a - b);
+// ---------------------------------------------------------------- the lower slider's stretches
+
+/** A stop shorter than this belongs to the stretch before it on the lower slider. */
+const SHORT_STOP_MS = 45_000;
+
+/** What the timeline's lower slider covers at a time: a run, a lift, a walk, a stop or a break. */
+export interface Stretch { kind: PieceKind; start: number; end: number }
+
+const stretchCache = new WeakMap<Piece[], Stretch[]>();
+
+/**
+ * The stretches the lower slider goes through, one at a time, in time order:
+ * one rider's day (short stops folded into the stretch before, so pushing
+ * on doesn't stall in a lift line), or everyone's, where stretches of the
+ * same kind back to back (two people's runs) are one, and anything short
+ * goes with the stretch before (unless that is a break).
+ */
+export function stretchesOf(riderId: string | null): Stretch[] {
+  const list = planOf(riderId);
+  let out = stretchCache.get(list);
+  if (out) return out;
+  out = [];
+  for (const p of list) {
+    const last = out[out.length - 1];
+    const short = p.end - p.start < SHORT_STOP_MS;
+    const joins = !!last && last.end >= p.start && (
+      riderId ? p.kind === 'wait' && short : last.kind !== 'break' && (short || last.kind === p.kind));
+    if (joins) { last.end = Math.max(last.end, p.end); continue; }
+    out.push({ kind: p.kind, start: p.start, end: p.end });
+  }
+  stretchCache.set(list, out);
+  return out;
+}
+
+/** The stretch at t, or null before the first and after the last. Binary search: runs every frame. */
+export function stretchAt(list: Stretch[], t: number): Stretch | null {
+  let lo = 0, hi = list.length - 1, ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid].start <= t) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  return ans >= 0 && t < list[ans].end ? list[ans] : null;
 }
 
 // ---------------------------------------------------------------- Play
