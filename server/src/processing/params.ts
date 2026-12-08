@@ -504,8 +504,8 @@ export const P = {
    */
   TRAIL_MIN_SHARE: 0.15,
   /** ...and the rider must be on it this long (s): cutting across a trail takes a few seconds. */
-  TRAIL_MIN_S: 30,
-  TRAIL_DIST_WEIGHT: 0.1,
+  TRAIL_MIN_S: 40,
+  TRAIL_DIST_WEIGHT: 0.05,
   /** Piste types that are not alpine skiing. */
   NOT_PISTES: ['nordic', 'skitour', 'sled', 'sleigh', 'hike', 'ice_skate', 'fatbike', 'ski_jump'],
 
