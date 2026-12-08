@@ -15,6 +15,7 @@ import { segmentAt } from '../derive';
 import { trackAt } from '../replay';
 import { namedRuns } from './Numbers';
 import { IconPlay } from './icons';
+import { resortName } from './RecordCards';
 import {
   appAllowPhotos, appInfo, appInstallUpdate, appOpenSetup, appSetAutoTrack, appSetCellUpload, appShareLog, appSignOut,
   inApp, onTrackerState, type AppInfo, type TrackerUiState,
@@ -73,7 +74,8 @@ export function useTracker(): TrackerUiState | null {
 
 export function Recording({ t }: { t: TrackerUiState }) {
   if (t.state !== 'recording' && t.state !== 'waiting' && t.state !== 'paused') return null;
-  const ends = t.day_ends_at_ms ? `Stops on its own at ${fmt.clock(t.day_ends_at_ms)} or when you leave.` : 'Stops on its own when you leave.';
+  const leave = `when you leave ${resortName(t) ?? 'the mountain'}`;
+  const ends = t.day_ends_at_ms ? `Stops on its own at ${fmt.clock(t.day_ends_at_ms)} or ${leave}.` : `Stops on its own ${leave}.`;
   const title = t.state === 'waiting' ? 'Waiting for the mountain'
     : t.state === 'paused' ? (t.since_ms ? `Paused since ${fmt.clock(t.since_ms)}` : 'Paused')
     : t.since_ms ? `Recording since ${fmt.clock(t.since_ms)}` : 'Recording';
@@ -308,7 +310,7 @@ export function Settings() {
               <Row icon={<IcPeople />} title={`Group code: ${code}`} detail="Give it to someone skiing with you so they show up on the map"
                 onClick={() => void copyText(code, 'Group code copied')} end={<span class="en-chip-btn grey">Copy</span>} />
             )}
-            <Row icon={<IcDownload />} title="Add a Garmin watch day" detail="Your watch's runs join your track"
+            <Row icon={<IcDownload />} title="Add a Garmin watch day" detail="Adds your watch's runs to your day"
               onClick={() => update({ panel: 'garmin' })} end={<span class="en-row-end"><IcNext /></span>} />
             {!app && <PushRow />}
             {app && tracker?.setup_needed && (

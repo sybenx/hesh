@@ -3,26 +3,23 @@ import { inApp } from '../nativeApp';
 import { update } from '../store';
 import { dayName, rangeLabel } from '../time';
 import { useStore } from './common';
-import { fmt } from './format';
 import { TopBarActions } from './EntryScreens';
 import { IconChevron, IconLift } from './icons';
 import { statusUrl } from './RunsLifts';
 
 /**
  * The phone has no network at all (the browser says it's offline): one line
- * under the top bar. Live, the dots are where everyone was at the last ping
- * that came in. A phone with signal that can't get through says Reconnecting
- * in the top bar instead.
+ * under the top bar. The time of the last update is on the timeline just
+ * below, so the line doesn't repeat it. A phone with signal that can't get
+ * through says Reconnecting in the top bar instead.
  */
 export function NoSignal() {
   const s = useStore();
   if (s.online || s.phase !== 'ready') return null;
-  let last = 0;
-  if (s.date === s.today && s.viewTime === null) for (const ls of s.lastSeen.values()) last = Math.max(last, ls.t);
   return (
     <div class="banner glass no-signal" role="status">
       <i />
-      <span>{last ? `No signal. Showing everyone as of ${fmt.clock(last)}` : 'No signal'}</span>
+      <span>No signal</span>
     </div>
   );
 }

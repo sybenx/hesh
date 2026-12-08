@@ -15,13 +15,13 @@ function runsOf(id: string): Segment[] {
 function ownBits(st: DayStats): string[] {
   const out: string[] = [];
   const runs = runsOf(st.rider_id);
-  if ((st.biggest_air_ms ?? 0) >= 1000) out.push(`Biggest air: ${((st.biggest_air_ms ?? 0) / 1000).toFixed(1)} s`);
+  if ((st.biggest_air_ms ?? 0) >= 1000) out.push(`Biggest air: ${fmt.air(st.biggest_air_ms ?? 0)}`);
   // The hardest color they rode, and the first run of it that day.
   const black = runs.find((r) => r.difficulty === 'advanced' || r.difficulty === 'expert');
   const blue = runs.find((r) => r.difficulty === 'intermediate');
   const hard = black ?? blue;
   if (hard?.name) out.push(`First ${COLOR_WORD[hard.difficulty!]} run: ${hard.name}`);
-  if ((st.biggest_air_ms ?? 0) >= 500 && !out.length) out.push(`Biggest air: ${((st.biggest_air_ms ?? 0) / 1000).toFixed(1)} s`);
+  if ((st.biggest_air_ms ?? 0) >= 500 && !out.length) out.push(`Biggest air: ${fmt.air(st.biggest_air_ms ?? 0)}`);
   const longest = runs.reduce<Segment | null>((a, r) => (!a || r.distance_m > a.distance_m ? r : a), null);
   if (longest && longest.distance_m > 0) out.push(`Longest run: ${longest.name ? `${longest.name}, ` : ''}${fmt.distance(longest.distance_m)}`);
   if (st.top_speed_mps > 0) out.push(`Top speed: ${fmt.speed(st.top_speed_mps)}`);

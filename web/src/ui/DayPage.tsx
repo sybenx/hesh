@@ -214,7 +214,7 @@ export function DayPage() {
           {id && !runs && s.trip && s.date && <p class="en-text">{mine ? 'No runs this day.' : `${r!.name} has no runs this day.`}</p>}
           {kind === 'numbers' && <SideBySide id={id!} name={r!.name} />}
           {kind !== 'numbers' && <TheGroup here={mine ? 'you' : 'summary'} />}
-          {kind === 'summary' && ![...s.stats.values()].some((x) => x.run_count > 0) && <p class="en-text">Nobody has runs this day yet.</p>}
+          {kind === 'summary' && ![...s.stats.values()].some((x) => x.run_count > 0) && <p class="en-text">{s.date === s.today ? 'Nobody has skied yet today.' : 'Nobody skied this day.'}</p>}
           {vs && <PhoneVsWatch c={vs} from="you" />}
           {id && <OtherDays days={list} title={`${whose} other days`} />}
           {id && <Bests days={list} title={`${whose} personal bests`} />}

@@ -10,7 +10,7 @@ import { fmt } from './format';
 import { IconCheck, IconLocationOff } from './icons';
 
 /** The resort this phone records at, else the one on the map. */
-function resortName(t: TrackerUiState | null): string | null {
+export function resortName(t: TrackerUiState | null): string | null {
   const id = t?.resort_id;
   if (id) {
     const r = state.resorts.find((x) => x.id === id) ?? (state.trip?.resort.id === id ? state.trip.resort : null) ?? (state.pkg?.resort.id === id ? state.pkg.resort : null);

@@ -30,6 +30,11 @@ export const fmt = {
   snowTime(ms: number | null | undefined): string {
     return !ms || ms < 60_000 ? '–' : fmt.duration(ms);
   },
+  /** Time in the air: "0.8 seconds", "1 second". */
+  air(ms: number): string {
+    const s = (ms / 1000).toFixed(1).replace(/\.0$/, '');
+    return `${s} ${s === '1' ? 'second' : 'seconds'}`;
+  },
   /** "40 min ago", "2 h ago": short, for dot labels (cold read: "26 min" alone read as 26 min of what?). */
   agoShort(t: number): string {
     const m = Math.max(1, Math.round((serverNow() - t) / 60_000));

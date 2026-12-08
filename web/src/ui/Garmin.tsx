@@ -142,7 +142,7 @@ export function Garmin() {
           <button type="button" class="en-icon-btn" aria-label="Close" onClick={back}><IcClose /></button>
         </header>
         <div class="en-sheet-body">
-          <p class="en-text">Export the day from Garmin Connect as a .fit file and pick it here. Its runs join your track for that day, and your phone's own numbers stay so you can compare.</p>
+          <p class="en-text">Export the day from Garmin Connect as a .fit file and pick it here. Its runs are added to that day, and your phone's own numbers stay so you can compare.</p>
           <button type="button" class="en-big primary" onClick={() => input.current?.click()}>Choose a .fit file</button>
           <input ref={input} type="file" multiple accept=".fit,application/vnd.ant.fit,application/octet-stream" hidden
             onChange={(e) => void add((e.currentTarget as HTMLInputElement).files)} />
