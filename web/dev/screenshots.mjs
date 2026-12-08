@@ -79,7 +79,7 @@ async function tapChip(page, rider) {
   const close = page.locator('.card.sheet .icon-btn[aria-label="Close"]');
   if (await close.count()) { await close.click(); await page.waitForTimeout(300); }
   const chip = page.locator('.chip', { hasText: rider }).first();
-  // In replay, Your day and Save photos can take the strip's place: tap the dot.
+  // The strip is always there; with a card open over it, tap the dot.
   if (await chip.waitFor({ timeout: 2000 }).then(() => true, () => false)) await chip.click();
   else await page.locator('.rdot', { has: page.locator('.rdot-label b', { hasText: rider }) }).first().dispatchEvent('click');
 }
@@ -173,7 +173,9 @@ try {
 
   if (want('replay')) {
     await session('phone', PHONE, '/', async (page, shot) => {
+      ok(await page.locator('.strip .chip').count() > 0, 'the rider strip shows live');
       await dragTo(page, 0.55);
+      ok(await page.locator('.strip .chip').count() > 0, 'the rider strip still shows after sliding back in time');
       ok(await page.locator('.live-btn.is-lit').count() === 1, 'LIVE lights up when looking back');
       ok(await page.locator('.riding-now').count() === 1, 'riding-now banner shows while looking back');
       const t1 = await page.locator('.tl-time b').textContent();
@@ -199,13 +201,42 @@ try {
       await page.waitForSelector('.live-btn.is-lit', { timeout: 10_000 });
       await page.waitForTimeout(1500);
       ok((await page.locator('.topbar-sub').textContent()).includes('Yesterday'), 'day picker opens yesterday');
+      ok(await page.locator('.strip .chip').count() > 0, 'the rider strip shows on another day');
       await shot('yesterday', 800);
+    });
+    // Signed in: the bottom card is the timeline over the rider strip, every
+    // day. Nothing takes the strip's place (CLAUDE.md, "The map's bottom card").
+    await session('phone', PHONE, '/#token=dev-token', async (page, shot) => {
+      ok(await page.locator('.bottom .strip .chip').count() > 0, 'signed in, live: the rider strip shows');
+      ok(await page.locator('.controls button[aria-label^="Chat"]').count() === 1, 'chat is a map button');
+      await page.locator('.topbar-text').click();
+      await page.locator('.en-day', { hasText: 'Yesterday' }).click();
+      await page.waitForSelector('.live-btn.is-lit', { timeout: 10_000 });
+      await page.waitForTimeout(1500);
+      ok(await page.locator('.bottom .strip .chip').count() > 0, 'signed in, another day: the rider strip shows');
+      ok(await page.locator('.bottom .tl-ends').count() === 1, 'the day slider shows its start and end');
+      await shot('member-yesterday', 600);
+      // A slide only moves the time: the card keeps its size and the knob stays under the finger.
+      const bar = await page.locator('.day-slider').boundingBox();
+      const y = bar.y + 21;
+      await page.mouse.move(bar.x + bar.width * 0.9, y);
+      await page.mouse.down();
+      await page.mouse.move(bar.x + bar.width * 0.4, y, { steps: 8 });
+      await page.mouse.up();
+      await page.waitForTimeout(400);
+      const knob = await page.locator('.day-slider .slider-thumb').boundingBox();
+      ok(await page.locator('.tl.is-open').count() === 0, 'sliding the day slider leaves the history closed');
+      ok(Math.abs(knob.x + knob.width / 2 - (bar.x + bar.width * 0.4)) < 6, 'the knob stays where the finger let go');
+      await page.locator('.day-slider').click();
+      await page.waitForTimeout(500);
+      ok(await page.locator('.bottom .strip .chip').count() > 0 && await page.locator('.tl.is-open .ev-row').count() > 0, 'with the history open, the rider strip still shows');
+      await shot('member-history', 400);
     });
   }
 
   if (want('chat')) {
     await session('phone', PHONE, '/#token=dev-token', async (page, shot) => {
-      await page.locator('.chat-say').click();
+      await page.locator('.controls button[aria-label^="Chat"]').click();
       await page.waitForSelector('.chat-float.open .cmsg');
       await page.locator('.composer-input').fill('Lift line is short right now');
       await page.keyboard.press('Enter');

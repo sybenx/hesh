@@ -1,8 +1,12 @@
 // The day's timeline, at the bottom of the map: someone's whole day (runs,
 // lifts, walks and breaks, dayline.ts), not only the runs.
 //
-// At rest it is one thin slider for the day, with Play beside it. Sliding it
-// (or a tap, which keeps the time) opens the history over it:
+// At rest (the Dec 6 layout, and it stays): Play, the time and LIVE on one
+// line, the whole day as one slider with a dot for each photo and message,
+// its start and end under it, and the rider strip under the card's timeline
+// (BottomCard.tsx). Sliding the day slider only moves the time, so the card
+// keeps its size and the slider stays under the finger; a tap (which keeps the
+// time) opens the history over it:
 // - the fine slider: one piece of the day at a time (a run, a lift ride, a
 //   walk, a stop or a break, or the moments between two of them), so a
 //   finger's width is seconds. Pushing on past either end moves to the next
@@ -26,12 +30,11 @@ import { bookmarksOf } from '../bookmarks';
 import { everyonePieces, pieceAt, piecesOf, playAdvance, playFrom, resetPlay, runTitle, RUN_RATE, stretchAt, stretchesOf, UNSORTED_MS, type Piece, type PieceKind, type Stretch } from '../dayline';
 import { finishHighlights, highlightStep, highlightsReady, playHighlights } from '../highlights';
 import { goLive } from '../live';
-import { follow, noteScrub, reframeStretch, setAutoCamera } from '../map/follow';
+import { follow, noteScrub, reframeStretch } from '../map/follow';
 import { cachePackage, pkgKey } from '../offline';
 import { dayRange, riderNow, ridingNowCount } from '../replay';
 import { isLive, serverNow, state, update, viewT } from '../store';
 import { useStore } from './common';
-import { showFollowRiders } from './Controls';
 import { Everyone, stripRiders, type StripMark } from './Everyone';
 import { fmt, statusLine } from './format';
 import { IconChevron, IconClose, IconDownload, IconPause, IconPlay } from './icons';
@@ -178,12 +181,29 @@ function dayMarks(lo: number, hi: number): StripMark[] {
 
 // ---------------------------------------------------------------- the sliders
 
+/** A dot over the day slider for each photo (square) and message (round), in the rider's color. */
+function sliderMarks(lo: number, hi: number) {
+  const s = state;
+  const out: { left: number; kind: 'msg' | 'media'; color: string; key: string }[] = [];
+  const span = Math.max(1, hi - lo);
+  for (const m of s.messages.values()) {
+    if (m.pending || m.failed || m.t < lo || m.t > hi) continue;
+    out.push({ left: (m.t - lo) / span, kind: 'msg', color: s.riders.get(m.rider_id)?.color ?? '#687080', key: 'm' + m.id });
+  }
+  for (const m of s.media.values()) {
+    if (m.taken_at < lo || m.taken_at > hi) continue;
+    out.push({ left: (m.taken_at - lo) / span, kind: 'media', color: s.riders.get(m.rider_id)?.color ?? '#687080', key: 'p' + m.id });
+  }
+  return out;
+}
+
 /**
- * The whole day as a thin slider, under everyone's rows and lined up with
- * them. Sliding it moves the time and opens the history; a tap opens the
- * history and keeps the time (with the history open, a tap moves the time
- * there). Live, only the knob can be grabbed, so a brush of the bar doesn't
- * leave live.
+ * The whole day as one slider, with a dot for each photo and message. With
+ * the history open it lines up under everyone's rows. Sliding it only moves
+ * the time (opening the history would shift the slider under the finger); a
+ * tap opens the history and keeps the time (with the history open, a tap
+ * moves the time there). Live, only the knob can be grabbed, so a brush of
+ * the bar doesn't leave live.
  */
 function HistorySlider({ lo, hi, T, live, onSet }: { lo: number; hi: number; T: number; live: boolean; onSet: (t: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -210,7 +230,7 @@ function HistorySlider({ lo, hi, T, live, onSet }: { lo: number; hi: number; T: 
       if (dx < SLIDE_PX) return;
       d.moved = true;
       setDrag(true);
-      update({ playing: false, history: true });
+      update({ playing: false });
     }
     onSet(timeAt(e.clientX));
   };
@@ -235,7 +255,6 @@ function HistorySlider({ lo, hi, T, live, onSet }: { lo: number; hi: number; T: 
     else if (e.key === 'End') onSet(hi);
     else if (e.key === 'Enter' || e.key === ' ') { update({ history: !state.history }); }
     else return;
-    if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') update({ history: true });
     e.preventDefault();
   };
   return (
@@ -243,6 +262,11 @@ function HistorySlider({ lo, hi, T, live, onSet }: { lo: number; hi: number; T: 
       aria-label="The whole day" aria-valuemin={lo} aria-valuemax={hi} aria-valuenow={T} aria-valuetext={fmt.clock(T)}
       aria-expanded={state.history}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onKeyDown={key}>
+      <div class="slider-marks" aria-hidden="true">
+        {sliderMarks(lo, hi).map((m) => (
+          <i key={m.key} class={`dot-mark is-${m.kind}`} style={{ left: `${(m.left * 100).toFixed(2)}%`, '--c': m.color } as never} />
+        ))}
+      </div>
       <div class="slider-track"><div class="slider-fill" style={{ width: `${(f * 100).toFixed(2)}%` }} /></div>
       <div class="slider-thumb" style={{ left: `${(f * 100).toFixed(2)}%` }}><span class="slider-bubble">{fmt.clock(T)}</span></div>
     </div>
@@ -417,15 +441,6 @@ function everyoneLine(T: number, win: Win): string | null {
 
 // ---------------------------------------------------------------- the two views
 
-/** "Keep skiers in view": the camera picks who to show (map/director.ts); remembered on this device. */
-function FollowRiders({ on }: { on: boolean }) {
-  return (
-    <button class={`hl-btn${on ? ' on' : ''}`} aria-pressed={on} onClick={() => setAutoCamera(!on)}>
-      Keep skiers in view
-    </button>
-  );
-}
-
 /** A face or a row: that rider's day, at the spot tapped (a run near it from its start). */
 function pickRow(id: string, t: number | null, run: Piece | null) {
   if (run) { showStretch(id, run); return; }
@@ -456,11 +471,6 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
   const label = s.dayLoading ? 'Loading the day' : quiet && lastT ? 'Last update' : '';
   // The day is over: its highlights a tap away (in place of LIVE, which says little by then).
   const hl = highlightsReady();
-  // One rider followed by choice (the chip at the top names them, its X ends it):
-  // Keep skiers in view waits till then, so the two never sit side by side.
-  const chosen = s.following && !s.followAuto && s.followIds.length > 0;
-  // Live, a rider has Follow me on the map; Keep skiers in view is for people watching.
-  const followBtn = showFollowRiders(s.autoCamera) && !!s.pkg && !(s.highlights && !s.highlights.done) && !chosen && !(live && s.me && !s.autoCamera);
 
   const put = (t: number) => scrubTo(clamp(t, lo, today ? hiNow - 1000 : hi));
   const putOne = (t: number) => setViewTime(clamp(t, lo, today ? hiNow - 1000 : hi), true);
@@ -487,19 +497,15 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
   if (one) {
     top = (
       <div class="tl-head" key="head">
-        <div class="tl-time"><b>{clock}</b>{label && <small>{label}</small>}</div>
+        <div class="tl-left">{play}<div class="tl-time"><b>{clock}</b>{label && <small>{label}</small>}</div></div>
         <button type="button" class="icon-btn" aria-label="Back to everyone" onClick={closeRider}><IconClose size={18} /></button>
       </div>
     );
   } else {
     top = (
       <div class="tl-head" key="head">
-        <div class="tl-time"><b>{clock}</b>{label && <small>{label}</small>}</div>
-        {/* Not while offline or loading: the dots aren't moving, and the clock needs its word. */}
-        {live && !label && followBtn && <FollowRiders on={s.autoCamera} />}
-        {/* Looking back the chips share the clock's row (it wraps if they don't fit). */}
+        <div class="tl-left">{play}<div class="tl-time"><b>{clock}</b>{label && <small>{label}</small>}</div></div>
         {!live && !s.playing && hl && <button class="hl-btn" onClick={() => playHighlights()}>Highlights</button>}
-        {!live && followBtn && <FollowRiders on={s.autoCamera} />}
         {live && hl ? (
           <button class="hl-btn" onClick={() => playHighlights()}>Highlights</button>
         ) : live ? (
@@ -542,13 +548,14 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
     <div class={`tl${strip ? ' has-rows' : ''}${open ? ' is-open' : ''}`}>
       {top}
       {history}
-      {/* The day slider stays put (the same element) as the history opens over it, so a slide carries on. */}
+      {/* The same element as the history opens over it, so a slide carries on. */}
       <div class="tl-day" key="day">
-        {play}
         {strip || live
           ? <HistorySlider lo={lo} hi={hi} T={T} live={live} onSet={one ? putOne : put} />
           : <div class="tl-day-fill" />}
       </div>
+      {/* With the history open, its rows carry the hours. */}
+      {!open && <div class="tl-ends" key="ends"><span>{fmt.clock(lo)}</span><span>{today ? 'Now' : fmt.clock(hi)}</span></div>}
     </div>
   );
 }
@@ -589,26 +596,6 @@ function DaySlider({ lo, hi }: { lo: number; hi: number }) {
       onPointerUp={() => setOn(false)} onPointerCancel={() => setOn(false)}>
       <div class="slider-track"><div class="slider-fill" style={{ width: '100%' }} /></div>
       <div class="slider-thumb" style={{ left: '100%' }} />
-    </div>
-  );
-}
-
-/** Under the timeline while looking back: the day so far, and its photos. */
-export function ReplayActions() {
-  const s = state;
-  const n = s.media.size;
-  const today = s.date === s.today;
-  if (!s.me && !(n && s.mediaZipUrl)) return null;
-  return (
-    <div class="card-actions">
-      {s.me && (
-        <button class="btn" onClick={() => update({ panel: 'you' })}>
-          {today ? 'Your day so far' : 'Your day'}
-        </button>
-      )}
-      {n > 0 && s.mediaZipUrl && (
-        <a class="btn" href={s.mediaZipUrl} download><IconDownload size={18} /> Save {n === 1 ? 'the photo' : `${n} photos`}</a>
-      )}
     </div>
   );
 }
