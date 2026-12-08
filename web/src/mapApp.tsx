@@ -1,6 +1,6 @@
 // The live map: everything except the landing page, loaded as one chunk.
 import { render } from 'preact';
-import { createMap } from './map/map';
+import { createMap, fitPoints, viewerMoveCount } from './map/map';
 import { drawLiveEdge, drawTail, drawTracks, updateTrackTime } from './map/tracks';
 import { showingLive } from './derive';
 import { GLIDE_FOR_MS } from './glide';
@@ -11,7 +11,8 @@ import { setHideClosed, setStatusShown } from './map/status';
 import { drawMedia } from './map/media';
 import { drawBookmarks } from './bookmarks';
 import { serverNow, state, subscribe, update } from './store';
-import { startLive } from './live';
+import { onDayShown, startLive } from './live';
+import { highlightsReady, playHighlights } from './highlights';
 import { App } from './ui/App';
 import { watchFrames } from './frames';
 
@@ -106,6 +107,30 @@ export function startMap() {
   ro.observe(document.querySelector('.bottom')!);
   window.addEventListener('resize', measure);
   measure();
+
+  // The map as it opens, once: on a day nobody is riding any more (the last
+  // ride day, or today once everyone is done) its highlights play; someone
+  // just watching while people are out lands on them. Later picks of a day
+  // don't; a few seconds' wait lets the live stream say who is out.
+  let firstDay = true;
+  onDayShown(() => {
+    if (!firstDay) return;
+    firstDay = false;
+    const asked = new URLSearchParams(location.search);
+    if (state.tv || asked.has('chat') || asked.has('moment') || asked.has('tv')) return;
+    const moves = viewerMoveCount();
+    setTimeout(() => {
+      if (state.panel || state.selected || state.highlights || state.following || state.viewer || viewerMoveCount() !== moves) return;
+      if (highlightsReady()) { playHighlights(); return; }
+      if (state.me || !showingLive()) return;
+      const out: [number, number][] = [];
+      for (const id of state.riders.keys()) {
+        const n = riderNow(id);
+        if (n.pos && n.look === 'riding') out.push([n.pos.lon, n.pos.lat]);
+      }
+      if (out.length) fitPoints(out, 60);
+    }, 2500);
+  });
 
   void startLive();
 }

@@ -1,5 +1,5 @@
 import maplibregl, { type LngLatBoundsLike, type GeoJSONSource, type Map as MLMap } from 'maplibre-gl';
-import { addTown, removeTown } from './town';
+import { addTown, removeTown, showBuildings3d } from './town';
 import { clearArea, setArea } from '../area';
 import { Protocol } from 'pmtiles';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -160,6 +160,7 @@ export function clearResort() {
 
 function turnTerrainOn() {
   map.setTerrain({ source: 'terrain', exaggeration: TERRAIN_EXAGGERATION });
+  showBuildings3d(map, true);
   map.setSky({ 'sky-color': '#cfe0f3', 'horizon-color': '#eef3f8', 'fog-color': '#eef1f5', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85, 'atmosphere-blend': 0.6 });
   hasTerrain = true;
   changed();
@@ -174,6 +175,8 @@ function groundForPitch(tilting: boolean) {
   const want = tilting || map.getPitch() >= FLAT_PITCH;
   if (want && !map.getTerrain()) map.setTerrain({ source: 'terrain', exaggeration: TERRAIN_EXAGGERATION });
   else if (!want && map.getTerrain()) map.setTerrain(null);
+  // Buildings stand up with the ground, and lie down with it.
+  showBuildings3d(map, want);
 }
 
 /** 3D on or off, remembered on this device. Off is a flat map (still shaded). */
@@ -186,6 +189,7 @@ export function set3d(on: boolean) {
     else map.once('idle', go);
   } else if (!on && hasTerrain) {
     map.setTerrain(null);
+    showBuildings3d(map, false);
     hasTerrain = false;
     changed();
     map.easeTo({ pitch: 0, duration: 600 });
@@ -359,13 +363,14 @@ export function fitResort(animate = true) {
   });
 }
 
-export function fitPoints(points: [number, number][]) {
+/** `margin`: extra room on every side, in px, so dots and their labels sit clear of the edges. */
+export function fitPoints(points: [number, number][], margin = 0) {
   if (!points.length) return;
   if (points.length === 1) {
     focusOn(points[0][0], points[0][1], 15, 800);
     return;
   }
-  fitRotated(points, map.getBearing(), { maxZoom: 16, duration: 900 });
+  fitRotated(points, map.getBearing(), { maxZoom: 16, duration: 900, margin });
 }
 
 /**
@@ -373,15 +378,16 @@ export function fitPoints(points: [number, number][]) {
  * fitBounds can only frame a north-up box, which at other bearings leaves
  * the content small; this frames the points themselves.
  */
-export function fitRotated(points: [number, number][], bearing: number, o: { maxZoom: number; duration: number; pitch?: number }) {
-  const f = frameRotated(points, bearing, o.maxZoom);
+export function fitRotated(points: [number, number][], bearing: number, o: { maxZoom: number; duration: number; pitch?: number; margin?: number }) {
+  const f = frameRotated(points, bearing, o.maxZoom, undefined, o.margin);
   if (!f) return;
   map.easeTo({ center: f.center, zoom: f.zoom, bearing, ...(o.pitch != null ? { pitch: o.pitch } : {}), duration: o.duration, freezeElevation: true });
 }
 
 /** Where fitRotated would put the camera, and at what zoom, without moving it. */
-export function frameRotated(points: [number, number][], bearing: number, maxZoom: number, zoomAt?: (fit: number) => number): { center: maplibregl.LngLat; zoom: number } | null {
-  const pad = uiPadding();
+export function frameRotated(points: [number, number][], bearing: number, maxZoom: number, zoomAt?: (fit: number) => number, margin = 0): { center: maplibregl.LngLat; zoom: number } | null {
+  const ui = uiPadding();
+  const pad = { top: ui.top + margin, bottom: ui.bottom + margin, left: ui.left + margin, right: ui.right + margin };
   const c = map.getContainer();
   const availW = c.clientWidth - pad.left - pad.right, availH = c.clientHeight - pad.top - pad.bottom;
   const b = (bearing * Math.PI) / 180;

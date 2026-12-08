@@ -38,7 +38,7 @@ type Third = { ids: string[]; title: string; big: { n: string; unit: string } | 
 
 /** How long a moment's graphic stays up, in real seconds on the TV whatever the replay speed. */
 const MOMENT_SHOWN_REAL_MS = 7_000;
-/** The replay player's usual speed (Timeline.tsx RUN_RATE). */
+/** The replay player's usual speed (RUN_RATE in dayline.ts). */
 const RUN_RATE = 20;
 
 /** Track ms that go by per real ms right now: 1 live or paused, faster while a replay plays. */

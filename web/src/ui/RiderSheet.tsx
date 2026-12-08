@@ -1,14 +1,14 @@
 // A rider's day card (Rider): what they are doing now, speed, height and
 // battery, the day's numbers, and the day's runs. Follow and Message.
-// Looking back, a tapped rider's card starts folded (RiderPeek: face, name and
-// what they are doing) above the timeline, so the slider stays in reach; a tap
-// opens the whole card, its chevron folds it again.
+// Looking back, a tapped rider's day shows on the timeline (Timeline.tsx);
+// their name there opens this whole card, its chevron folds it again.
 import { useState } from 'preact/hooks';
 import type { Segment } from '../api';
+import { runsOf, runTitle } from '../dayline';
 import { highestOf, onFootAt, onFootWord, placeOf, showingLive } from '../derive';
 import { follow } from '../map/follow';
 import { riderNow } from '../replay';
-import { state, update, viewT } from '../store';
+import { changed, state, update, viewT } from '../store';
 import { dayName } from '../time';
 import { Avatar, useStore } from './common';
 import { fmt, statusLine } from './format';
@@ -22,26 +22,34 @@ function showSegment(riderId: string, seg: Segment) {
   update({ viewTime: seg.start, selected: riderId, following: false, followIds: [], playing: true });
 }
 
-/** The day's runs, walks and hops, newest first. Lifts and standing around aren't what anyone looks back at. */
-function DayList({ riderId, until }: { riderId: string; until: number | null }) {
+/**
+ * The day's runs, walks and hops, newest first, a run down the same one
+ * again with its lap ("Run 7 · Kestrel, lap 2"). Lifts and standing around aren't
+ * what anyone looks back at. `more`: the one link to the rest (the day
+ * page), in place of showing all of them here.
+ */
+function DayList({ riderId, until, more }: { riderId: string; until: number | null; more?: { label: string; go: () => void } }) {
   const [open, setOpen] = useState(false);
   // Looking back, only what they had done by the time shown.
   const segs = (state.segments.get(riderId) ?? []).filter((x) => (x.type === 'run' || x.type === 'walk' || x.type === 'hop') && (until === null || x.start <= until));
   if (!segs.length) return null;
   const shown = open ? segs : segs.slice(-4);
+  // Runs carry their number in the day, as on the timeline.
+  const run = new Map(runsOf(riderId).map((p) => [p.seg, p]));
   return (
     <div class="segs">
       <div class="segs-head">
         <h3 class="label">{state.date ? dayName(state.date, state.today, 'long') : 'Today'}</h3>
-        {segs.length > 4 && <button class="link" onClick={() => setOpen(!open)}>{open ? 'Show fewer' : `Show all ${segs.length}`}</button>}
+        {more ? <button class="link" onClick={more.go}>{more.label}</button>
+          : segs.length > 4 && <button class="link" onClick={() => setOpen(!open)}>{open ? 'Show fewer' : `Show all ${segs.length}`}</button>}
       </div>
       <ol>
         {[...shown].reverse().map((g) => (
           <li key={g.start}>
             <button class="seg" onClick={() => showSegment(riderId, g)}>
-              <span class="seg-time">{fmt.clockShort(g.start)}</span>
+              <span class="seg-time">{fmt.clock(g.start)}</span>
               <DiffMark d={g.type === 'run' ? g.difficulty : null} />
-              <span class="seg-name">{g.type === 'walk' ? 'Walked' : g.type === 'hop' ? 'Hopped across the flats' : g.name ?? 'Unnamed run'}</span>
+              <span class="seg-name">{g.type === 'walk' ? 'Walked' : g.type === 'hop' ? 'Hopped across the flats' : run.has(g) ? runTitle(run.get(g)!) : 'Unnamed run'}</span>
               <span class="seg-num">{g.type === 'run' ? `${fmt.height(g.vertical_m)} drop` : fmt.distance(g.distance_m)}</span>
             </button>
           </li>
@@ -60,7 +68,7 @@ function SoFar({ id, T }: { id: string; T: number }) {
   return (
     <div class="stats">
       <div><b>{runs.length}</b><small>{runs.length === 1 ? 'Run' : 'Runs'}</small></div>
-      <div><b>{fmt.heightShort(down)}</b><small>Downhill</small></div>
+      <div><b>{fmt.height(down)}</b><small>Downhill</small></div>
       <div><b>{fmt.speed(top)}</b><small>Top speed</small></div>
     </div>
   );
@@ -80,29 +88,24 @@ export function closeRider() {
   update(followed ? { selected: null, following: false, followIds: [] } : { selected: null });
 }
 
-/** A tapped rider's card, folded, over the timeline while looking back. */
-export function RiderPeek({ onOpen }: { onOpen: () => void }) {
-  const s = useStore();
-  const id = s.selected;
-  const r = id ? s.riders.get(id) : undefined;
-  if (!r || !id) return null;
-  const now = riderNow(id);
-  return (
-    <section class={`card glass sheet peek is-${now.look}`} aria-label={r.name}>
-      <div class="sheet-head">
-        <button type="button" class="peek-open" aria-expanded={false} onClick={onOpen}>
-          <Avatar r={r} size={36} look={now.look === 'riding' ? undefined : now.look} />
-          <span class="sheet-title">
-            <b class="peek-name">{r.name}</b>
-            <span class={`status is-${now.look}`}>{statusOf(id, now, false)}</span>
-          </span>
-          <span class="peek-chev" aria-hidden="true"><IconChevron dir="up" size={18} /></span>
-        </button>
-        <button class="icon-btn" aria-label="Close" onClick={closeRider}><IconClose size={18} /></button>
-      </div>
-    </section>
-  );
+/** Looking back, a rider's whole card (this one) is open over the timeline,
+ *  rather than their day on the timeline. */
+let cardFor: string | null = null;
+
+/** Open a rider's whole card from their day on the timeline. */
+export function openRiderCard(id: string) {
+  cardFor = id;
+  changed();
 }
+
+/** Fold the whole card back to their day on the timeline. */
+export function foldRiderCard() {
+  cardFor = null;
+  changed();
+}
+
+/** The rider whose whole card is open over the timeline. */
+export const riderCardOpen = () => (cardFor !== null && cardFor === state.selected ? cardFor : null);
 
 /** `onFold`: looking back, a chevron folds the card back over the timeline. */
 export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
@@ -145,15 +148,13 @@ export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
         {live ? (st && st.run_count > 0 && (
           <div class="stats">
             <div><b>{st.run_count}</b><small>{st.run_count === 1 ? 'Run' : 'Runs'}</small></div>
-            <div><b>{fmt.heightShort(st.vertical_m)}</b><small>Downhill</small></div>
+            <div><b>{fmt.height(st.vertical_m)}</b><small>Downhill</small></div>
             <div><b>{fmt.speed(st.top_speed_mps)}</b><small>Top speed</small></div>
             <div><b>{fmt.height(highestOf(id))}</b><small>Highest</small></div>
           </div>
         )) : <SoFar id={id} T={viewT()} />}
-        <DayList riderId={id} until={live ? null : viewT()} />
-        {s.me && (st?.run_count ?? 0) > 0 && (
-          <button type="button" class="link sheet-more" onClick={() => openNumbers(id)}>{numbersLabel(id)}</button>
-        )}
+        <DayList riderId={id} until={live ? null : viewT()}
+          more={s.me && (st?.run_count ?? 0) > 0 ? { label: numbersLabel(id), go: () => openNumbers(id) } : undefined} />
       </div>
       <div class="sheet-actions">
         {live && now.pos && (

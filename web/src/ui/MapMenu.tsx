@@ -6,11 +6,11 @@ import { setLook } from '../map/snow';
 import { setHideClosed } from '../map/status';
 import { onWholeDay, setWholeDay, wholeDay } from '../map/tracks';
 import { useEffect, useState } from 'preact/hooks';
-import { cachePackage, canSaveOffline, packageBytes, pkgKey, sizeLabel } from '../offline';
+import { cachePackage, canSaveOffline, pkgKey } from '../offline';
 import { state, update } from '../store';
 import { useEscape, useStore } from './common';
 import { playOnTv } from './TvView';
-import { IconCheck, IconDownload } from './icons';
+import { IconDownload } from './icons';
 import { DiffMark } from './TrailCard';
 
 export function hideClosedRuns(on: boolean) {
@@ -70,7 +70,7 @@ export function MapMenu() {
         </div>
         {pkg && !hasImagery && <p class="hint pad">This map has no satellite photos.</p>}
         <div class="run-key" aria-label="Run colors">
-          {([['easy', 'Easy'], ['intermediate', 'Medium'], ['advanced', 'Hard'], ['expert', 'Expert']] as const).map(([d, w]) => (
+          {([['easy', 'Green'], ['intermediate', 'Blue'], ['advanced', 'Black'], ['expert', 'Double black']] as const).map(([d, w]) => (
             <span key={d}><DiffMark d={d} />{w}</span>
           ))}
         </div>
@@ -80,21 +80,9 @@ export function MapMenu() {
             {s.tracks.size > 0 && !(s.highlights && !s.highlights.done) && <EveryRun />}
           </div>
         )}
-        {pkg && saved && (
-          <div class="menu-note">
-            <IconCheck size={18} />
-            <span><b>{pkg.resort.name} is saved</b>The map works with no signal. Dots catch up when you're back online.</span>
-          </div>
-        )}
-        {pkg && !saved && saving && (
-          <div class="menu-note">
-            <IconDownload size={18} />
-            <span><b>Saving {pkg.resort.name}</b>So the map works with no signal.</span>
-          </div>
-        )}
-        {pkg && !saved && !saving && canSaveOffline() && (
-          <button class="btn wide" onClick={() => void cachePackage(pkg, { announce: true })}>
-            <IconDownload size={18} /> Save for no signal ({sizeLabel(packageBytes(pkg))})
+        {pkg && !saved && canSaveOffline() && (
+          <button class="btn wide" disabled={saving} onClick={() => void cachePackage(pkg)}>
+            {!saving && <IconDownload size={18} />} {saving ? 'Saving the map for no signal' : 'Save the map for no signal'}
           </button>
         )}
         {s.riders.size > 0 && (

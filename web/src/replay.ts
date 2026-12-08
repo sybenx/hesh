@@ -22,13 +22,15 @@ const GAP_MS = 2 * 60_000;
 
 export interface At { lon: number; lat: number; alt: number | null; spd: number | null; t: number }
 
-/** Position at time t, between fixes when they are close together. */
-export function trackAt(tr: RiderTrack, t: number): At | null {
+/** Position at time t, between fixes when they are close together.
+ *  `join`: between any two fixes, however far apart (riding a lift, where
+ *  phones go quiet: the dot rides up the line rather than jumping to the top). */
+export function trackAt(tr: RiderTrack, t: number, join = false): At | null {
   const i = idxAt(tr.t, t);
   if (i < 0) return null;
   const a = { lon: tr.lon[i], lat: tr.lat[i], alt: tr.alt[i], spd: tr.spd[i], t: tr.t[i] };
   const j = i + 1;
-  if (j >= tr.t.length || tr.t[j] - tr.t[i] > GAP_MS || t === tr.t[i]) return a;
+  if (j >= tr.t.length || (!join && tr.t[j] - tr.t[i] > GAP_MS) || t === tr.t[i]) return a;
   const f = (t - tr.t[i]) / (tr.t[j] - tr.t[i]);
   return {
     lon: a.lon + (tr.lon[j] - a.lon) * f,
@@ -139,7 +141,7 @@ export function riderNow(id: string): RiderNow {
     return { pos, look, t, spd: look === 'riding' ? (ls?.speed_mps ?? ls?.fix?.spd ?? null) : null, alt: ls?.fix?.alt ?? (tr?.alt[tr.alt.length - 1] ?? null), ls };
   }
   const T = viewT();
-  const at = tr ? trackAt(tr, T) : null;
+  const at = tr ? trackAt(tr, T, onLiftAt(id, T)) : null;
   if (!at) return { pos: null, look: 'none', t: null, spd: null, alt: null };
   let look: Look = 'riding';
   // The last state change before T says paused or stopped (no fixes then).
@@ -156,6 +158,14 @@ export function riderNow(id: string): RiderNow {
   if (look === 'riding' && T - at.t > state.staleAfterMs) look = 'stale';
   if (look === 'riding' && offArea(at.lon, at.lat)) look = 'away';
   return { pos: { lon: at.lon, lat: at.lat }, look, t: at.t, spd: look === 'riding' ? at.spd : null, alt: at.alt };
+}
+
+/** On a lift at time t (from the day's segments). */
+function onLiftAt(id: string, t: number): boolean {
+  const segs = state.segments.get(id);
+  if (!segs) return false;
+  for (const g of segs) if (g.type === 'lift' && g.start <= t && t < g.end) return true;
+  return false;
 }
 
 /** Riders moving right now: riding and not stale. Paused riders do not count. */
@@ -197,36 +207,7 @@ export function dayRange(): [number, number] {
   return [lo, end];
 }
 
-// ---------------------------------------------------------------- runs
-
-/** Runs, in time order: one rider's, or everyone's. */
-function runsOf(riderId?: string | null): Array<{ start: number; end: number }> {
-  const out: Array<{ start: number; end: number }> = [];
-  for (const [id, segs] of state.segments) {
-    if (riderId && id !== riderId) continue;
-    for (const g of segs) if (g.type === 'run') out.push({ start: g.start, end: g.end });
-  }
-  return out.sort((a, b) => a.start - b.start);
-}
-
-/** Replay plays runs and skips the rest: the time to show after `t`, moved on `ms` of run time.
- *  null when there is no run left. Without any runs (not worked out yet) plain time is used. */
-export function playStep(t: number, ms: number, riderId?: string | null): number | null {
-  const runs = runsOf(riderId);
-  if (!runs.length) return t + ms;
-  for (const r of runs) {
-    if (t < r.start) return r.start;
-    if (t < r.end) return Math.min(t + ms, r.end + 1);
-  }
-  return null;
-}
-
-/** Where replay starts: at `t` when that is inside or before a run, else the first run. */
-export function playFrom(t: number, riderId?: string | null): number {
-  const runs = runsOf(riderId);
-  if (!runs.length) return t;
-  return runs.some((r) => t < r.end) ? t : runs[0].start;
-}
+// ---------------------------------------------------------------- the day's first ride
 
 /** The first run of the day, or null: where the day starts for the timeline. */
 export function firstRideStart(riderId?: string | null): number | null {
