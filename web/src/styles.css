@@ -887,27 +887,28 @@ button.ev-who:active { background: var(--press); }
 .ev.is-bare .ev-row { height: 27px; }
 .ev.is-bare .ev-track .dp { top: 14px; }
 
-/* The two sliders: the whole day, then one stretch of it. */
-.day-bar { position: relative; margin: 2px 0 0; }
-/* Over everyone's rows: lined up with their day, past the names (.ev's --ev-label). */
-.day-bar.over-rows { margin-left: 64px; }
-.day-bar.over-rows + .ev { margin-top: 0; }
-.day-marks { position: relative; height: 20px; margin: 0 0 -6px; }
-.day-mark { position: absolute; top: 0; width: 18px; height: 18px; margin-left: -9px; padding: 0; display: grid; place-items: center; border-radius: 50%; color: var(--text); background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); z-index: 1; }
-/* A finger-sized target around the small mark. */
-.day-mark::before { content: ''; position: absolute; inset: -6px -3px -2px; }
-.day-mark.is-photo { background: #c9ced6; box-shadow: 0 0 0 1.5px #fff, 0 1px 3px rgba(0, 0, 0, 0.25); }
-.day-mark img { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; }
-.day-mark svg { width: 11px; height: 11px; }
+/* The day slider, Play beside it, lined up with everyone's rows over it (.ev's --ev-label: 40 + 24). */
+.tl-day { display: flex; align-items: center; margin: 4px 0 4px; }
+.tl-day .tl-play { flex: none; width: 40px; height: 40px; margin-right: 24px; }
+.tl-day .slider, .tl-day-fill { flex: 1; min-width: 0; margin: 0; }
 .day-slider::before { bottom: -4px; }
-/* One rider's day drawn in the track, in place of the fill. */
-.slider-track.has-day { top: 16.5px; height: 10px; overflow: visible; background: none; }
-.slider-track.has-day::before { content: ''; position: absolute; left: 0; right: 0; top: 4px; height: 2px; border-radius: 1px; background: rgba(20, 26, 36, 0.1); }
-.slider-track.has-day .dp-run { height: 10px; margin-top: -5px; border-radius: 2px; background: var(--c); }
-.slider-track.has-day .dp-lift { height: 4px; margin-top: -2px; }
-.slider-track.has-day .dp-walk { height: 3px; margin-top: -1.5px; background-size: 4px 3px; }
-/* The stretch the lower slider covers. */
-.day-win { position: absolute; top: 12px; height: 19px; min-width: 6px; border: 1.5px solid var(--text); border-radius: 5px; box-sizing: border-box; pointer-events: none; }
+/* Live, only the knob is grabbed. */
+.day-slider.is-live { cursor: default; }
+.day-slider.is-live .slider-thumb { cursor: grab; }
+/* The history over it: about five people's rows show, more scroll. */
+.tl-history { margin-top: 6px; }
+.tl-head { flex-wrap: wrap; row-gap: 8px; column-gap: 6px; }
+.tl-head .hl-btn { padding-left: 12px; padding-right: 12px; }
+.tl-head .tl-time { margin-right: auto; }
+.tl-history .ev { margin-bottom: 0; }
+.tl .ev-scroll { max-height: 162px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.tl .ev-scroll::-webkit-scrollbar { display: none; }
+.ev-scroll.can-slide { touch-action: pan-y; }
+/* One person: their row, bigger. */
+.ev.is-big .ev-row { height: 44px; }
+.ev.is-big .ev-track .dp { top: 27px; }
+.ev.is-big .ev-track .dp-run { height: 12px; margin-top: -6px; }
+.tl-history .one-what { margin: 4px 0 0; min-height: 44px; }
 .tl-bar { display: flex; align-items: center; gap: 6px; }
 .tl-bar .slider { flex: 1; min-width: 0; }
 .tl-bar .round { width: 32px; height: 32px; margin-top: 4px; }
@@ -919,17 +920,6 @@ button.ev-who:active { background: var(--press); }
 .tl-stretch-ends span:last-child { margin-left: auto; }
 .tl-stretch-ends b { flex: 1; min-width: 0; text-align: center; font-weight: 650; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* One person. */
-.tl-one { padding: 8px 12px 6px; }
-.one-head { display: flex; align-items: center; gap: 8px; }
-.one-who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 2px 6px 2px 2px; border-radius: 12px; text-align: left; }
-.one-who:active { background: var(--press); }
-.one-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
-.one-name b { font-size: var(--fs-title); font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.one-name small { font-size: var(--fs-caption); color: var(--muted); }
-.one-clock { flex: none; font-size: var(--fs-title); font-weight: 700; font-variant-numeric: tabular-nums; }
-.one-head .icon-btn { align-self: center; }
-.one-cap { display: flex; align-items: center; gap: 10px; margin-top: 6px; min-height: 40px; }
 .one-what { min-width: 0; display: flex; flex-direction: column; }
 .one-what b { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 650; min-width: 0; }
 .one-what b span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -41,6 +41,7 @@ export function back(): boolean {
   if (press(last('#ui [aria-label="Close"], #ui [aria-label="Back to everyone"]'))) return true;
 
   if (state.panel) { update({ panel: null }); return true; }
+  if (state.history) { update({ history: false }); return true; }
   if (state.selected) { update({ selected: null }); return true; }
   if (state.following && !state.followAuto) { update({ following: false, followIds: [] }); return true; }
   if (state.highlights) { update({ highlights: null, playing: false }); return true; }

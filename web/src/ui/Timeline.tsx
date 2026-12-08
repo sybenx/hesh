@@ -1,36 +1,38 @@
-// The day's timeline, at the bottom while looking back at a day: someone's
-// whole day (runs, lifts, walks and breaks, dayline.ts), not only the runs.
+// The day's timeline, at the bottom of the map: someone's whole day (runs,
+// lifts, walks and breaks, dayline.ts), not only the runs.
 //
-// Two sliders, each with a knob:
-// - the whole day, with the day's photos, messages, bookmarks and moments
-//   over it (a tap opens one);
-// - under it, one stretch at a time (a run, a lift ride, a walk, a stop or a
-//   break), so a finger's width is seconds. Pushing on past either end moves
-//   to the next or previous stretch; the arrows jump run to run.
-// Everyone: the day slider sits over one row per rider with their whole day
-// (lined up with it), an overview to tap (a run there opens that rider at
-// that run), and the stretch slider comes under the rows. One person
-// (the rider tapped, state.selected): their day drawn in the top slider, and
-// a line saying what they're doing at the time shown ("Run 7 · Whiskey Jack,
+// At rest it is one thin slider for the day, with Play beside it. Sliding it
+// (or a tap, which keeps the time) opens the history over it:
+// - the fine slider: one piece of the day at a time (a run, a lift ride, a
+//   walk, a stop or a break, or the moments between two of them), so a
+//   finger's width is seconds. Pushing on past either end moves to the next
+//   or previous piece; the arrows step one piece at a time.
+// - everyone's day as rows (lined up with the day slider under them), with
+//   the day's photos, messages, bookmarks and moments; sliding along them
+//   moves the time, a tap opens that rider's day there. About five rows
+//   show; more scroll.
+// One person (the rider tapped, state.selected): their row, bigger, and a
+// line saying what they're doing at the time shown ("Run 7 · Whiskey Jack,
 // lap 2", "Waiting for Avanti · 5 min").
+// Using the map (or Back) folds the history away; the time stays.
+// Live, only the day slider's knob can be grabbed.
 //
 // Play goes through the whole day: runs at RUN_RATE, lifts and walks faster,
-// breaks squeezed to a moment (the speeds are in dayline.ts). Live, the
-// timeline is only Play and LIVE; the rider strip is under it.
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+// breaks squeezed to a moment (the speeds are in dayline.ts).
+import type { JSX } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Segment } from '../api';
 import { bookmarksOf } from '../bookmarks';
-import { everyonePieces, pieceAt, piecesOf, playAdvance, playFrom, resetPlay, runsOf, runTitle, RUN_RATE, stretchAt, stretchesOf, UNSORTED_MS, type Piece, type PieceKind, type Stretch } from '../dayline';
+import { everyonePieces, pieceAt, piecesOf, playAdvance, playFrom, resetPlay, runTitle, RUN_RATE, stretchAt, stretchesOf, UNSORTED_MS, type Piece, type PieceKind, type Stretch } from '../dayline';
 import { finishHighlights, highlightStep, highlightsReady, playHighlights } from '../highlights';
 import { goLive } from '../live';
 import { follow, noteScrub, reframeStretch, setAutoCamera } from '../map/follow';
 import { cachePackage, pkgKey } from '../offline';
 import { dayRange, riderNow, ridingNowCount } from '../replay';
 import { isLive, serverNow, state, update, viewT } from '../store';
-import { dayName } from '../time';
-import { Avatar, useStore } from './common';
+import { useStore } from './common';
 import { showFollowRiders } from './Controls';
-import { Everyone, MarkFace, Pieces, runCount, stripRiders, useWidth, type StripMark } from './Everyone';
+import { Everyone, stripRiders, type StripMark } from './Everyone';
 import { fmt, statusLine } from './format';
 import { IconChevron, IconClose, IconDownload, IconPause, IconPlay } from './icons';
 import { momentText } from './MomentCard';
@@ -43,8 +45,10 @@ const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const PUSH_PX = 36;
 /** Let go of a slider this close to now (ms) on today: back to live. */
 const LIVE_SNAP_MS = 5_000;
-/** Marks on the day's slider closer than this (px) show as the first of them. */
-const MARK_GAP_PX = 20;
+/** Live, a finger this close (px) to the day slider's knob grabs it; elsewhere on the bar does nothing. */
+const KNOB_GRAB_PX = 26;
+/** A finger sliding this far (px) on the day slider moves the time; less is a tap. */
+const SLIDE_PX = 5;
 
 /** Today or a trip day someone can go live from. */
 function canGoLive() {
@@ -81,8 +85,8 @@ function letGo() {
 /** Open a rider's day at one stretch (a run, a lift, a walk): paused at its
  *  start, the map framing the whole stretch and holding still while the time
  *  moves through it (map/follow.ts). */
-export function showStretch(id: string, p: Piece) {
-  update({ selected: id, viewTime: p.start, playing: false, panel: null, trail: null, following: false, followIds: [], followAuto: false, highlights: null });
+export function showStretch(id: string, p: { start: number }) {
+  update({ selected: id, viewTime: p.start, playing: false, panel: null, trail: null, following: false, followIds: [], followAuto: false, highlights: null, history: true });
   // Once the card has settled at its new height.
   requestAnimationFrame(() => requestAnimationFrame(() => {
     if (state.selected !== id) return;
@@ -172,86 +176,75 @@ function dayMarks(lo: number, hi: number): StripMark[] {
   return out;
 }
 
-// ---------------------------------------------------------------- the two sliders
-
-/** Marks closer together than `gap` (ms), whoever's they are, show as the first of them. */
-function spaced(marks: StripMark[], gap: number): StripMark[] {
-  const out: StripMark[] = [];
-  let at = -Infinity;
-  for (const m of [...marks].sort((a, b) => a.t - b.t)) {
-    if (m.t - at < gap) continue;
-    at = m.t;
-    out.push(m);
-  }
-  return out;
-}
+// ---------------------------------------------------------------- the sliders
 
 /**
- * The whole day as a slider with a knob, the day's marks over it. `list`:
- * one rider's day drawn in the track (else a plain bar filled up to the
- * knob); `win`: the lower slider's stretch, outlined. `rows`: everyone's rows
- * are right under it, so it lines up with their day, past the names.
+ * The whole day as a thin slider, under everyone's rows and lined up with
+ * them. Sliding it moves the time and opens the history; a tap opens the
+ * history and keeps the time (with the history open, a tap moves the time
+ * there). Live, only the knob can be grabbed, so a brush of the bar doesn't
+ * leave live.
  */
-function DayBar({ lo, hi, T, marks, list, win, onSet, rows = false }: {
-  lo: number; hi: number; T: number; marks: StripMark[]; list: Piece[] | null; rows?: boolean;
-  win: [number, number] | null; onSet: (t: number) => void;
-}) {
+function HistorySlider({ lo, hi, T, live, onSet }: { lo: number; hi: number; T: number; live: boolean; onSet: (t: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  const w = useWidth(ref);
+  const g = useRef({ on: false, x: 0, y: 0, moved: false });
   const [drag, setDrag] = useState(false);
-  const x = (t: number) => clamp((t - lo) / Math.max(1, hi - lo), 0, 1);
-  const pct = (t: number) => `${(x(t) * 100).toFixed(3)}%`;
-  const marksKey = marks.map((m) => m.key).join();
-  const top = useMemo(() => {
-    const gap = (MARK_GAP_PX / Math.max(1, w)) * (hi - lo);
-    return (
-      <div class="day-marks">
-        {spaced(marks.filter((m) => m.t >= lo && m.t <= hi), gap).map((m) => (
-          <button key={m.key} type="button" class={`day-mark is-${m.kind ?? 'moment'}`} style={{ left: pct(m.t) }} aria-label={m.label}
-            onClick={() => m.open?.()}>
-            <MarkFace m={m} />
-          </button>
-        ))}
-      </div>
-    );
-  }, [marksKey, lo, hi, w]);
-  const day = useMemo(() => list && (
-    <Pieces list={list} left={pct} width={(a, b) => `${((x(b) - x(a)) * 100).toFixed(3)}%`} px={() => 0} breakPx={Infinity} />
-  ), [list, lo, hi]);
-
-  const at = (cx: number) => {
+  const f = clamp((T - lo) / Math.max(1, hi - lo), 0, 1);
+  const timeAt = (cx: number) => {
     const r = ref.current!.getBoundingClientRect();
-    onSet(lo + clamp((cx - r.left) / r.width, 0, 1) * (hi - lo));
+    return lo + clamp((cx - r.left) / r.width, 0, 1) * (hi - lo);
   };
   const down = (e: PointerEvent) => {
+    const r = ref.current!.getBoundingClientRect();
+    if (live && Math.abs(e.clientX - (r.left + f * r.width)) > KNOB_GRAB_PX) return;
     try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* lost pointer */ }
-    if (state.playing) update({ playing: false });
-    setDrag(true);
-    at(e.clientX);
+    g.current = { on: true, x: e.clientX, y: e.clientY, moved: false };
   };
-  const up = () => { if (!drag) return; setDrag(false); letGo(); };
+  const move = (e: PointerEvent) => {
+    const d = g.current;
+    if (!d.on) return;
+    if (!d.moved) {
+      const dx = Math.abs(e.clientX - d.x), dy = Math.abs(e.clientY - d.y);
+      // A finger going up or down isn't sliding the day: let it go (and don't count it as a tap).
+      if (dy >= SLIDE_PX && dy > dx) { d.on = false; return; }
+      if (dx < SLIDE_PX) return;
+      d.moved = true;
+      setDrag(true);
+      update({ playing: false, history: true });
+    }
+    onSet(timeAt(e.clientX));
+  };
+  const up = (e: PointerEvent) => {
+    const d = g.current;
+    if (!d.on) return;
+    d.on = false;
+    setDrag(false);
+    if (d.moved) { letGo(); return; }
+    if (!state.history) { update({ history: true }); return; }
+    if (live) return;
+    update({ playing: false });
+    onSet(timeAt(e.clientX));
+    letGo();
+  };
+  const cancel = () => { g.current.on = false; setDrag(false); };
   const key = (e: KeyboardEvent) => {
     const step = (e.shiftKey ? 10 : 1) * 60_000;
     if (e.key === 'ArrowLeft') onSet(T - step);
     else if (e.key === 'ArrowRight') onSet(T + step);
     else if (e.key === 'Home') onSet(lo);
     else if (e.key === 'End') onSet(hi);
+    else if (e.key === 'Enter' || e.key === ' ') { update({ history: !state.history }); }
     else return;
+    if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') update({ history: true });
     e.preventDefault();
   };
-  const f = x(T);
   return (
-    <div class={`day-bar${rows ? ' over-rows' : ''}`}>
-      {top}
-      <div class={`slider day-slider${drag ? ' is-drag' : ''}`} ref={ref} role="slider" tabIndex={0}
-        aria-label="The whole day" aria-valuemin={lo} aria-valuemax={hi} aria-valuenow={T} aria-valuetext={fmt.clock(T)}
-        onPointerDown={down} onPointerMove={(e) => { if (drag) at(e.clientX); }} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
-        {list
-          ? <div class="slider-track has-day">{day}</div>
-          : <div class="slider-track"><div class="slider-fill" style={{ width: `${(f * 100).toFixed(2)}%` }} /></div>}
-        {win && <span class="day-win" style={{ left: pct(win[0]), width: `${((x(win[1]) - x(win[0])) * 100).toFixed(3)}%` }} />}
-        <div class="slider-thumb" style={{ left: `${(f * 100).toFixed(2)}%` }}><span class="slider-bubble">{fmt.clock(T)}</span></div>
-      </div>
+    <div class={`slider day-slider${drag ? ' is-drag' : ''}${live ? ' is-live' : ''}`} ref={ref} role="slider" tabIndex={0}
+      aria-label="The whole day" aria-valuemin={lo} aria-valuemax={hi} aria-valuenow={T} aria-valuetext={fmt.clock(T)}
+      aria-expanded={state.history}
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onKeyDown={key}>
+      <div class="slider-track"><div class="slider-fill" style={{ width: `${(f * 100).toFixed(2)}%` }} /></div>
+      <div class="slider-thumb" style={{ left: `${(f * 100).toFixed(2)}%` }}><span class="slider-bubble">{fmt.clock(T)}</span></div>
     </div>
   );
 }
@@ -264,13 +257,26 @@ function winAt(list: Stretch[], T: number, lo: number, hi: number): Win {
   if (st) return { a: Math.max(lo, st.start), b: Math.min(hi, st.end), kind: st.kind };
   if (!list.length) return { a: lo, b: hi, kind: null };
   if (T < list[0].start) return { a: lo, b: Math.max(lo + 1000, list[0].start), kind: null };
+  // Between two pieces: the moments between them, so the slider never stops working.
+  const i = list.findIndex((x) => x.start > T);
+  if (i > 0) return { a: list[i - 1].end, b: Math.max(list[i - 1].end + 1000, list[i].start), kind: null };
   return { a: list[list.length - 1].end, b: Math.max(hi, list[list.length - 1].end + 1000), kind: null };
 }
 
+/** The pieces either side of the one the fine slider covers, for its arrows. */
+function steps(list: Stretch[], win: Win): { prev: Stretch | null; next: Stretch | null } {
+  let prev: Stretch | null = null;
+  for (const x of list) {
+    if (x.start < win.a - 500) prev = x;
+    else if (x.start >= win.b - 500) return { prev, next: x };
+  }
+  return { prev, next: null };
+}
+
 /**
- * One stretch as a slider with a knob, the arrows either side jumping run to
- * run. Within the stretch the knob moves by how far the finger slid, so
- * pushing on past an end turns to the next or previous stretch.
+ * The fine slider: one piece of the day with a knob, the arrows either side
+ * stepping one piece at a time. Within the piece the knob moves by how far
+ * the finger slid, so pushing on past an end turns to the next or previous one.
  */
 function StretchBar({ win, T, at, onSet, mine, prev, next, onPrev, onNext, center, endWord }: {
   win: Win; T: number; at: (t: number) => Win; onSet: (t: number) => void; mine: boolean;
@@ -317,14 +323,14 @@ function StretchBar({ win, T, at, onSet, mine, prev, next, onPrev, onNext, cente
   return (
     <div class="tl-stretch">
       <div class="tl-bar">
-        <button type="button" class="round tl-step" aria-label="Previous run" disabled={!prev} onClick={onPrev}><IconChevron dir="left" /></button>
+        <button type="button" class="round tl-step" aria-label="Previous part of the day" disabled={!prev} onClick={onPrev}><IconChevron dir="left" /></button>
         <div class={`slider stretch-slider${drag ? ' is-drag' : ''}${mine ? ' is-mine' : ''}`} ref={ref} role="slider" tabIndex={0}
           aria-label="This part of the day" aria-valuemin={win.a} aria-valuemax={win.b} aria-valuenow={T} aria-valuetext={fmt.clockSec(T)}
           onPointerDown={down} onPointerMove={(e) => { if (g.current.on) slide(e.clientX); }} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
           <div class="slider-track"><div class="slider-fill" style={{ width: `${(f * 100).toFixed(2)}%` }} /></div>
           <div class="slider-thumb" style={{ left: `${(f * 100).toFixed(2)}%` }}><span class="slider-bubble">{fmt.clockSec(T)}</span></div>
         </div>
-        <button type="button" class="round tl-step" aria-label="Next run" disabled={!next} onClick={onNext}><IconChevron dir="right" /></button>
+        <button type="button" class="round tl-step" aria-label="Next part of the day" disabled={!next} onClick={onNext}><IconChevron dir="right" /></button>
       </div>
       <div class="tl-stretch-ends">
         <span>{fmt.clock(win.a)}</span>
@@ -428,48 +434,6 @@ function pickRow(id: string, t: number | null, run: Piece | null) {
   else follow([id]);
 }
 
-/** One rider's whole day, tapped open from everyone's. */
-function OnePerson({ id, lo, hi, hiNow, T, today }: { id: string; lo: number; hi: number; hiNow: number; T: number; today: boolean }) {
-  const s = state;
-  const r = s.riders.get(id)!;
-  const me = s.me?.rider.id;
-  const list = piecesOf(id);
-  const runs = runsOf(id);
-  const stretches = stretchesOf(id);
-  const at = (t: number) => winAt(stretches, t, lo, hiNow);
-  const win = at(T);
-  const prev = [...runs].reverse().find((p) => p.start < T - 2000) ?? null;
-  const next = runs.find((p) => p.start > T + 500) ?? null;
-  const cap = captionOf(id, T);
-  const marks = dayMarks(lo, hi).filter((m) => m.riderId === id);
-  const put = (t: number) => setViewTime(clamp(t, lo, today ? hiNow - 1000 : hi), true);
-  return (
-    <div class="tl tl-one" style={{ '--c': r.color } as never}>
-      <div class="one-head">
-        <button type="button" class="one-who" onClick={() => openRiderCard(id)} aria-label={`${r.name}: more`}>
-          <Avatar r={r} size={30} />
-          <span class="one-name"><b>{id === me ? 'You' : r.name}</b><small>{runCount(runs.length)}</small></span>
-        </button>
-        <span class="one-clock">{fmt.clock(T)}</span>
-        <button type="button" class="icon-btn" aria-label="Back to everyone" onClick={closeRider}><IconClose size={18} /></button>
-      </div>
-      <DayBar lo={lo} hi={hi} T={T} marks={marks} list={list} win={win.kind ? [win.a, win.b] : null} onSet={put} />
-      <StretchBar win={win} T={T} at={at} onSet={put} mine
-        prev={!!prev} next={!!next} onPrev={() => prev && showStretch(id, prev)} onNext={() => next && showStretch(id, next)}
-        center={null} endWord={today && win.b >= hiNow ? 'Now' : null} />
-      <div class="one-cap">
-        <button class="round dark" aria-label={s.playing ? 'Pause the replay' : 'Play the replay'} aria-pressed={s.playing} onClick={togglePlay}>
-          {s.playing ? <IconPause /> : <IconPlay />}
-        </button>
-        <div class="one-what">
-          <b>{cap.diff !== undefined && <DiffMark d={cap.diff} />}<span>{cap.title}</span></b>
-          {cap.sub && <small>{cap.sub}</small>}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function Timeline({ rows = false }: { rows?: boolean }) {
   const s = useStore();
   const [lo, hiNow] = dayRange();
@@ -479,70 +443,112 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
   const live = isLive() && today;
   const T = live ? hiNow : clamp(viewT(), lo, hiNow);
   const ids = rows ? stripRiders() : [];
-  const one = !live && rows && s.selected && s.riders.has(s.selected) ? s.selected : null;
-  if (one) return <OnePerson id={one} lo={lo} hi={hi} hiNow={hiNow} T={T} today={today} />;
+  const strip = rows && ids.length > 0;
+  const open = strip && s.history;
+  const one = open && s.selected && s.riders.has(s.selected) ? s.selected : null;
 
   // With no signal the live end is the last word anyone sent.
   const quiet = live && (!s.online || s.stream === 'retrying');
   let lastT = 0;
   if (quiet) for (const ls of s.lastSeen.values()) lastT = Math.max(lastT, ls.t);
   const clock = quiet && lastT ? fmt.clock(lastT) : fmt.clock(live ? serverNow() : T);
-  // The day's name only when it isn't today (LIVE and Back to live say the rest).
-  const label = s.dayLoading ? 'Loading the day' : quiet && lastT ? 'Last update' : !today && s.date ? dayName(s.date, s.today, 'short') : '';
-  const strip = rows && ids.length > 0;
+  // The day's name is in the top bar; the clock only needs a word while loading or offline.
+  const label = s.dayLoading ? 'Loading the day' : quiet && lastT ? 'Last update' : '';
   // The day is over: its highlights a tap away (in place of LIVE, which says little by then).
   const hl = highlightsReady();
   // One rider followed by choice (the chip at the top names them, its X ends it):
-  // Follow the action waits till then, so the two never sit side by side.
+  // Keep skiers in view waits till then, so the two never sit side by side.
   const chosen = s.following && !s.followAuto && s.followIds.length > 0;
-  // Live, a rider has Follow me on the map; Follow the action is for people watching.
+  // Live, a rider has Follow me on the map; Keep skiers in view is for people watching.
   const followBtn = showFollowRiders(s.autoCamera) && !!s.pkg && !(s.highlights && !s.highlights.done) && !chosen && !(live && s.me && !s.autoCamera);
-  const back = strip && !live;
-  const stretches = back ? stretchesOf(null) : [];
-  const at = (t: number) => winAt(stretches, t, lo, hiNow);
-  const win = back ? at(T) : null;
-  const runStretches = stretches.filter((x) => x.kind === 'run');
-  const prev = [...runStretches].reverse().find((x) => x.start < T - 2000) ?? null;
-  const next = runStretches.find((x) => x.start > T + 500) ?? null;
+
   const put = (t: number) => scrubTo(clamp(t, lo, today ? hiNow - 1000 : hi));
-  const jump = (x: Stretch | null) => { if (!x) return; update({ playing: false }); scrubTo(x.start); };
-  return (
-    <div class={`tl${strip ? ' has-rows' : ''}`}>
-      <div class="tl-head">
-        <div class="tl-left">
-          <button class="round dark" aria-label={live ? 'Replay the day' : s.playing ? 'Pause the replay' : 'Play the replay'} aria-pressed={!live && s.playing}
-            onClick={togglePlay}>
-            {!live && s.playing ? <IconPause /> : <IconPlay />}
-          </button>
-          <div class="tl-time"><b>{clock}</b>{label && <small>{label}</small>}</div>
-        </div>
+  const putOne = (t: number) => setViewTime(clamp(t, lo, today ? hiNow - 1000 : hi), true);
+  const stretches = open ? stretchesOf(one) : [];
+  const at = (t: number) => winAt(stretches, t, lo, hiNow);
+  const win = open ? at(T) : null;
+  const { prev, next } = win ? steps(stretches, win) : { prev: null, next: null };
+  const jump = (x: Stretch | null) => {
+    if (!x) return;
+    if (one) { showStretch(one, x); return; }
+    update({ playing: false });
+    scrubTo(x.start);
+  };
+  const endWord = win && today && win.b >= hiNow ? 'Now' : null;
+
+  const play = (
+    <button class="round dark tl-play" aria-label={live ? 'Replay the day' : s.playing ? 'Pause the replay' : 'Play the replay'} aria-pressed={!live && s.playing}
+      onClick={togglePlay}>
+      {!live && s.playing ? <IconPause /> : <IconPlay />}
+    </button>
+  );
+
+  let top: JSX.Element;
+  if (one) {
+    top = (
+      <div class="tl-head" key="head">
+        <div class="tl-time"><b>{clock}</b>{label && <small>{label}</small>}</div>
+        <button type="button" class="icon-btn" aria-label="Back to everyone" onClick={closeRider}><IconClose size={18} /></button>
+      </div>
+    );
+  } else {
+    top = (
+      <div class="tl-head" key="head">
+        <div class="tl-time"><b>{clock}</b>{label && <small>{label}</small>}</div>
         {/* Not while offline or loading: the dots aren't moving, and the clock needs its word. */}
         {live && !label && followBtn && <FollowRiders on={s.autoCamera} />}
+        {/* Looking back the chips share the clock's row (it wraps if they don't fit). */}
+        {!live && !s.playing && hl && <button class="hl-btn" onClick={() => playHighlights()}>Highlights</button>}
+        {!live && followBtn && <FollowRiders on={s.autoCamera} />}
         {live && hl ? (
           <button class="hl-btn" onClick={() => playHighlights()}>Highlights</button>
         ) : live ? (
           quiet ? null : <span class="live-word" aria-label="Showing live"><i />LIVE</span>
         ) : canGoLive() ? (
-          <button class="live-btn is-lit" onClick={() => { update({ playing: false }); goLive(); }}><i />Back to live</button>
+          <button class="live-btn is-lit" onClick={() => { update({ playing: false, history: false }); goLive(); }}><i />Back to live</button>
         ) : null}
       </div>
-      {/* Looking back there's no room beside the clock: the chips get a row of their own. */}
-      {!live && ((!s.playing && hl) || followBtn) && (
-        <div class="tl-chips">
-          {!s.playing && hl && <button class="hl-btn" onClick={() => playHighlights()}>Highlights</button>}
-          {followBtn && <FollowRiders on={s.autoCamera} />}
-        </div>
-      )}
-      {back && win && (
-        <>
-          {/* The whole day over everyone's rows (lined up with them), then the stretch the rows outline. */}
-          <DayBar lo={lo} hi={hi} T={T} marks={dayMarks(lo, hi)} list={null} win={null} onSet={put} rows />
-          <Everyone lo={lo} hi={hi} T={T} win={win.kind ? [win.a, win.b] : null} onPick={pickRow} />
-          <StretchBar win={win} T={T} at={at} onSet={put} mine={false}
-            prev={!!prev} next={!!next} onPrev={() => jump(prev)} onNext={() => jump(next)}
-            center={everyoneLine(T, win)} endWord={today && win.b >= hiNow ? 'Now' : null} />
-        </>
-      )}
+    );
+  }
+
+  let history: JSX.Element | null = null;
+  if (open && win) {
+    const r = one ? s.riders.get(one)! : null;
+    const cap = one ? captionOf(one, T) : null;
+    const marks = dayMarks(lo, hi);
+    history = (
+      <div class="tl-history" key="history" style={r ? { '--c': r.color } as never : undefined}>
+        <StretchBar win={win} T={T} at={at} onSet={one ? putOne : put} mine={!!one}
+          prev={!!prev} next={!!next} onPrev={() => jump(prev)} onNext={() => jump(next)}
+          center={one ? null : everyoneLine(T, win)} endWord={endWord} />
+        {one ? (
+          <>
+            <Everyone lo={lo} hi={hi} T={T} only={one} big marks={marks.filter((m) => m.riderId === one)} win={win.kind ? [win.a, win.b] : null}
+              onPick={(id, t, run) => (t === null ? openRiderCard(id) : pickRow(id, t, run))} onScrub={(t) => { update({ playing: false }); putOne(t); }} />
+            <div class="one-what">
+              <b>{cap!.diff !== undefined && <DiffMark d={cap!.diff} />}<span>{cap!.title}</span></b>
+              {cap!.sub && <small>{cap!.sub}</small>}
+            </div>
+          </>
+        ) : (
+          <Everyone lo={lo} hi={hi} T={T} marks={marks} win={win.kind ? [win.a, win.b] : null} onPick={pickRow}
+            onScrub={(t) => { update({ playing: false }); put(t); }} />
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div class={`tl${strip ? ' has-rows' : ''}${open ? ' is-open' : ''}`}>
+      {top}
+      {history}
+      {/* The day slider stays put (the same element) as the history opens over it, so a slide carries on. */}
+      <div class="tl-day" key="day">
+        {play}
+        {strip || live
+          ? <HistorySlider lo={lo} hi={hi} T={T} live={live} onSet={one ? putOne : put} />
+          : <div class="tl-day-fill" />}
+      </div>
     </div>
   );
 }

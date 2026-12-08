@@ -32,6 +32,8 @@ export interface StripMark {
 
 /** A tap this close to a run (px) lands on it: blocks can be thin at this scale. */
 const TAP_SLOP_PX = 10;
+/** A finger sliding sideways this far (px) along the rows moves the time instead of tapping. */
+const SLIDE_PX = 6;
 /** Marks of one kind closer than this (px) on a row show as one. */
 const MARK_GAP_PX = 9;
 /** "Break" is written in a break this wide (px) or wider. */
@@ -161,12 +163,16 @@ export function useWidth(ref: { current: HTMLElement | null }): number {
  * (null when live). `only` keeps one rider's row. `win` is the stretch the
  * lower slider covers, outlined. `onPick(id, t)` is a tap on a row
  * (t null for the face); without it, a tap on a run opens that run.
+ * `onScrub` moves the time while a finger slides sideways along the rows
+ * (up and down still scrolls them when there are many).
  */
-export function Everyone({ lo, hi, T, only, marks = [], win = null, onPick }: {
+export function Everyone({ lo, hi, T, only, marks = [], win = null, onPick, onScrub, big = false }: {
   lo: number; hi: number; T: number | null; only?: string | null; marks?: StripMark[];
   win?: [number, number] | null;
   onPick?: (id: string, t: number | null, run: Piece | null) => void;
+  onScrub?: (t: number) => void; big?: boolean;
 }) {
+  const slid = useRef<{ x: number; on: boolean; moved: boolean } | null>(null);
   const ids = stripRiders(only);
   const trackRef = useRef<HTMLDivElement>(null);
   const tw = useWidth(trackRef);
@@ -181,6 +187,8 @@ export function Everyone({ lo, hi, T, only, marks = [], win = null, onPick }: {
 
   /** A tap on a row's track: the run under the finger (or close by), else the spot. */
   const tapRow = (id: string, e: MouseEvent) => {
+    // The end of a slide along the rows is not a tap.
+    if (slid.current?.moved) { slid.current = null; return; }
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const t = lo + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * span;
     const slop = (TAP_SLOP_PX / r.width) * span;
@@ -217,7 +225,7 @@ export function Everyone({ lo, hi, T, only, marks = [], win = null, onPick }: {
             <Pieces list={piecesOf(id)} left={pct} width={wid} px={px} />
             {shown.filter((m) => m.riderId === id).map((m) => (
               <button key={m.key} type="button" class={`ev-mark is-${m.kind ?? 'moment'}`} style={{ left: pct(m.t) }} aria-label={m.label}
-                onClick={(e) => { e.stopPropagation(); m.open?.(); }}>
+                onClick={(e) => { e.stopPropagation(); if (slid.current?.moved) { slid.current = null; return; } m.open?.(); }}>
                 <MarkFace m={m} />
               </button>
             ))}
@@ -226,6 +234,25 @@ export function Everyone({ lo, hi, T, only, marks = [], win = null, onPick }: {
       );
     });
   }, [...segsKey, lo, hi, tw, marksKey, me, !!onPick, ids.join()]);
+
+  const timeAt = (x: number) => {
+    const r = trackRef.current!.getBoundingClientRect();
+    return lo + Math.min(1, Math.max(0, (x - r.left) / r.width)) * span;
+  };
+  const slide = onScrub && {
+    onPointerDown: (e: PointerEvent) => { slid.current = { x: e.clientX, on: true, moved: false }; },
+    onPointerMove: (e: PointerEvent) => {
+      const g = slid.current;
+      if (!g?.on || (!g.moved && Math.abs(e.clientX - g.x) < SLIDE_PX)) return;
+      if (!g.moved) {
+        g.moved = true;
+        try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* lost pointer */ }
+      }
+      onScrub(timeAt(e.clientX));
+    },
+    onPointerUp: () => { if (slid.current) slid.current.on = false; },
+    onPointerCancel: () => { slid.current = null; },
+  };
 
   if (!ids.length || !(hi > lo)) return null;
   const showT = T !== null && T >= lo && T <= hi;
@@ -239,10 +266,12 @@ export function Everyone({ lo, hi, T, only, marks = [], win = null, onPick }: {
     );
   }
   return (
-    <div class={`ev${marks.length ? '' : ' is-bare'}`} role="group" aria-label={only ? 'Your day' : "Everyone's day"}>
-      <div class="ev-rows">
-        {overlay}
-        {rows}
+    <div class={`ev${marks.length ? '' : ' is-bare'}${big ? ' is-big' : ''}`} role="group" aria-label={only ? 'Your day' : "Everyone's day"}>
+      <div class={`ev-scroll${onScrub ? ' can-slide' : ''}`} {...slide}>
+        <div class="ev-rows">
+          {overlay}
+          {rows}
+        </div>
       </div>
       <div class="ev-ticks" aria-hidden="true">
         {hourTicks(lo, hi).map((k) => <span key={k.t} style={{ left: pct(k.t) }}>{k.label}</span>)}

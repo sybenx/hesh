@@ -5,7 +5,7 @@ import { Protocol } from 'pmtiles';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { ResortPackage } from '../api';
 import { absUrl } from '../api';
-import { changed, state } from '../store';
+import { changed, state, update } from '../store';
 import { arrowImages, baseStyle } from './style';
 import { addContours, addTrees, applyLook, remember3d, removeTrees, resetContours, treeImage } from './snow';
 import { clearBase, redrawBase, setBase } from './status';
@@ -46,6 +46,11 @@ export function createMap(container: HTMLElement): MLMap {
   // still parsing leaves MapLibre unable to query them.
   styleReady = new Promise((r) => (m.loaded() ? r() : m.once('load', () => { treeImage(m); arrowImages(m); r(); })));
   map.touchZoomRotate.enableRotation();
+  // Using the map (a pan, a zoom, a tap on it or on a rider or photo) folds
+  // the history away; the time stays where it was.
+  const fold = () => { if (state.history) update({ history: false }); };
+  container.addEventListener('pointerdown', fold, true);
+  container.addEventListener('wheel', fold, { capture: true, passive: true });
   map.on('movestart', (e) => { if ((e as { originalEvent?: Event }).originalEvent) { userMoved = true; userMoves++; touchedAt = performance.now(); } });
   map.on('move', (e) => { if ((e as { originalEvent?: Event }).originalEvent) touchedAt = performance.now(); });
   // 3D on but the map laid flat: MapLibre draws every label on the 3D ground

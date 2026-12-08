@@ -136,6 +136,8 @@ export interface State {
   hideClosed: boolean;
   /** replay is playing */
   playing: boolean;
+  /** Looking back: the history (everyone's rows and the fine slider) is open over the day slider. */
+  history: boolean;
   /** the day's highlights, playing or just played (highlights.ts) */
   highlights: Highlights | null;
   /** the TV's show: the beat on screen (reel.ts), null when it isn't playing */
@@ -209,6 +211,7 @@ export const state: State = {
   trail: null,
   hideClosed: (() => { try { return localStorage.getItem('corduroy.hideClosed') === '1'; } catch { return false; } })(),
   playing: false,
+  history: false,
   highlights: null,
   reel: null,
   dismissed: new Set(),
