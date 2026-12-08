@@ -199,7 +199,9 @@ export function highlightStep(t: number, ms: number): number | null {
 export function finishHighlights() {
   const h = state.highlights;
   if (!h) return;
-  update({ highlights: { ...h, done: true }, playing: false, viewTime: lastRideEnd(), following: false, followAuto: false, followIds: [] });
+  // Today's end back at now, so the map is live again (lift status shows only live).
+  const end = h.date === state.today ? null : lastRideEnd();
+  update({ highlights: { ...h, done: true }, playing: false, viewTime: end, following: false, followAuto: false, followIds: [] });
   setWholeDay(true);
   fitDay();
 }
