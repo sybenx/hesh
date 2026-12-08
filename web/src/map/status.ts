@@ -70,7 +70,7 @@ export function statusByFeature(status: ResortStatus): { runs: Map<string, { ope
       if (was === undefined || (LIFT_OPENNESS[l.status] ?? 0) > (LIFT_OPENNESS[was] ?? 0)) lifts.set(id, l.status);
     }
   }
-  // 0.9.16: runs and lifts the page leaves out, where everything around them is shut.
+  // 0.9.18: runs and lifts the page leaves out, where everything around them is shut.
   for (const id of status.area_closed?.runs ?? []) if (!runs.has(id)) runs.set(id, { open: false, groomed: false });
   for (const id of status.area_closed?.lifts ?? []) if (!lifts.has(id)) lifts.set(id, 'closed');
   return { runs, lifts };

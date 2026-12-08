@@ -168,7 +168,7 @@ describe('a run listed in parts on one map run', () => {
 
 describe('Vail on 7 December 2026, against what the family rode', () => {
   // The page as shared at 11:42 AM, the map package with each lift's OSM ref
-  // (as packages are built from 0.9.15 on), and the runs and lifts the family
+  // (as packages are built from 0.9.18 on), and the runs and lifts the family
   // rode on 6 and 7 December (osm ids only).
   const fx = fixture('vail-status-2026-12-07.json') as {
     source_time: number; lifts: ResortStatusIn['lifts']; runs: ResortStatusIn['runs']; ridden: string[];
