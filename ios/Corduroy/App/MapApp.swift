@@ -359,7 +359,7 @@ final class MapApp: NSObject, ObservableObject {
         joined: function (token, rider) { send('joined', [s(token), s(rider)]); h.canBookmark = true; },
         signOut: act('signOut'), setCellUpload: act('setCellUpload'), setAutoTrack: act('setAutoTrack'),
         addSkiArea: act('addSkiArea'), skipSkiArea: act('skipSkiArea'), allowPhotos: act('allowPhotos'),
-        shareLog: act('shareLog'), share: act('share'),
+        shareLog: act('shareLog'), share: act('share'), keepScreenOn: act('keepScreenOn'),
         bookmark: function () {
           if (!h.canBookmark) return '';
           var id = uuid(), t = Date.now();
@@ -394,6 +394,8 @@ final class MapApp: NSObject, ObservableObject {
         case "allowPhotos": allowPhotos()
         case "shareLog": if let url = AppLog.file() { share = ShareContent(items: [url]) }
         case "share": if let text = Bridge.text(arg(0)) { share = ShareContent(items: [text]) }
+        // While a replay, the highlights or the TV view plays: the screen stays on, like a video.
+        case "keepScreenOn": if let on = Bridge.flag(arg(0)) { UIApplication.shared.isIdleTimerDisabled = on }
         case "bookmark":
             if let id = Bridge.uuid(arg(0)) { _ = Bookmarks.add(id: id, t: Int64(arg(1) ?? ""), from: "map") }
         default: break
@@ -569,6 +571,7 @@ extension MapApp: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         ready = false
+        UIApplication.shared.isIdleTimerDisabled = false  // a new page asks again if it plays
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
