@@ -62,6 +62,8 @@ export function fromLastSeen(id: string): TrackerUiState | null {
     setup_needed: false,
     ski_area: null,
     auto_track: null,
+    alerts_off: false,
+    limited: false,
   };
 }
 

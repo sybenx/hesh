@@ -232,6 +232,8 @@ describe('tracker config', () => {
       auto_start_from_min: 420, auto_start_move_m: 150, height_recent_s: 420,
       auto_start_from_min: 420, auto_start_move_m: 150,
       motion_accel_hz: 50, motion_gyro_hz: 50, motion_baro_hz: 10, motion_chunk_s: 300, motion_upload: 1, motion_phone_max_mb: 300,
+      move_drift_window_s: 60, move_drift_sigmas: 2, pressure_move_hpa: 0.4, quick_resume_s: 600, quick_resume_motion_n: 3,
+      quick_resume_motion_s: 120, wait_after_close_min: 0,
     });
   });
 

@@ -576,7 +576,143 @@ class TrackerMachineTest {
         assertTrue(m.session.checking)
         repeat(10) { clock.advance(1000); m.onFix(fix()) }
         assertFalse(m.session.checking)
-        assertEquals("after a motion signal the next check stays at the minimum", 30L, m.session.checkGapS)
+        // 0.9.19: the check saw the rider in the same spot, so fidgeting keeps the gap where it was.
+        assertEquals("a motion check that finds no real move keeps the gap", 300L, m.session.checkGapS)
+    }
+
+    // ---------------------------------------------------------------- 0.9.19 reliability
+
+    /** Rough fixes (battery saver, 60-100 m) along a slow run: Riding holds, no false pause. */
+    @Test fun roughFixesThatDriftCountAsMoving() {
+        started()
+        val noise = listOf(0.0, 0.0006, -0.0005, 0.0003, -0.0007, 0.0004)
+        // 3 m/s north, a fix every 6 s at 80 m accuracy, wandering up to 75 m either way.
+        feed(300) { i -> if (i % 6 != 0) null else fix(lat = CLAT - 0.005 + i * 3.0 / 111_000 + noise[(i / 6) % noise.size], acc = 80.0) }
+        assertEquals(TrackerState.RIDING, m.session.state)
+        assertTrue(ports.logs.any { it.startsWith("Rough fixes drifted") })
+    }
+
+    /** The same rough fixes around one spot are no movement: the pause still comes. */
+    @Test fun roughFixesAroundOneSpotStillPause() {
+        started()
+        val noise = listOf(0.0, 0.0006, -0.0005, 0.0003, -0.0007, 0.0004)
+        feed(180) { i -> if (i % 6 != 0) null else fix(lat = CLAT + noise[(i / 6) % noise.size], lon = CLON + noise[(i / 6 + 2) % noise.size], acc = 80.0) }
+        assertEquals(TrackerState.PAUSED, m.session.state)
+    }
+
+    /** A gondola with no usable fixes: the barometer climbing keeps it Riding. */
+    @Test fun barometerClimbCountsAsMovingWhileRiding() {
+        started()
+        var p = 760.0
+        feed(400) { p -= 0.1; m.onPressure(p); null }
+        assertEquals(TrackerState.RIDING, m.session.state)
+        // At the top it steadies: paused once nothing moved for the pause window.
+        feed(200) { m.onPressure(p); null }
+        assertEquals(TrackerState.PAUSED, m.session.state)
+    }
+
+    /** A pause older than quick_resume_s: a barometer change starts a check at once instead of waiting for the next one. */
+    @Test fun barometerChangeWhilePausedStartsACheck() {
+        started(config.copy(tunables = tunables.copy(quickResumeS = 0)))
+        m.onPressure(750.0)
+        feed(125) { fix() }
+        assertEquals(TrackerState.PAUSED, m.session.state)
+        wake(); clock.advance(2000); m.onFix(fix()) // a check in the same spot
+        assertFalse(m.session.checking)
+        clock.advance(5000); m.onPressure(750.1)
+        assertFalse("small changes are weather", m.session.checking)
+        clock.advance(6000); m.onPressure(749.5)
+        assertTrue(m.session.checking)
+        assertTrue(ports.gpsOn)
+        assertEquals(TrackerState.PAUSED, m.session.state)
+        // That check ends with the gap back at the minimum: the barometer moved.
+        clock.advance(tunables.gpsWindowS * 1000L); m.tick()
+        assertEquals(tunables.pausedCheckMinS, m.session.checkGapS)
+    }
+
+    /** A young pause resumes on the barometer at once, but only once until a fix shows movement. */
+    @Test fun youngPauseResumesOnTheBarometerOnce() {
+        m.onPressure(750.0)
+        pausedStill()
+        clock.advance(10_000); m.onPressure(749.5) // on the chair: 4 m up
+        assertEquals(TrackerState.RIDING, m.session.state)
+        assertTrue(m.session.quickResumed)
+        assertTrue(ports.gpsOn)
+        // Only the stairs in the lodge: paused again, and the next stairs only start a check.
+        feed(125) { m.onPressure(749.5); fix() }
+        assertEquals(TrackerState.PAUSED, m.session.state)
+        clock.advance(10_000); m.onPressure(749.0)
+        assertEquals(TrackerState.PAUSED, m.session.state)
+        assertTrue(m.session.checking)
+    }
+
+    @Test fun steadyMotionResumesAYoungPause() {
+        pausedStill()
+        m.onMotion()
+        assertEquals(TrackerState.PAUSED, m.session.state)
+        clock.advance(20_000); m.onMotion()
+        assertEquals(TrackerState.PAUSED, m.session.state)
+        clock.advance(20_000); m.onMotion()
+        assertEquals(TrackerState.RIDING, m.session.state)
+        assertTrue(m.session.quickResumed)
+        // A fix that moves confirms it.
+        feed(20) { i -> fix(lat = CLAT + i * 10.0 / 111_000, spd = 10.0, spdAcc = 1.0) }
+        assertFalse(m.session.quickResumed)
+    }
+
+    @Test fun steadyMotionInAnOldPauseOnlyChecks() {
+        pausedStill()
+        clock.advance((tunables.quickResumeS + 1) * 1000)
+        repeat(3) { clock.advance(20_000); m.onMotion() }
+        assertEquals(TrackerState.PAUSED, m.session.state)
+    }
+
+    /** A motion check that sees a move farther than the fix's own accuracy (but not out of the spot) looks again soon. */
+    @Test fun aRealSmallMoveResetsTheGapButFidgetingDoesNot() {
+        pausedStill()
+        wake(); clock.advance(2000); m.onFix(fix())
+        assertEquals(60L, m.session.checkGapS)
+        clock.advance(31_000); m.onMotion()
+        assertTrue(m.session.checking)
+        repeat(12) { clock.advance(1000); m.onFix(fix(lat = CLAT + 20.0 / 111_000)) } // 20 m over, accuracy 5 m
+        assertEquals(TrackerState.PAUSED, m.session.state)
+        assertFalse(m.session.checking)
+        assertEquals(tunables.pausedCheckMinS, m.session.checkGapS)
+    }
+
+    @Test fun aFixHandedOverTwiceIsRecordedOnce() {
+        started()
+        clock.advance(1000)
+        val f = fix(lat = CLAT + 0.0001)
+        m.onFix(f)
+        m.onFix(f)
+        clock.advance(1000)
+        m.onFix(f)
+        assertEquals(2, ports.recorded.size) // the start fix and this one
+    }
+
+    /** 0.9.19: leaving at 3:50 pm waits only until the lifts close at 4:00, not until every resort's day is over. */
+    @Test fun waitingAfterLeavingEndsWhenTheLiftsClose() {
+        ports.waitAgain = true
+        clock.t = ZonedDateTime.of(today.atTime(15, 40), ZoneId.of(TZ)).toInstant().toEpochMilli()
+        started()
+        feed(301) { i -> fix(lon = farEast + i * 0.00001) }
+        assertEquals(TrackerState.WAITING, m.session.state)
+        val close = ZonedDateTime.of(today.atTime(16, 0), ZoneId.of(TZ)).toInstant().toEpochMilli()
+        assertEquals(close, m.session.waitEndsAt)
+        clock.t = close
+        m.tick()
+        assertEquals(TrackerState.STOPPED, m.session.state)
+        assertEquals(StopReason.DAY_OVER, m.session.stopReason)
+    }
+
+    @Test fun leavingAfterTheLiftsClosedDoesNotWait() {
+        ports.waitAgain = true
+        clock.t = ZonedDateTime.of(today.atTime(16, 10), ZoneId.of(TZ)).toInstant().toEpochMilli()
+        started()
+        feed(301) { i -> fix(lon = farEast + i * 0.00001) }
+        assertEquals(TrackerState.STOPPED, m.session.state)
+        assertEquals(StopReason.BOUNDARY, m.session.stopReason)
     }
 
     @Test fun twoHourLunchNeverStopsTracking() {
@@ -1016,7 +1152,7 @@ class TrackerMachineTest {
 
     /** Review fix 1, lodge side: no fixes but a steady barometer lets the gap grow. */
     @Test fun steadyBarometerLetsNoFixChecksBackOff() {
-        started()
+        started(config.copy(tunables = tunables.copy(quickResumeS = 0)))
         m.onPressure(750.0)
         feed(121) { null }
         wake(); m.onPressure(750.1); clock.advance(tunables.gpsWindowS * 1000); m.tick()
@@ -1109,8 +1245,9 @@ class TrackerMachineTest {
         }
         assertFalse(m.session.checking)
         assertTrue(clock.now() - started >= Rules.MOTION_CHECK_MIN_MS)
-        assertEquals(tunables.pausedCheckMinS, m.session.checkGapS)
-        assertEquals(clock.now() + tunables.pausedCheckMinS * 1000, m.session.nextCheckAt)
+        // 0.9.19: it saw the rider in the same spot, so the gap doubles as after any check.
+        assertEquals(2 * tunables.pausedCheckMinS, m.session.checkGapS)
+        assertEquals(clock.now() + 2 * tunables.pausedCheckMinS * 1000, m.session.nextCheckAt)
         // A check without a motion signal still settles on its first sharp near fix.
         wake()
         clock.advance(1000); m.onFix(fix())

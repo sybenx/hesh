@@ -1017,6 +1017,9 @@ final class TrackerController: NSObject, ObservableObject {
                 guard let self else { return }
                 if let hPa {
                     self.lastPressure = (hPa, Date())
+                    // 0.9.19: the barometer counts as movement while Riding and starts a check while Paused.
+                    let now = nowMs()
+                    if self.machine.pressure(hPa, at: now, now: now) { self.process("barometer") }
                 } else if let message {
                     self.log.add("sensors", "barometer stopped: \(message)")
                     self.altimeter.stopRelativeAltitudeUpdates()

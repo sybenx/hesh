@@ -244,6 +244,16 @@ struct MachineState: Codable, Equatable {
     var batteryStopOffDate: String?
     /// Waiting (0.9.4): a check found the phone away from its lodging, so getting back there ends it.
     var leftLodging = false
+    /// Waiting after leaving a resort (0.9.19): it ends by then, that resort's lifts close plus
+    /// `wait_after_close_min`, if sooner than every resort's day over.
+    var waitCloseAt: Int64?
+    /// Paused (0.9.19): the barometer at the pause or the last check, hPa.
+    var probePressure: Double?
+    /// Paused (0.9.19): the current check saw a fix farther from the pause spot than its own accuracy.
+    var probeStirred = false
+    /// The last resume came from the barometer or steady motion, not a fix (0.9.19): no quick resume
+    /// again until a fix shows movement.
+    var quickResumed = false
 
     init() {}
 
@@ -286,6 +296,10 @@ struct MachineState: Codable, Equatable {
         dwelled = (try? c.decodeIfPresent(Bool.self, forKey: .dwelled)) ?? false
         batteryStopOffDate = try? c.decodeIfPresent(String.self, forKey: .batteryStopOffDate)
         leftLodging = (try? c.decodeIfPresent(Bool.self, forKey: .leftLodging)) ?? false
+        waitCloseAt = try? c.decodeIfPresent(Int64.self, forKey: .waitCloseAt)
+        probePressure = try? c.decodeIfPresent(Double.self, forKey: .probePressure)
+        probeStirred = (try? c.decodeIfPresent(Bool.self, forKey: .probeStirred)) ?? false
+        quickResumed = (try? c.decodeIfPresent(Bool.self, forKey: .quickResumed)) ?? false
     }
 }
 
@@ -327,6 +341,14 @@ struct TrackerMachine {
     /// the app saves it.
     var lodgingBook = LodgingBook()
     private var outbox: [TrackerOutput] = []
+    /// Barometer readings for the last while (0.9.19). Not saved.
+    private var trail = MoveRules.PressureTrail()
+    /// Riding: recent fixes no worse than `record_max_accuracy_m`, for drift (0.9.19). Not saved.
+    private var recent: [Fix] = []
+    /// Paused: recent motion signals, for steady motion (0.9.19). Not saved.
+    private var motionTimes: [Int64] = []
+    /// Riding: the barometer is what counts as movement right now (for the log).
+    private var baroMoving = false
 
     init(state: MachineState = MachineState(), config: TrackerConfig? = nil,
          makeID: @escaping () -> String = { UUID().uuidString.lowercased() }) {
@@ -410,7 +432,7 @@ struct TrackerMachine {
         guard isActive, let t = tunables else { return }
         if s.state == .waiting {
             // The resorts or their closing times may have changed; a shorter check interval applies now.
-            if let since = s.waitingSince, let end = waitingEnd(dayOf: since) { s.dayOverAt = end }
+            if let since = s.waitingSince, let end = waitingEnd(dayOf: since) { s.dayOverAt = capped(end, s.waitCloseAt) }
             if s.window == nil, let last = s.lastProbeEndedAt {
                 let due = last + Int64(t.waitingCheck) * 1000
                 s.nextWindowAt = min(s.nextWindowAt ?? due, due)
@@ -584,10 +606,20 @@ struct TrackerMachine {
     /// it. Not once every resort's day is over. True when it is Waiting now.
     @discardableResult
     mutating func waitAfterLeaving(now: Int64) -> Bool {
-        guard s.state == .stopped, s.stopReason == .boundary, let end = waitingEnd(dayOf: now), end > now else { return false }
+        // 0.9.19: only until the left resort's lifts close, not until every resort's day is over.
+        let closeAt = leftWaitEnd(now: now)
+        guard s.state == .stopped, s.stopReason == .boundary, let all = waitingEnd(dayOf: now),
+              min(all, closeAt ?? all) > now else { return false }
         emit(.log("left \(s.sessionResort?.resort.name ?? "the resort") with auto start on: waiting for the way back up"))
-        enterWaiting(now: now, kind: .waiting)
+        enterWaiting(now: now, kind: .waiting, closeAt: closeAt)
         return true
+    }
+
+    /// Waiting after leaving the session resort (0.9.19) ends at its lifts close plus
+    /// `wait_after_close_min`, on the session's day; nil when that can't be read.
+    func leftWaitEnd(now: Int64) -> Int64? {
+        guard let clock, let r = s.sessionResort, let t = tunables else { return nil }
+        return clock.dayOverAt(dayOf: s.sessionStart ?? now, liftsClose: r.resort.liftsClose, afterMin: t.waitAfterClose)
     }
 
     /// Start anyway (0.8.1), after a battery stop or a START refused for battery: the battery stop
@@ -654,7 +686,22 @@ struct TrackerMachine {
             if c == .motion { s.lastMovementAt = max(s.lastMovementAt ?? now, now) }
         case .paused:
             guard c != .resortArea else { return }
-            s.probeIntervalS = t.pausedCheckMin
+            if c == .motion {
+                // Steady motion (0.9.19): in a young pause, enough signals close together resume Riding.
+                motionTimes.append(now)
+                motionTimes.removeAll { $0 < now - Int64(t.quickResumeMotionWindow) * 1000 }
+                if quickResumeOK(now: now),
+                   MoveRules.steadyMotion(motionTimes, now: now, n: t.quickResumeMotionCount,
+                                          withinMs: Int64(t.quickResumeMotionWindow) * 1000) {
+                    motionTimes.removeAll()
+                    quickResume(now: now, why: "\(t.quickResumeMotionCount) motion signals in \(t.quickResumeMotionWindow) s")
+                    return
+                }
+            } else {
+                // The phone left the pause spot by iOS's own reckoning: look often again. A motion
+                // signal alone leaves the gap alone (0.9.19): fidgeting keeps it doubling.
+                s.probeIntervalS = t.pausedCheckMin
+            }
             guard s.window == nil else { return }
             // Motion checks are spaced at least half of paused_check_min_s apart (15 s by default).
             let earliest = c == .motion ? (s.lastProbeEndedAt ?? 0) + Int64(t.pausedCheckMin) * 500 : now
@@ -666,6 +713,71 @@ struct TrackerMachine {
         default:
             break
         }
+    }
+
+    /// A barometer reading in hPa taken at `at` (0.9.19). While Riding a change of
+    /// `pressure_move_hpa` over `move_drift_window_s` counts as movement (a gondola with poor fixes);
+    /// while Paused a change since the last check starts one at once, and in a young pause resumes
+    /// Riding. True when the app should act on the outputs (a check opened, a state changed).
+    @discardableResult
+    mutating func pressure(_ hPa: Double, at: Int64, now: Int64) -> Bool {
+        guard hPa > 0, hPa.isFinite else { return false }
+        trail.add(at, hPa)
+        guard isTracking, let t = tunables else { return false }
+        switch s.state {
+        case .riding:
+            let moved = (trail.change(Int64(t.moveDriftWindow) * 1000) ?? 0) >= t.pressureMove
+            if moved != baroMoving {
+                baroMoving = moved
+                emit(.log(moved ? "barometer moving: counts as moving" : "barometer steady"))
+            }
+            if moved { s.lastMovementAt = max(s.lastMovementAt ?? now, now) }
+            return false
+        case .paused:
+            guard let cur = trail.now else { return false }
+            guard let ref = s.probePressure else {
+                s.probePressure = cur
+                return false
+            }
+            guard abs(cur - ref) >= t.pressureMove else { return false }
+            if quickResumeOK(now: now) {
+                quickResume(now: now, why: String(format: "the barometer moved %.1f hPa", cur - ref))
+                return true
+            }
+            guard s.window == nil else { return false }
+            emit(.log("barometer moved while paused: checking now"))
+            openWindow(.probe, now: now)
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// A pause young enough (`quick_resume_s`) to resume without a fix, and the last resume was not
+    /// such a one (0.9.19).
+    private func quickResumeOK(now: Int64) -> Bool {
+        guard s.state == .paused, let t = tunables, t.quickResume > 0, !s.quickResumed,
+              s.note?.kind == .still, let since = s.note?.t else { return false }
+        return now - since <= Int64(t.quickResume) * 1000
+    }
+
+    private mutating func quickResume(now: Int64, why: String) {
+        let prev = s.state
+        emit(.log("quick resume: \(why)"))
+        s.state = .riding
+        s.window = nil
+        s.nextWindowAt = nil
+        s.probeIntervalS = nil
+        s.lastProbeEndedAt = nil
+        s.lastMovementAt = now
+        s.quickResumed = true
+        s.probeStirred = false
+        recent.removeAll()
+        s.note = TransitionNote(kind: .moved, t: now)
+        emit(.transition(from: prev, to: .riding, note: s.note!))
+        emit(.event(stateEvent(t: now)))
+        sendPing(now)
+        if sampling { s.nextWindowAt = now }
     }
 
     mutating func battery(_ b: BatteryReading, now: Int64) {
@@ -812,7 +924,7 @@ struct TrackerMachine {
 
     // MARK: - Waiting (0.8.0)
 
-    private mutating func enterWaiting(now: Int64, kind: TransitionNote.Kind, meters: Double? = nil) {
+    private mutating func enterWaiting(now: Int64, kind: TransitionNote.Kind, meters: Double? = nil, closeAt: Int64? = nil) {
         guard let t = tunables else { return }
         let prev = s.state
         let left = s.sessionResort
@@ -822,7 +934,8 @@ struct TrackerMachine {
         if isActive { n.fault = s.fault }
         n.state = .waiting
         n.waitingSince = now
-        n.dayOverAt = waitingEnd(dayOf: now) ?? s.dayOverAt
+        n.waitCloseAt = closeAt
+        n.dayOverAt = capped(waitingEnd(dayOf: now) ?? s.dayOverAt, closeAt)
         n.lowPower = lowPower(for: s.battery)
         n.lastProbeEndedAt = now
         n.nextWindowAt = now + Int64(t.waitingCheck) * 1000
@@ -839,6 +952,11 @@ struct TrackerMachine {
         }
         sendPing(now)
         if kind == .droveBy { emit(.leftResort(left)) }
+    }
+
+    private func capped(_ end: Int64?, _ closeAt: Int64?) -> Int64? {
+        guard let closeAt else { return end }
+        return end.map { min($0, closeAt) } ?? closeAt
     }
 
     private mutating func waitingTick(_ now: Int64) {
@@ -1027,16 +1145,33 @@ struct TrackerMachine {
             let due = s.lastRecordedT.map { f.t - $0 >= effectiveIntervalMs - Mechanics.recordToleranceMs } ?? true
             if due { record(f) }
         }
+        var movedNow = false
         if acc <= t.outsideMinAccuracyM {
             if let a = s.anchor {
                 if movement(from: a, to: f) != nil {
                     s.anchor = f
-                    s.lastMovementAt = max(s.lastMovementAt ?? now, now)
+                    movedNow = true
                 }
             } else {
                 s.anchor = f
             }
             s.lastUsable = f
+        }
+        // Rough fixes count too, by their drift over `move_drift_window_s` (0.9.19).
+        let windowMs = Int64(t.moveDriftWindow) * 1000
+        if acc <= t.recordMaxAccuracy {
+            recent.append(f)
+            recent.removeAll { $0.t <= f.t - windowMs }
+        }
+        // Only on rough fixes: good ones have the rule above, and drift would hold a stop up by half the window.
+        if !movedNow, acc > t.outsideMinAccuracyM, let d = MoveRules.drift(recent, windowMs: windowMs, sigmas: t.moveDriftSigma,
+                                              floorM: t.moveRadius, maxAccM: t.recordMaxAccuracy) {
+            if now - (s.lastMovementAt ?? 0) > 10_000 { emit(.log("rough fixes drifted \(Int(d)) m: counts as moving")) }
+            movedNow = true
+        }
+        if movedNow {
+            s.lastMovementAt = max(s.lastMovementAt ?? now, now)
+            s.quickResumed = false
         }
         maybePing(now)
         checkStill(now)
@@ -1104,7 +1239,13 @@ struct TrackerMachine {
         if mayBeDriveBy {
             emit(.log("left \(s.sessionResort?.resort.name ?? "the resort") before a lift ride, "
                       + "\(s.dwellMs / 60_000) min there: waiting again"))
-            enterWaiting(now: now, kind: .droveBy, meters: meters)
+            let closeAt = leftWaitEnd(now: now)
+            if let closeAt, closeAt <= now {
+                emit(.log("left \(s.sessionResort?.resort.name ?? "the resort") after its lifts closed: not waiting for another resort"))
+                enterStopped(.dayOver, now: now, at: now)
+                return
+            }
+            enterWaiting(now: now, kind: .droveBy, meters: meters, closeAt: closeAt)
         } else {
             enterStopped(.boundary, now: now, at: now, meters: meters)
         }
@@ -1121,6 +1262,10 @@ struct TrackerMachine {
         s.probeIntervalS = t.pausedCheckMin
         s.nextWindowAt = now + Int64(t.pausedCheckMin) * 1000
         s.lastProbeEndedAt = now
+        s.probePressure = trail.now
+        s.probeStirred = false
+        motionTimes.removeAll()
+        baroMoving = false
         s.note = TransitionNote(kind: .still, t: now, seconds: Int(stillMs / 1000))
         emit(.transition(from: prev, to: .paused, note: s.note!))
         emit(.event(stateEvent(t: now)))
@@ -1130,6 +1275,8 @@ struct TrackerMachine {
     private mutating func pausedFix(_ f: Fix, now: Int64) {
         guard let t = tunables, var w = s.window, w.purpose == .probe, f.t >= w.openedAt else { return }
         let acc = f.acc ?? .infinity
+        // 0.9.19: farther from the pause spot than the fix's own accuracy is a real move, not fidgeting.
+        if acc <= t.outsideMinAccuracyM, let a = s.anchor, Geo.distance(a, f) > acc { s.probeStirred = true }
         if acc <= t.goodFixAccuracy {
             finishProbe(f, now: now)
         } else if acc <= t.outsideMinAccuracyM, acc < (w.best?.acc ?? .infinity) {
@@ -1157,11 +1304,17 @@ struct TrackerMachine {
             }
         }
         let cur = s.probeIntervalS ?? t.pausedCheckMin
-        let next = min(max(cur * 2, t.pausedCheckMin), t.pausedCheckMax)
+        // 0.9.19: back to the minimum only for a real move or the barometer; fidgeting keeps doubling.
+        let pNow = trail.now
+        let climbing = pNow.flatMap { p in s.probePressure.map { abs(p - $0) >= t.pressureMove } } ?? false
+        let stirred = s.probeStirred || climbing
+        let next = stirred ? t.pausedCheckMin : min(max(cur * 2, t.pausedCheckMin), t.pausedCheckMax)
         s.probeIntervalS = next
         s.nextWindowAt = now + Int64(next) * 1000
+        s.probeStirred = false
+        if let pNow { s.probePressure = pNow }
         let seen = f.map { "±\(Int($0.acc ?? -1)) m fix" } ?? "no good fix"
-        emit(.log("GPS check: \(seen), no movement; next in \(next) s"))
+        emit(.log("GPS check: \(seen), no movement\(climbing ? ", barometer moved" : stirred ? ", moved a little" : ""); next in \(next) s"))
         // Contract 0.3.0: a live ping after each check, so the map knows the phone is alive.
         sendPing(now)
     }
@@ -1177,6 +1330,9 @@ struct TrackerMachine {
         s.lastMovementAt = now
         s.anchor = f
         s.lastUsable = f
+        s.quickResumed = false
+        s.probeStirred = false
+        recent.removeAll()
         s.note = TransitionNote(kind: .moved, t: now, meters: evidence.meters, speed: evidence.speed)
         emit(.transition(from: prev, to: .riding, note: s.note!))
         emit(.event(stateEvent(t: now)))

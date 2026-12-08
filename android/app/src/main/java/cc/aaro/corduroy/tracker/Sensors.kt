@@ -175,25 +175,49 @@ class MotionDetector(context: Context, private val onMove: () -> Unit) {
 }
 
 /** Latest barometer reading in hPa, while GPS is on. [onReading] gets at most one value per second. */
-class Barometer(context: Context, private val onReading: (Double) -> Unit = {}) : SensorEventListener {
+/**
+ * The barometer. [onReading] gets each reading's wall-clock time (UTC ms) and
+ * hPa, at most one a second by the sensor's own clock, so a batch delivered
+ * at once still arrives with the times it was taken.
+ */
+class Barometer(context: Context, private val onReading: (Long, Double) -> Unit = { _, _ -> }) : SensorEventListener {
     private val sm = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val sensor: Sensor? = sm.getDefaultSensor(Sensor.TYPE_PRESSURE)
-    private var on = false
+    /** The wake-up kind, where the phone has one: it may wake the phone to hand over its readings. */
+    private val waking: Sensor? = sm.getDefaultSensor(Sensor.TYPE_PRESSURE, true)
+    private var on: Sensor? = null
+    private var onLatencyS = -1
     @Volatile private var value: Double? = null
     @Volatile private var at = 0L
     @Volatile private var latest: PressureReading? = null
 
     val present: Boolean get() = sensor != null
 
-    fun start() {
-        if (on || sensor == null) return
-        on = sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+    /**
+     * Start, or switch how it runs. With [wakeEveryS] above 0 (Paused, the
+     * phone asleep between checks) it batches a reading a second and wakes the
+     * phone at most that often to hand them over (contract 0.9.19: a gondola
+     * ride starts a check); without a wake-up barometer, readings come when
+     * the phone is awake anyway. 0: the usual stream.
+     */
+    fun start(wakeEveryS: Int = 0) {
+        val s = (if (wakeEveryS > 0) waking ?: sensor else sensor) ?: return
+        if (on === s && onLatencyS == wakeEveryS) return
+        if (on != null) sm.unregisterListener(this)
+        val ok = if (wakeEveryS > 0) {
+            sm.registerListener(this, s, 1_000_000, wakeEveryS * 1_000_000)
+        } else {
+            sm.registerListener(this, s, SensorManager.SENSOR_DELAY_NORMAL)
+        }
+        on = if (ok) s else null
+        onLatencyS = if (ok) wakeEveryS else -1
     }
 
     fun stop() {
-        if (!on) return
+        if (on == null) return
         sm.unregisterListener(this)
-        on = false
+        on = null
+        onLatencyS = -1
     }
 
     /** Null when there is no barometer or no reading in the last 10 s. */
@@ -202,17 +226,19 @@ class Barometer(context: Context, private val onReading: (Double) -> Unit = {}) 
     /** The latest reading with its wall-clock time, however old; [LivePing.withPressure] decides. */
     fun latest(): PressureReading? = latest
 
-    private var reportedAt = 0L
+    private var reportedNs = 0L
 
     override fun onSensorChanged(e: SensorEvent) {
         val v = e.values[0].toDouble()
         if (v > 0) {
+            val ageMs = ((SystemClock.elapsedRealtimeNanos() - e.timestamp) / 1_000_000).coerceIn(0, 10 * 60_000L)
+            val wall = System.currentTimeMillis() - ageMs
             value = v
-            at = SystemClock.elapsedRealtime()
-            latest = PressureReading(System.currentTimeMillis(), v)
-            if (at - reportedAt >= 1000) {
-                reportedAt = at
-                onReading(v)
+            at = SystemClock.elapsedRealtime() - ageMs
+            latest = PressureReading(wall, v)
+            if (e.timestamp - reportedNs >= 1_000_000_000L || e.timestamp < reportedNs) {
+                reportedNs = e.timestamp
+                onReading(wall, v)
             }
         }
     }

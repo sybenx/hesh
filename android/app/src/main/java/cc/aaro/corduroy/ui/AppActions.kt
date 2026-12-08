@@ -57,6 +57,8 @@ fun trackerUiJson(c: Context, prefs: Prefs): String {
             lastAliveAt = prefs.lastAliveAt,
             skiArea = TrackHere.offer.value?.let { it.skiAreaId to it.name },
             autoTrack = cc.aaro.corduroy.tracker.AutoTrack.enabled(c) && !cc.aaro.corduroy.tracker.AutoTrack.quietToday(c),
+            alertsOff = !SetupChecks.notifications(c),
+            limited = !SetupChecks.keepRunning(c),
         ),
     ).toString()
 }

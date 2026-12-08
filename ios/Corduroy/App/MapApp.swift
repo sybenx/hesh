@@ -264,7 +264,8 @@ final class MapApp: NSObject, ObservableObject {
             starting: t.starting, startingSince: startingSince, refusal: refusal, battery: t.battery,
             locationOn: t.locationServicesEnabled,
             locationAllowed: SetupChecks.canStart(t) && t.preciseLocation,
-            setupNeeded: SetupChecks.needed(services), skiArea: area, autoTrack: t.autoStarts)
+            setupNeeded: SetupChecks.needed(services), skiArea: area, autoTrack: t.autoStarts,
+            alertsOff: !SetupChecks.notifications(services.notifier), limited: !SetupChecks.keepRunning(t))
         return TrackerUi.string(input)
     }
 

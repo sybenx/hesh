@@ -131,6 +131,15 @@ struct Tunables: Codable, Equatable {
     var motionChunkS: Int?
     var motionUpload: Int?
     var motionPhoneMaxMb: Int?
+    // Optional in the contract (0.9.19): rough fixes and the barometer as movement, quick resume,
+    // waiting after leaving.
+    var moveDriftWindowS: Int?
+    var moveDriftSigmas: Double?
+    var pressureMoveHpa: Double?
+    var quickResumeS: Int?
+    var quickResumeMotionN: Int?
+    var quickResumeMotionS: Int?
+    var waitAfterCloseMin: Int?
 
     enum CodingKeys: String, CodingKey {
         case fixIntervalMs = "fix_interval_ms"
@@ -183,6 +192,13 @@ struct Tunables: Codable, Equatable {
         case motionChunkS = "motion_chunk_s"
         case motionUpload = "motion_upload"
         case motionPhoneMaxMb = "motion_phone_max_mb"
+        case moveDriftWindowS = "move_drift_window_s"
+        case moveDriftSigmas = "move_drift_sigmas"
+        case pressureMoveHpa = "pressure_move_hpa"
+        case quickResumeS = "quick_resume_s"
+        case quickResumeMotionN = "quick_resume_motion_n"
+        case quickResumeMotionS = "quick_resume_motion_s"
+        case waitAfterCloseMin = "wait_after_close_min"
     }
 }
 
@@ -219,6 +235,13 @@ enum TunableDefaults {
     static let awayRoadSpeedMps = 20.0
     static let awayNearKm = 3.0
     static let heightRecentS = 420
+    static let moveDriftWindowS = 60
+    static let moveDriftSigmas = 2.0
+    static let pressureMoveHpa = 0.4
+    static let quickResumeS = 600
+    static let quickResumeMotionN = 3
+    static let quickResumeMotionS = 120
+    static let waitAfterCloseMin = 0
 }
 
 extension Tunables {
@@ -251,6 +274,13 @@ extension Tunables {
     var awayNearKm: Double { max(0, awayNearKmV ?? TunableDefaults.awayNearKm) }
     var autoStartMove: Double { max(100, autoStartMoveM ?? TunableDefaults.autoStartMoveM) }
     var heightRecent: Int { max(1, heightRecentS ?? TunableDefaults.heightRecentS) }
+    var moveDriftWindow: Int { max(10, moveDriftWindowS ?? TunableDefaults.moveDriftWindowS) }
+    var moveDriftSigma: Double { max(0, moveDriftSigmas ?? TunableDefaults.moveDriftSigmas) }
+    var pressureMove: Double { (pressureMoveHpa ?? 0) > 0 ? pressureMoveHpa! : TunableDefaults.pressureMoveHpa }
+    var quickResume: Int { max(0, quickResumeS ?? TunableDefaults.quickResumeS) }
+    var quickResumeMotionCount: Int { max(1, quickResumeMotionN ?? TunableDefaults.quickResumeMotionN) }
+    var quickResumeMotionWindow: Int { max(1, quickResumeMotionS ?? TunableDefaults.quickResumeMotionS) }
+    var waitAfterClose: Int { max(0, waitAfterCloseMin ?? TunableDefaults.waitAfterCloseMin) }
 
     /// What the jump detector needs, from the server where it says so.
     var jumpSettings: JumpDetector.Settings {
