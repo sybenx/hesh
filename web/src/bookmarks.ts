@@ -107,7 +107,9 @@ export function drawBookmarks() {
       el.className = `bpin${justDropped === e.id ? ' is-new' : ''}`;
       el.innerHTML = '<span><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h12v17l-6-4.2-6 4.2z"/></svg></span><i></i>';
       el.addEventListener('click', (ev) => { ev.stopPropagation(); replayBookmark(e); });
-      const marker = new PlainMarker({ element: el, anchor: 'bottom' }).setLngLat([pos.lon, pos.lat]).addTo(map);
+      // Raised by half a rider's dot (styles.css .rdot, 34 px), so a pin stands
+      // just above the dot of whoever is still there instead of covering it.
+      const marker = new PlainMarker({ element: el, anchor: 'bottom', offset: [0, -15] }).setLngLat([pos.lon, pos.lat]).addTo(map);
       marker.getElement().style.zIndex = '1';
       pin = { marker, el, key: '' };
       pins.set(e.id, pin);
