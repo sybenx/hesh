@@ -222,27 +222,38 @@ export const state: State = {
   tailRev: 0,
 };
 
-type Listener = () => void;
+/** Told after every change, once a frame at most. `clockOnly`: nothing but
+ *  the replay time moved since last time (a playing replay, every frame). */
+type Listener = (clockOnly: boolean) => void;
 const listeners = new Set<Listener>();
 let scheduled = false;
+let clockOnly = true;
 
 export function subscribe(f: Listener): () => void {
   listeners.add(f);
   return () => listeners.delete(f);
 }
 
-export function changed() {
+function flushSoon() {
   if (scheduled) return;
   scheduled = true;
   requestAnimationFrame(() => {
     scheduled = false;
-    listeners.forEach((f) => f());
+    const onlyClock = clockOnly;
+    clockOnly = true;
+    listeners.forEach((f) => f(onlyClock));
   });
+}
+
+export function changed() {
+  clockOnly = false;
+  flushSoon();
 }
 
 export function update(patch: Partial<State>) {
   Object.assign(state, patch);
-  changed();
+  for (const k in patch) if (k !== 'viewTime') { clockOnly = false; break; }
+  flushSoon();
 }
 
 export const serverNow = () => Date.now() + state.clockSkew;

@@ -27,7 +27,7 @@ export function startMap() {
   let lastRev = -1;
   let lastTail = -1;
   let lastTv = state.tv;
-  subscribe(() => {
+  subscribe((clockOnly) => {
     if (state.tv !== lastTv) { lastTv = state.tv; measure(); }
     setStatusShown(map, isToday());
     if (state.tracksRev !== lastRev) {
@@ -45,7 +45,10 @@ export function startMap() {
     autoFollow();
     applyFollow();
     drawLiveEdge();
-    measure();
+    // The cards keep their size while only the time moves (ResizeObserver
+    // catches the rest): measuring them every frame of a replay forced a layout.
+    if (clockOnly) keepSelectedInView();
+    else measure();
     if (!glideRaf && gliding()) glideRaf = requestAnimationFrame(glideTick);
   });
 

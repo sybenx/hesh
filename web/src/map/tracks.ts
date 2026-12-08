@@ -171,6 +171,10 @@ export function drawLiveEdge() {
 let lastT = NaN;
 /** The time the edge was last drawn up to. */
 let lastEdgeT = NaN;
+/** How often a playing replay redraws the line to the dot (ms). */
+const EDGE_EVERY_MS = 50;
+let edgeAt = 0;
+let edgeTimer: number | null = null;
 /** The map's own edge line has something on it. */
 let edgeOnMap = true;
 
@@ -322,7 +326,15 @@ export function updateTrackTime() {
       filterTimer = window.setTimeout(() => { filterTimer = null; applyFilters(lastT); }, 250 - since);
     }
   }
-  if (T !== lastEdgeT) {
+  // Playing, the line to the dot is redrawn 20 times a second, not every
+  // frame: each redraw goes through the map's worker, and every frame cost
+  // a quarter of a phone's time. The dot covers the few pixels between.
+  const now = performance.now();
+  const edgeWaits = T !== lastEdgeT && state.playing && !live && now - edgeAt < EDGE_EVERY_MS;
+  if (edgeWaits) edgeTimer ??= window.setTimeout(() => { edgeTimer = null; updateTrackTime(); }, EDGE_EVERY_MS - (now - edgeAt));
+  if (T !== lastEdgeT && !edgeWaits) {
+    edgeAt = now;
+    if (edgeTimer !== null) { clearTimeout(edgeTimer); edgeTimer = null; }
     lastEdgeT = T;
     const edge: GeoJSON.Feature[] = [];
     if (!live) {
