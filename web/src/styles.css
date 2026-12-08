@@ -888,6 +888,9 @@ button.ev-who:active { background: var(--press); }
 
 /* The two sliders: the whole day, then one stretch of it. */
 .day-bar { position: relative; margin: 2px 0 0; }
+/* Over everyone's rows: lined up with their day, past the names (.ev's --ev-label). */
+.day-bar.over-rows { margin-left: 64px; }
+.day-bar.over-rows + .ev { margin-top: 0; }
 .day-marks { position: relative; height: 20px; margin: 0 0 -6px; }
 .day-mark { position: absolute; top: 0; width: 18px; height: 18px; margin-left: -9px; padding: 0; display: grid; place-items: center; border-radius: 50%; color: var(--text); background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); z-index: 1; }
 /* A finger-sized target around the small mark. */
@@ -909,7 +912,7 @@ button.ev-who:active { background: var(--press); }
 .tl-bar .round { width: 32px; height: 32px; margin-top: 4px; }
 .tl-step:disabled { opacity: 0.35; }
 .stretch-slider .slider-track { background: rgba(20, 26, 36, 0.13); }
-.stretch-slider.is-run .slider-fill { background: var(--c); }
+.stretch-slider.is-mine .slider-fill { background: var(--c); }
 .tl-stretch-ends { display: flex; align-items: baseline; gap: 8px; margin: -4px 38px 2px; font-size: var(--fs-caption); color: var(--muted); font-variant-numeric: tabular-nums; }
 .tl-stretch-ends span { flex: none; }
 .tl-stretch-ends span:last-child { margin-left: auto; }

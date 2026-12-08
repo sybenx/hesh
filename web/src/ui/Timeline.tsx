@@ -7,8 +7,9 @@
 // - under it, one stretch at a time (a run, a lift ride, a walk, a stop or a
 //   break), so a finger's width is seconds. Pushing on past either end moves
 //   to the next or previous stretch; the arrows jump run to run.
-// Everyone: under the sliders one row per rider with their whole day, an
-// overview to tap (a run there opens that rider at that run). One person
+// Everyone: the day slider sits over one row per rider with their whole day
+// (lined up with it), an overview to tap (a run there opens that rider at
+// that run), and the stretch slider comes under the rows. One person
 // (the rider tapped, state.selected): their day drawn in the top slider, and
 // a line saying what they're doing at the time shown ("Run 7 · Whiskey Jack,
 // lap 2", "Waiting for Avanti · 5 min").
@@ -188,10 +189,11 @@ function spaced(marks: StripMark[], gap: number): StripMark[] {
 /**
  * The whole day as a slider with a knob, the day's marks over it. `list`:
  * one rider's day drawn in the track (else a plain bar filled up to the
- * knob); `win`: the lower slider's stretch, outlined.
+ * knob); `win`: the lower slider's stretch, outlined. `rows`: everyone's rows
+ * are right under it, so it lines up with their day, past the names.
  */
-function DayBar({ lo, hi, T, marks, list, win, onSet }: {
-  lo: number; hi: number; T: number; marks: StripMark[]; list: Piece[] | null;
+function DayBar({ lo, hi, T, marks, list, win, onSet, rows = false }: {
+  lo: number; hi: number; T: number; marks: StripMark[]; list: Piece[] | null; rows?: boolean;
   win: [number, number] | null; onSet: (t: number) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -239,7 +241,7 @@ function DayBar({ lo, hi, T, marks, list, win, onSet }: {
   };
   const f = x(T);
   return (
-    <div class="day-bar">
+    <div class={`day-bar${rows ? ' over-rows' : ''}`}>
       {top}
       <div class={`slider day-slider${drag ? ' is-drag' : ''}`} ref={ref} role="slider" tabIndex={0}
         aria-label="The whole day" aria-valuemin={lo} aria-valuemax={hi} aria-valuenow={T} aria-valuetext={fmt.clock(T)}
@@ -270,8 +272,8 @@ function winAt(list: Stretch[], T: number, lo: number, hi: number): Win {
  * run. Within the stretch the knob moves by how far the finger slid, so
  * pushing on past an end turns to the next or previous stretch.
  */
-function StretchBar({ win, T, at, onSet, run, prev, next, onPrev, onNext, center, endWord }: {
-  win: Win; T: number; at: (t: number) => Win; onSet: (t: number) => void; run: boolean;
+function StretchBar({ win, T, at, onSet, mine, prev, next, onPrev, onNext, center, endWord }: {
+  win: Win; T: number; at: (t: number) => Win; onSet: (t: number) => void; mine: boolean;
   prev: boolean; next: boolean; onPrev: () => void; onNext: () => void;
   center: string | null; endWord: string | null;
 }) {
@@ -316,7 +318,7 @@ function StretchBar({ win, T, at, onSet, run, prev, next, onPrev, onNext, center
     <div class="tl-stretch">
       <div class="tl-bar">
         <button type="button" class="round tl-step" aria-label="Previous run" disabled={!prev} onClick={onPrev}><IconChevron dir="left" /></button>
-        <div class={`slider stretch-slider${drag ? ' is-drag' : ''}${run ? ' is-run' : ''}`} ref={ref} role="slider" tabIndex={0}
+        <div class={`slider stretch-slider${drag ? ' is-drag' : ''}${mine ? ' is-mine' : ''}`} ref={ref} role="slider" tabIndex={0}
           aria-label="This part of the day" aria-valuemin={win.a} aria-valuemax={win.b} aria-valuenow={T} aria-valuetext={fmt.clockSec(T)}
           onPointerDown={down} onPointerMove={(e) => { if (g.current.on) slide(e.clientX); }} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
           <div class="slider-track"><div class="slider-fill" style={{ width: `${(f * 100).toFixed(2)}%` }} /></div>
@@ -358,21 +360,26 @@ function captionOf(id: string, T: number): { title: string; sub: string | null; 
     case 'walk': return { title: `Walking · ${dur}`, sub: null, diff: undefined };
     case 'hop': return { title: `Hopping across the flats · ${dur}`, sub: null, diff: undefined };
     case 'wait': {
-      // A short wait right before a lift is its line.
-      const q = list[list.indexOf(p) + 1];
-      const lift = q && q.kind === 'lift' && q.start <= p.end ? q.seg?.name : null;
-      return { title: lift ? `Waiting for ${lift} · ${dur}` : `Waiting · ${dur}`, sub: null, diff: undefined };
+      const lift = liftAfter(id, p);
+      return { title: lift ? `Waiting for ${lift} · ${dur}` : `Stopped · ${dur}`, sub: null, diff: undefined };
     }
     default: return { title: `Break · ${dur}`, sub: null, diff: undefined };
   }
 }
 
-/** "Ben and Theo", "You, Ben and Theo", "4 people". */
+/** A short stop right before a lift is its line: that lift's name, else null. */
+function liftAfter(id: string, p: Piece): string | null {
+  const list = piecesOf(id);
+  const q = list[list.indexOf(p) + 1];
+  return q && q.kind === 'lift' && q.start <= p.end ? q.seg?.name ?? null : null;
+}
+
+/** "Ben", "Ben and Theo", "3 people" (three names don't fit between the stretch's two times). */
 function names(ids: string[]): string {
   const me = state.me?.rider.id;
   const n = ids.map((id) => (id === me ? 'You' : state.riders.get(id)?.name ?? 'Someone'));
-  if (n.length > 3) return `${n.length} people`;
-  return n.length < 2 ? n[0] ?? '' : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
+  if (n.length > 2) return `${n.length} people`;
+  return n.join(' and ');
 }
 
 /** Everyone at T, under the lower slider: "Ben · Run 3 · South Look Ma", "Ben and DUNK skiing", "Nobody skiing · 48 min". */
@@ -394,7 +401,10 @@ function everyoneLine(T: number, win: Win): string | null {
       return lift && who.every((w) => w.p.seg?.name === lift) ? `${names(ids)} on ${lift}` : `${names(ids)} on lifts`;
     }
     case 'walk': case 'hop': return `${names(ids)} walking`;
-    case 'wait': return `${names(ids)} waiting`;
+    case 'wait': {
+      const lift = liftAfter(who[0].id, who[0].p);
+      return lift && who.every((w) => liftAfter(w.id, w.p) === lift) ? `${names(ids)} waiting for ${lift}` : `${names(ids)} stopped`;
+    }
     default: return null;
   }
 }
@@ -443,8 +453,8 @@ function OnePerson({ id, lo, hi, hiNow, T, today }: { id: string; lo: number; hi
         <span class="one-clock">{fmt.clock(T)}</span>
         <button type="button" class="icon-btn" aria-label="Back to everyone" onClick={closeRider}><IconClose size={18} /></button>
       </div>
-      <DayBar lo={lo} hi={hi} T={T} marks={marks} list={list} win={[win.a, win.b]} onSet={put} />
-      <StretchBar win={win} T={T} at={at} onSet={put} run={win.kind === 'run'}
+      <DayBar lo={lo} hi={hi} T={T} marks={marks} list={list} win={win.kind ? [win.a, win.b] : null} onSet={put} />
+      <StretchBar win={win} T={T} at={at} onSet={put} mine
         prev={!!prev} next={!!next} onPrev={() => prev && showStretch(id, prev)} onNext={() => next && showStretch(id, next)}
         center={null} endWord={today && win.b >= hiNow ? 'Now' : null} />
       <div class="one-cap">
@@ -525,11 +535,12 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
       )}
       {back && win && (
         <>
-          <DayBar lo={lo} hi={hi} T={T} marks={dayMarks(lo, hi)} list={null} win={null} onSet={put} />
-          <StretchBar win={win} T={T} at={at} onSet={put} run={false}
+          {/* The whole day over everyone's rows (lined up with them), then the stretch the rows outline. */}
+          <DayBar lo={lo} hi={hi} T={T} marks={dayMarks(lo, hi)} list={null} win={null} onSet={put} rows />
+          <Everyone lo={lo} hi={hi} T={T} win={win.kind ? [win.a, win.b] : null} onPick={pickRow} />
+          <StretchBar win={win} T={T} at={at} onSet={put} mine={false}
             prev={!!prev} next={!!next} onPrev={() => jump(prev)} onNext={() => jump(next)}
             center={everyoneLine(T, win)} endWord={today && win.b >= hiNow ? 'Now' : null} />
-          <Everyone lo={lo} hi={hi} T={T} win={[win.a, win.b]} onPick={pickRow} />
         </>
       )}
     </div>
