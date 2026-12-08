@@ -61,7 +61,7 @@ export interface ProcEvent { t: number; type: 'jump' | 'state'; airtime_ms?: num
 export interface ResortFeatures {
   runs: GeoJSON.FeatureCollection;
   lifts: GeoJSON.FeatureCollection;
-  /** Building footprints on the mountain (lodges): on foot inside one is part of the break, not a walk (contract 0.9.16). */
+  /** Building footprints on the mountain (lodges): on foot inside one is part of the break, not a walk (contract 0.9.17). */
   buildings?: GeoJSON.FeatureCollection;
 }
 export interface ProcTrail { osm_id: string | null; name: string | null; difficulty: string | null; start: number }
@@ -76,9 +76,9 @@ export interface ProcSegment {
   vertical_m: number;
   distance_m: number;
   top_speed_mps: number;
-  /** Runs only (contract 0.9.16): the trails it went down, in order. */
+  /** Runs only (contract 0.9.17): the trails it went down, in order. */
   trails?: ProcTrail[];
-  /** Runs only (contract 0.9.16): stops partway down. */
+  /** Runs only (contract 0.9.17): stops partway down. */
   stops?: ProcStop[];
 }
 export interface ProcStats { vertical_m: number; distance_m: number; top_speed_mps: number; run_count: number; named_runs: string[]; biggest_air_ms: number | null }
@@ -95,7 +95,7 @@ export interface ProcOptions {
  * 2: moments (contract 0.9.8): found for every day when it is processed.
  * 3: gondola rides down while the line slows now and then, or with a minute
  *    of Wi-Fi or cell fixes, are lift rides (were runs on the piste below).
- * 4: contract 0.9.16: runs list their trails and stops; beginner laps are
+ * 4: contract 0.9.17: runs list their trails and stops; beginner laps are
  *    runs; short walks and skates show; no walking inside buildings.
  */
 export const PROCESSING_VERSION = 4;
@@ -334,7 +334,7 @@ function toSegments(g: Grid, fixes: Fix[], alts: Float64Array, segs: CellSeg[], 
           osm = m.piste.osmId;
           difficulty = m.piste.difficulty;
           trails = m.trails.map((t, i) => ({ osm_id: t.piste.osmId, name: t.piste.name, difficulty: t.piste.difficulty, start: i === 0 ? s.start : Math.max(s.start, Math.min(s.end, snap(fixes, g.tc[t.k]))) }));
-          // Named for every trail it went down, in order (0.9.16).
+          // Named for every trail it went down, in order (0.9.17).
           const names: string[] = [];
           for (const t of trails) if (t.name && !names.includes(t.name)) names.push(t.name);
           name = names.length ? names.join(', then ') : m.piste.name;
@@ -404,7 +404,7 @@ function dayStats(segments: ProcSegment[], events: ProcEvent[]): ProcStats {
     st.vertical_m += s.vertical_m;
     st.distance_m += s.distance_m;
     st.top_speed_mps = Math.max(st.top_speed_mps, s.top_speed_mps);
-    // Each trail by name, in the order first skied (0.9.16).
+    // Each trail by name, in the order first skied (0.9.17).
     const names = s.trails?.length ? s.trails.map((t) => t.name) : [s.name];
     for (const n of names) if (n && !st.named_runs.includes(n)) st.named_runs.push(n);
   }

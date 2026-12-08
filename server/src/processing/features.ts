@@ -36,7 +36,7 @@ export interface Features {
   pistes: Piste[];
   segIndex: GridIndex<SegRef>;
   areaIndex: GridIndex<{ piste: number; poly: Polygon }>;
-  /** Building footprints (contract 0.9.16). */
+  /** Building footprints (contract 0.9.17). */
   buildings: Polygon[];
   buildingIndex: GridIndex<Polygon>;
 }
@@ -181,7 +181,7 @@ export interface RunMatch {
   piste: Piste | null;
   /** Share of the run's distance on the chosen piste. */
   share: number;
-  /** The trails the run went down, in order, each from the grid cell where the run got onto it (contract 0.9.16). */
+  /** The trails the run went down, in order, each from the grid cell where the run got onto it (contract 0.9.17). */
   trails: Array<{ piste: Piste; k: number }>;
 }
 
@@ -269,7 +269,7 @@ export function matchRun(g: Grid, a: number, b: number, F: Features): RunMatch {
 }
 
 /**
- * The trails a run went down, in order (contract 0.9.16): the cells' closest
+ * The trails a run went down, in order (contract 0.9.17): the cells' closest
  * pistes in runs of the same trail (ways sharing a name are one trail),
  * weighed by the skiing done on them (drop, plus a little distance: a long
  * flat catwalk at the bottom is not what the run was). The smallest piece

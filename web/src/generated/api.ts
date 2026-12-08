@@ -2409,7 +2409,7 @@ export interface components {
              *     only listen at `move_speed_mps` or faster, so their slower
              *     hopping comes out as a walk.
              *     Both last half a minute or more and cover a few tens of meters
-             *     (0.9.16; before that a couple of minutes and over a hundred
+             *     (0.9.17; before that a couple of minutes and over a hundred
              *     meters), so a short skate or walk from the bottom of a run to the
              *     next lift shows. They only happen on the ski area itself and out
              *     of doors: a walk through the village, or up the stairs inside a
@@ -2419,7 +2419,7 @@ export interface components {
              *     run and a wait in a lift line are never a walk or a hop. Neither
              *     has `osm_id`, `name` or `difficulty`. Clients that do not know a
              *     type show it like `idle`.
-             *     A `run` (0.9.16) may be short and slow: a beginner's lap of 30 m
+             *     A `run` (0.9.17) may be short and slow: a beginner's lap of 30 m
              *     (100 ft) of descent or more counts, even mostly at walking pace
              *     and stopping every few meters, once part of it is faster than
              *     walking; laps one after another are separate runs.
@@ -2430,14 +2430,14 @@ export interface components {
             end: components["schemas"]["TimeMs"];
             /**
              * @description Matched feature in the resort package. For a run that went down
-             *     more than one trail (0.9.16), the trail it skied the most of
+             *     more than one trail (0.9.17), the trail it skied the most of
              *     (distance, and drop counted extra), so the same run on another
              *     day has the same `osm_id`.
              */
             osm_id?: string | null;
             /**
              * @description The lift's name, or the run's. A run that went down more than one
-             *     named trail (0.9.16) lists them in the order skied, joined with
+             *     named trail (0.9.17) lists them in the order skied, joined with
              *     ", then " ("Bear Tree, then Ski School Ledges"); `trails` has
              *     them one by one.
              */
@@ -2445,21 +2445,21 @@ export interface components {
             /** @description OSM piste:difficulty of the matched run (the trail `osm_id` names). */
             difficulty?: string | null;
             /**
-             * @description Runs only (0.9.16): the mapped trails the run went down, in the
+             * @description Runs only (0.9.17): the mapped trails the run went down, in the
              *     order skied, each one the rider spent a good part of the run on
              *     (a few seconds across another trail does not count). One entry
              *     when it stayed on one trail; empty when no trail matched. Absent
-             *     on other types and on days processed before 0.9.16.
+             *     on other types and on days processed before 0.9.17.
              */
             trails?: components["schemas"]["RunTrail"][];
             /**
-             * @description Runs only (0.9.16): every time the rider stood still for 15 s or
+             * @description Runs only (0.9.17): every time the rider stood still for 15 s or
              *     more partway down, in order, from the moment they stopped to the
              *     moment they set off again (slower than 0.5 m/s counts as stopped,
              *     1 m/s again as moving). Empty when they went all the way down
              *     without stopping; stops before setting off or after reaching the
              *     bottom are not part of the run. Absent on other types and on days
-             *     processed before 0.9.16.
+             *     processed before 0.9.17.
              */
             stops?: components["schemas"]["RunStop"][];
             /** @description Descent for runs, climb for lifts (about 0 for a ride down), climb for walks and hops (0 on flat or downhill ground; 0.9.4), 0 for idle. */
@@ -2467,7 +2467,7 @@ export interface components {
             distance_m: number;
             top_speed_mps: number;
         };
-        /** @description One trail a run went down (0.9.16). */
+        /** @description One trail a run went down (0.9.17). */
         RunTrail: {
             /** @description The trail in the resort package. */
             osm_id: string | null;
@@ -2478,7 +2478,7 @@ export interface components {
             /** @description When the run got onto this trail; the first one starts with the run. */
             start: components["schemas"]["TimeMs"];
         };
-        /** @description One stop partway down a run (0.9.16). */
+        /** @description One stop partway down a run (0.9.17). */
         RunStop: {
             start: components["schemas"]["TimeMs"];
             end: components["schemas"]["TimeMs"];
@@ -2496,7 +2496,7 @@ export interface components {
             distance_m: number;
             top_speed_mps: number;
             run_count: number;
-            /** @description Distinct trail names in the order first skied (a run down two trails adds both; 0.9.16). */
+            /** @description Distinct trail names in the order first skied (a run down two trails adds both; 0.9.17). */
             named_runs: string[];
             biggest_air_ms: number | null;
             /**

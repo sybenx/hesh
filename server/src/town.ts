@@ -1,6 +1,6 @@
 // Building footprints from a resort package's town map (town.pmtiles, vector
 // tiles), for track processing: on foot inside a lodge is part of the
-// break, not a walk (contract 0.9.16). Reads PMTiles v3 (directories gzip or
+// break, not a walk (contract 0.9.17). Reads PMTiles v3 (directories gzip or
 // uncompressed) and Mapbox Vector Tiles with just enough protobuf to pull
 // out one layer's polygons. Never throws: a file it cannot read has no
 // buildings.

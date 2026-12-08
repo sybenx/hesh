@@ -706,7 +706,7 @@ describe('speed', () => {
   });
 });
 
-describe('stops, short walks and lodges (0.9.16)', () => {
+describe('stops, short walks and lodges (0.9.17)', () => {
   const features = featureCollections();
 
   it('lists the stops of 15 s or more partway down a run, and none at its top or bottom', () => {

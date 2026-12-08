@@ -418,7 +418,7 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE last_seen ADD COLUMN pressure TEXT;
   `,
-  // 20: contract 0.9.16. A run's trails in order and its stops partway
+  // 20: contract 0.9.17. A run's trails in order and its stops partway
   // down, as JSON arrays (NULL for other types and for days processed
   // before; PROCESSING_VERSION 4 redoes those).
   `

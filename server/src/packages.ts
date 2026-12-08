@@ -247,7 +247,7 @@ export function resortFeatures(packagesDir: string, r: ResortRow): ResortFeature
       return existsSync(p) ? (JSON.parse(readFileSync(p, 'utf8')) as GeoJSON.FeatureCollection) : { type: 'FeatureCollection', features: [] };
     };
     features = { runs: load('runs'), lifts: load('lifts') };
-    // Lodges and other buildings on the mountain (0.9.16): on foot inside one is no walk.
+    // Lodges and other buildings on the mountain (0.9.17): on foot inside one is no walk.
     const town = join(dir, fileName(m, 'town'));
     const boundary = parseJson<GeoJsonPolygon>(r.boundary);
     if (existsSync(town) && boundary) features.buildings = buildingsInTown(town, bbox(boundary));
