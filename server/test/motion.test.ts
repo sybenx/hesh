@@ -40,7 +40,7 @@ const patch = (auth: Record<string, string> | undefined, id: string, offset: num
 // 2026-12-07 16:05:00 UTC, 09:05 in Denver.
 const START = Date.UTC(2026, 11, 7, 16, 5, 0);
 
-describe('raw motion files (0.9.15)', () => {
+describe('raw motion files (0.9.16)', () => {
   it('takes a file in chunks and files it per rider, device and resort date, readable on the host', async () => {
     const a = await join(t, 'Ann Marie', DEFAULT_PALETTE[0]!);
     t.ctx.store.setTunables(t.group.id, { max_chunk_bytes: 1000 });

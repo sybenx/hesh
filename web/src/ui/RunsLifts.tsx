@@ -2,6 +2,7 @@
 // shared, lifts or runs, from the map menu or a run's card.
 import { useState } from 'preact/hooks';
 import { openStatusPage } from '../live';
+import { baseFeature } from '../map/status';
 import { DIFFICULTY_COLOR } from '../map/style';
 import { state, update } from '../store';
 import { useEscape, useStore } from './common';
@@ -23,10 +24,10 @@ function hhmm(v: string | undefined): string | null {
   const m = v && /^(\d{2}):(\d{2})$/.exec(v);
   if (!m) return null;
   const d = new Date(2000, 0, 1, Number(m[1]), Number(m[2]));
-  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AaPp]\.?[Mm]\.?$/, '');
+  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-/** The word on a lift's pill: Open, On hold, Opens 10:30, Closed. */
+/** The word on a lift's pill: Open, On hold, Opens 10:30 AM, Closed. */
 export function liftWord(status: string | null | undefined, opens?: string): { text: string; cls: string } {
   switch (status) {
     case 'open': return { text: 'Open', cls: 'st-open' };
@@ -82,6 +83,22 @@ function matches(item: { name: string; area?: string }, words: string[]): boolea
   return words.every((w) => hay.includes(w));
 }
 
+/**
+ * The map's own name for an entry of the resort's list that stands for one
+ * run or lift on the map by itself ("Kestrel" for "Kestrel - Upper"), so the
+ * list and the map say the same. Entries sharing one (a run in two parts)
+ * keep the resort's names, which tell them apart.
+ */
+function asOnTheMap<T extends { name: string; osm_ids: string[] }>(list: T[], kind: 'run' | 'lift'): T[] {
+  const uses = new Map<string, number>();
+  for (const x of list) for (const id of x.osm_ids) uses.set(id, (uses.get(id) ?? 0) + 1);
+  return list.map((x) => {
+    if (x.osm_ids.length !== 1 || uses.get(x.osm_ids[0]) !== 1) return x;
+    const n = baseFeature(kind, x.osm_ids[0])?.properties?.name;
+    return typeof n === 'string' && n.trim() ? { ...x, name: n } : x;
+  });
+}
+
 export function statusUrl(): string | null {
   const id = state.pkg?.resort.id;
   return state.pkg?.resort.status_url ?? state.resorts.find((r) => r.id === id)?.status_url ?? state.trip?.resort.status_url ?? null;
@@ -122,7 +139,7 @@ export function RunsLifts() {
         <section class="dialog glass runs-lifts" role="dialog" aria-label="Runs and lifts">
           {head}
           <div class="dialog-body">
-            <p>Nobody has shared what's open at {resort || 'this resort'} today.</p>
+            <p>Nobody has shared what's open at {resort || 'this mountain'} today.</p>
             {url && s.pkg && <button class="btn primary wide" onClick={() => openStatusPage(s.pkg!.resort.id, url)}>Open the resort's page</button>}
           </div>
         </section>
@@ -144,8 +161,8 @@ export function RunsLifts() {
     return open || byName(a, b);
   };
   const words = plain(query).split(' ').filter(Boolean);
-  const lifts = st.lifts.filter((l) => matches(l, words));
-  const runs = st.runs.filter((r) => matches(r, words));
+  const lifts = asOnTheMap(st.lifts, 'lift').filter((l) => matches(l, words));
+  const runs = asOnTheMap(st.runs, 'run').filter((r) => matches(r, words));
   const liftGroups = grouped(lifts.sort(liftOrder), sort === 'area', 'Other lifts');
   const runGroups = grouped(runs.sort(runOrder), sort === 'area', 'Other runs');
   const none = (tab === 'lifts' ? lifts : runs).length === 0;

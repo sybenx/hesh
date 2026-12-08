@@ -218,7 +218,7 @@ export async function registerMediaChatRoutes(app: FastifyInstance, ctx: Ctx, h:
       return reply.code(204).send();
     });
 
-    // ---------------------------------------------------------- raw motion (0.9.15)
+    // ---------------------------------------------------------- raw motion (0.9.16)
 
     api.post('/api/motion', async (req) => {
       const a = h.auth(req);

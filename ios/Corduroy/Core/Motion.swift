@@ -1,7 +1,7 @@
 import Compression
 import Foundation
 
-/// Raw motion (contract 0.9.15): rates and switches from the server's tunables. Never compiled
+/// Raw motion (contract 0.9.16): rates and switches from the server's tunables. Never compiled
 /// in: an older server sends none of them, and then nothing is recorded (it has nowhere to keep
 /// the files). See `Tunables.motion`.
 struct MotionSettings: Equatable {
@@ -18,7 +18,7 @@ struct MotionSettings: Equatable {
 }
 
 extension Tunables {
-    /// Nil when the server sent no motion tunables (older than 0.9.15).
+    /// Nil when the server sent no motion tunables (older than 0.9.16).
     var motion: MotionSettings? {
         guard let accel = motionAccelHz else { return nil }
         let d = MotionSettings()
@@ -52,7 +52,7 @@ struct MotionSensorInfo: Equatable {
     }
 }
 
-/// The `.hmot.gz` file (contract 0.9.15, version 1). Decompressed: `HESHMOT1`, a u32 header
+/// The `.hmot.gz` file (contract 0.9.16, version 1). Decompressed: `HESHMOT1`, a u32 header
 /// length, the header JSON, then records (u8 kind, i32 dt in tenths of a millisecond from `t0`,
 /// the values), little-endian. Each `MotionChunk.drain()` is one whole gzip member.
 enum MotionFormat {
@@ -239,7 +239,7 @@ struct RateGate {
     }
 }
 
-/// Contract 0.9.15, raw motion on the phone: when to record, upload and drop files.
+/// Contract 0.9.16, raw motion on the phone: when to record, upload and drop files.
 enum MotionRules {
     static let fileExt = ".hmot.gz"
     static let partExt = ".part"

@@ -60,7 +60,7 @@ final class TrackerController: NSObject, ObservableObject {
     private let manager = CLLocationManager()
     private let activity = CMMotionActivityManager()
     private let jumps = JumpWatcher()
-    /// Raw motion while Riding (0.9.15), on the jump watcher's motion manager.
+    /// Raw motion while Riding (0.9.16), on the jump watcher's motion manager.
     private(set) lazy var motionRecorder = MotionRecorder(dir: paths.dir.appendingPathComponent("motion", isDirectory: true),
                                                           manager: jumps.motion, log: log)
 
@@ -242,7 +242,7 @@ final class TrackerController: NSObject, ObservableObject {
             var events: [EventIn] = []
             for o in machine.drain() {
                 switch o {
-                case .ping(let p): ping = p
+                case .ping(let p): ping = withPressure(p)
                 case .event(let e): events.append(e); uploader.store(event: e)
                 case .log(let m): log.add("tracker", m)
                 default: break
@@ -308,7 +308,7 @@ final class TrackerController: NSObject, ObservableObject {
     }
 
     func resendStatePingIfOwed() {
-        uploader.resend(machine.currentPing(now: nowMs()).map { AwayRules.decorate($0, away) })
+        uploader.resend(machine.currentPing(now: nowMs()).map { withPressure(AwayRules.decorate($0, away)) })
     }
 
     // MARK: - START / STOP
@@ -592,7 +592,7 @@ final class TrackerController: NSObject, ObservableObject {
             case .record(let f):
                 record(f)
             case .ping(let p):
-                uploader.sendPing(AwayRules.decorate(p, away))
+                uploader.sendPing(withPressure(AwayRules.decorate(p, away)))
             case .leadPing(let p):
                 uploader.sendLeadPing(p)
             case .event(let e):
@@ -878,7 +878,8 @@ final class TrackerController: NSObject, ObservableObject {
         updateResortRegions(always: always)
 
         if tracking { startMotion() } else { stopMotion() }
-        if machine.state == .riding || collectingStartFix { startBarometer() } else { stopBarometer() }
+        // Paused too (0.9.15): indoors the barometer still says which floor someone is on, with no fix.
+        if machine.state == .riding || machine.state == .paused || collectingStartFix { startBarometer() } else { stopBarometer() }
 
         // Jumps while Riding, also while saving battery (contract 0.3.3); each one must come while moving.
         if machine.state == .riding, let settings = machine.config?.tunables.jumpSettings, jumps.available {
@@ -892,7 +893,7 @@ final class TrackerController: NSObject, ObservableObject {
             log.add("motion", "jump detection off")
         }
 
-        // Raw motion (0.9.15): while Riding, not while saving battery, when the server asks for it.
+        // Raw motion (0.9.16): while Riding, not while saving battery, when the server asks for it.
         if machine.state == .riding, !machine.s.lowPower, let m = machine.config?.tunables.motion, m.recordsAnything {
             motionRecorder.start(m, resortId: machine.s.sessionResort?.resort.id)
         } else {
@@ -1025,6 +1026,13 @@ final class TrackerController: NSObject, ObservableObject {
             }
         }
         baroOn = true
+    }
+
+    /// The ping with the latest barometer reading, when it is recent (contract 0.9.15).
+    private func withPressure(_ p: LivePing) -> LivePing {
+        let now = nowMs()
+        let reading = lastPressure.map { PressureReading(t: Int64(($0.at.timeIntervalSince1970 * 1000).rounded()), p: $0.hPa) }
+        return p.withPressure(reading, recentS: machine.config?.tunables.heightRecent ?? TunableDefaults.heightRecentS, now: now)
     }
 
     private func stopBarometer() {

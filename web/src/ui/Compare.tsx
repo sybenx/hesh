@@ -5,11 +5,11 @@
 import { api, type DayStats, type Segment } from '../api';
 import { serverNow, state, update, type Panel } from '../store';
 import { openTrip } from '../live';
-import { DIFFICULTY_COLOR } from '../map/style';
 import { dayName, localDate } from '../time';
 import { useEscape, useStore } from './common';
 import { fmt } from './format';
 import { IconLift } from './icons';
+import { DiffMark } from './TrailCard';
 import { IcClose, IcNext } from './entryParts';
 import { compareFor, splits, type RiderCompare, type Split } from './compareData';
 import './entry.css';
@@ -36,11 +36,9 @@ export async function openCompare(tripId: string, date: string, from: Panel) {
 
 const MINUS = '−';
 
-/** "5 h 12", "48 min". */
+/** Time on the snow as everywhere else ("3 h 1 min"), and "0 min" for none (a difference). */
 function snowTime(ms: number): string {
-  const m = Math.round(ms / 60_000);
-  if (m <= 0) return '0 min';
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+  return Math.round(ms / 60_000) <= 0 ? '0 min' : fmt.duration(ms);
 }
 
 /** "4:12", "1:02:10". */
@@ -91,12 +89,24 @@ function Table({ c }: { c: RiderCompare }) {
   );
 }
 
+/**
+ * Why your day's own numbers match neither column: the day is the watch's
+ * track, filled in from the phone wherever the watch has nothing (server
+ * processing/clean.ts mergeSources), worked out again as one.
+ */
+function MergedNote({ id }: { id: string }) {
+  const st = state.stats.get(id);
+  if (!st) return null;
+  return <p class="en-vs-note">Your day ({fmt.height(st.vertical_m)} downhill) uses the watch, and the phone wherever the watch has nothing.</p>;
+}
+
 /** The "Phone vs watch" card on Your day and Your numbers (`from` is where its page goes back to). */
 export function PhoneVsWatch({ c, from = 'summary' }: { c: RiderCompare; from?: Panel }) {
   return (
     <div class="en-group-card en-vs-card">
       <h3 class="en-label">Phone vs watch</h3>
       <Table c={c} />
+      <MergedNote id={c.rider_id} />
       <button type="button" class="en-day-action" onClick={() => { backTo = from; update({ panel: 'compare' }); }}>
         <span>See runs and lifts side by side</span>
         <IcNext />
@@ -107,16 +117,9 @@ export function PhoneVsWatch({ c, from = 'summary' }: { c: RiderCompare; from?: 
 
 // ---------------------------------------------------------------- splits page
 
-const DIFF_NAME: Record<string, string> = {
-  novice: 'Beginner', easy: 'Easy', intermediate: 'Intermediate', advanced: 'Advanced', expert: 'Expert', freeride: 'Off-piste', extreme: 'Extreme',
-};
-
 function Mark({ s }: { s: Split }) {
   if (s.type === 'lift') return <span class="en-vs-ico"><IconLift size={16} /></span>;
-  const d = s.difficulty;
-  const c = (d && DIFFICULTY_COLOR[d]) || '#8a929e';
-  const shape = d === 'intermediate' ? 'sq' : d === 'advanced' || d === 'expert' ? 'dia' : 'dot';
-  return <span class="en-vs-ico"><i class={`diff diff-${shape}${d === 'expert' ? ' double' : ''}`} style={{ '--c': c } as never} title={d ? DIFF_NAME[d] ?? d : 'Run'} /></span>;
+  return <span class="en-vs-ico"><DiffMark d={s.difficulty} /></span>;
 }
 
 function len(seg: Segment | null): string {

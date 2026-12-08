@@ -258,7 +258,7 @@ try {
       ok(await page.locator('.en-overlay').count() === 0 && await page.locator('button[aria-label="More"]').count() === 1, 'a shared link opens the live map with nothing to join');
       const pinsBefore = await page.locator('.mpin').count();
       await page.locator('button[aria-label="More"]').click();
-      await page.locator('.en-menu-foot', { hasText: 'Join your group' }).click();
+      await page.locator('.en-menu-item', { hasText: 'Join' }).click();
       const join = page.locator('.en-overlay[aria-label="Join your group"]');
       await join.locator('.en-code').fill('wrong');
       await join.locator('.en-big.primary').click();
@@ -361,7 +361,7 @@ try {
     const mapUp = (page, ms) => page.waitForFunction(() => document.querySelector('.topbar-title')?.textContent === 'Juniper Ridge'
       && window.corduroyMap?.querySourceFeatures('runs').length > 0, null, { timeout: ms, polling: 250 }).then(() => true, () => false);
     await session('phone', PHONE, '/', async (page, shot, ctx) => {
-      await page.waitForSelector('.toast:has-text("Map saved")', { timeout: 40_000 });
+      await page.waitForFunction(() => window.corduroyStore?.state.savedPackages.size > 0, null, { timeout: 40_000, polling: 500 });
       try {
         await control({ navigate_status: 502 });
         await page.reload({ waitUntil: 'load' }).catch(() => {});
@@ -384,10 +384,10 @@ try {
   }
 
   if (want('offline')) {
-    // Review fix 2: after one visit, "Map saved" means a reload with no signal works.
+    // Review fix 2: after one visit the map is saved, quietly, and a reload with no signal works.
     await session('phone', PHONE, '/', async (page, shot, ctx) => {
-      const saved = await page.waitForSelector('.toast:has-text("Map saved")', { timeout: 40_000 }).then(() => true, () => false);
-      ok(saved, '"Map saved" shows after the first visit');
+      const saved = await page.waitForFunction(() => window.corduroyStore?.state.savedPackages.size > 0, null, { timeout: 40_000, polling: 500 }).then(() => true, () => false);
+      ok(saved && await page.locator('.toast:has-text("Map saved")').count() === 0, 'the map is saved after the first visit, without a toast');
       await ctx.setOffline(true);
       await page.reload({ waitUntil: 'load' }).catch(() => {});
       const ready = await page.waitForFunction(() => {
@@ -401,7 +401,7 @@ try {
       const msgs = await page.waitForSelector('.chat-float.open .cmsg', { timeout: 5000 }).then(() => true, () => false);
       ok(msgs, 'with no signal chat shows the last messages');
       await page.keyboard.press('Escape');
-      ok(await page.locator('.topbar-warn', { hasText: 'Offline' }).count() === 1, 'top bar says Offline');
+      ok(await page.locator('.no-signal', { hasText: 'No signal' }).count() === 1, 'one line says No signal');
       await shot('offline', 500);
       await ctx.setOffline(false);
     });
@@ -430,7 +430,7 @@ try {
     await session('phone', PHONE, '/#token=dev-token', async (page, shot) => {
       await page.waitForSelector('button.en-me', { timeout: 10_000 });
       await page.locator('button.en-me').click();
-      await page.locator('.en-overlay[aria-label="You"]').waitFor();
+      await page.locator('.en-overlay[aria-label="Your day"]').waitFor();
       await shot('you', 500);
       // What used to be You is Settings now, behind the gear (2026-12-07).
       await page.locator('.yb-gear').click();
@@ -513,7 +513,7 @@ try {
 
       // Your own chip in the rider list opens You too.
       await you.locator('.en-back').click();
-      await page.locator('.en-overlay[aria-label="You"] .en-back').click();
+      await page.locator('.en-overlay[aria-label="Your day"] .en-back').click();
       await page.waitForTimeout(800);
       await page.locator('.chip', { hasText: /You|Maya/ }).first().click();
       ok(await page.locator('.card.sheet').waitFor({ timeout: 5000 }).then(() => true, () => false), 'your own chip in the rider list opens your day, like anyone\'s');
@@ -521,7 +521,7 @@ try {
     await session('desktop', DESKTOP, '/#token=dev-token', async (page, shot) => {
       await page.waitForSelector('button.en-me', { timeout: 10_000 });
       await page.locator('button.en-me').click();
-      await page.waitForSelector('.en-overlay[aria-label="You"]');
+      await page.waitForSelector('.en-overlay[aria-label="Your day"]');
       await shot('you', 500);
     });
   }
@@ -536,8 +536,7 @@ try {
       await shot('watch', 300);
       await page.locator('button[aria-label="More"]').click();
       await shot('watch-menu', 300);
-      await page.keyboard.press('Escape');
-      await page.locator('button[aria-label="Share the map"]').click();
+      await page.locator('.en-menu-item', { hasText: 'Share the map' }).click();
       const inv = page.locator('.en-sheet[aria-label="Share the map"]');
       await inv.waitFor();
       ok(await inv.locator('.en-qr path').count() === 1 && (await inv.locator('.en-link-box span').textContent()).startsWith('localhost'), 'the watch link shows as text and a QR code');
@@ -547,7 +546,7 @@ try {
     await session('phone', PHONE, '/#token=dev-token', async (page, shot) => {
       await page.waitForSelector('button.en-me', { timeout: 10_000 });
       await page.locator('button.en-me').click();
-      await page.locator('.en-overlay[aria-label="You"] .en-pill-btn', { hasText: 'Share' }).click();
+      await page.locator('.en-overlay[aria-label="Your day"] .en-pill-btn', { hasText: 'Share' }).click();
       const inv = page.locator('.en-sheet[aria-label="Share the map"]');
       await inv.waitFor();
       ok((await inv.textContent()).includes('POWDER'), "a rider's share sheet names the group code");
@@ -557,11 +556,11 @@ try {
       await page.locator('.topbar-text').click();
       await page.waitForSelector('.en-popover .en-trip');
       await shot('day-picker', 300);
-      // A rider's own day opens You (2026-12-07): the day's numbers, bookmarks and runs.
+      // A rider's own day opens their day page: the day's numbers, bookmarks and runs.
       await page.locator('.en-day-action', { hasText: 'Your day' }).click();
-      const sum = page.locator('.en-overlay[aria-label="You"]');
+      const sum = page.locator('.en-overlay[aria-label="Your day"]');
       await sum.waitFor();
-      ok(await sum.locator('.en-tile').count() >= 4, 'Your day opens You with the day\'s numbers');
+      ok(await sum.locator('.en-tile').count() >= 4, 'Your day opens your day page with the day\'s numbers');
       await shot('summary', 500);
       // Phone vs watch: a small table on Your day, then the runs and lifts side by side.
       const vs = sum.locator('.en-vs-card');
@@ -574,7 +573,7 @@ try {
         && await cmp.locator('.en-vs-list li.one', { hasText: 'Only the phone found this' }).count() === 1, 'what only one side found is marked');
       await shot('compare', 400);
       await cmp.locator('.en-icon-btn[aria-label="Close"]').click();
-      ok(await sum.waitFor({ timeout: 3000 }).then(() => true, () => false), 'closing goes back to You');
+      ok(await sum.waitFor({ timeout: 3000 }).then(() => true, () => false), 'closing goes back to your day');
     });
   }
 
@@ -613,14 +612,16 @@ try {
       await shot('trips', 400);
     });
 
-    // No trips yet: a calm word, resorts to look around, save one for no signal.
+    // No trips yet: a calm word, the other mountains in the picker, save one for no signal.
     stopMock();
     await startMock('full', { MOCK_TRIPS: 'none' });
     await session('phone', PHONE, '/', async (page, shot, ctx) => {
       const empty = await page.waitForSelector('.empty-text', { timeout: 15_000 }).then(() => true, () => false);
-      ok(empty && (await page.locator('.empty-text').textContent()).includes('When someone starts skiing'), 'with no trips: "Nothing yet. When someone starts skiing..."');
-      ok(await page.locator('.rchip').count() === 3, 'several resorts: a picker to look around');
-      await page.locator('.rchip', { hasText: 'Silver Fork' }).click();
+      ok(empty && (await page.locator('.empty-text').textContent()).includes('When someone starts skiing'), 'with no trips: "Nobody has been out yet. When someone starts skiing..."');
+      await page.locator('.topbar-text').click();
+      await page.locator('.en-mountains .en-day').nth(2).waitFor({ timeout: 5000 }).catch(() => {});
+      ok(await page.locator('.en-mountains .en-day').count() === 3, 'several mountains: the picker under the name lists them');
+      await page.locator('.en-mountains .en-day', { hasText: 'Silver Fork' }).click();
       const shown = await page.waitForFunction(() => document.querySelector('.topbar-title')?.textContent === 'Silver Fork'
         && window.corduroyMap?.querySourceFeatures('boundary').length > 0, null, { timeout: 15_000 }).then(() => true, () => false);
       ok(shown, 'picking a resort shows its map');
@@ -647,7 +648,7 @@ try {
       await page.waitForSelector('.empty-text', { timeout: 15_000 });
       const one = await page.waitForFunction(() => document.querySelector('.topbar-title')?.textContent === 'Juniper Ridge'
         && window.corduroyMap?.querySourceFeatures('runs').length > 0, null, { timeout: 15_000 }).then(() => true, () => false);
-      ok(one && await page.locator('.rchip').count() === 0, 'one resort: its map, no picker');
+      ok(one && await page.locator('.topbar-text').isDisabled(), 'one mountain: its map, no picker');
       await shot('empty-one', 600);
     }, { map: false });
     stopMock();
@@ -695,47 +696,55 @@ try {
       await page.locator('button.en-me').click();
       await page.locator('.yb-gear').click();
       await page.locator('.en-overlay .en-row', { hasText: 'Group settings' }).click();
-      await page.waitForSelector('.group-sheet');
+      const gs = page.locator('.en-overlay[aria-label="Group settings"]');
+      await gs.waitFor();
       await shot('group', 500);
-      const field = (label) => page.locator('.group-sheet .field', { hasText: label });
+      const field = (label) => gs.locator('.en-field', { hasText: label });
+      ok(await field('Group code').locator('input').inputValue() === 'POWDER', 'the group code shows in its field');
 
       await field('Group name').locator('input').fill('Powder Crew');
-      await field('Group name').locator('.btn').click();
+      await field('Group name').locator('.en-chip-btn').click();
       await page.waitForTimeout(600);
       ok((await (await call('GET', '/api/group')).json()).name === 'Powder Crew', 'an organizer renames the group');
 
       await field('Group code').locator('input').fill('fresh1');
-      await field('Group code').locator('.btn').click();
+      await field('Group code').locator('.en-chip-btn').click();
       await page.waitForTimeout(600);
       ok((await call('GET', '/api/group/riders?code=FRESH1')).status === 200 && (await call('GET', '/api/me', 'dev-token')).status === 200,
         'a new code works, and phones that already joined keep working');
 
-      const theo = page.locator('.group-sheet .list li', { hasText: 'Theo' });
-      await theo.locator('.link', { hasText: 'Make organizer' }).click();
-      await page.waitForFunction(() => [...document.querySelectorAll('.group-sheet .list li')].some((li) => li.textContent.includes('Theo') && li.textContent.includes('Organizer')), null, { timeout: 5000 }).catch(() => {});
+      const row = (name) => gs.locator('.gs-list li', { hasText: name });
+      ok(await gs.locator('.gs-actions').count() === 0, "a rider's actions stay hidden until their row is tapped");
+      await row('Theo').locator('.en-row').click();
+      await shot('group-rider', 300);
+      await row('Theo').locator('.en-chip-btn', { hasText: 'Make organizer' }).click();
+      await page.waitForFunction(() => [...document.querySelectorAll('.gs-list li')].some((li) => li.textContent.includes('Theo') && li.textContent.includes('Organizer')), null, { timeout: 5000 }).catch(() => {});
       ok((await (await call('GET', '/api/group')).json()).riders.find((r) => r.name === 'Theo').organizer, 'make another rider an organizer');
-      ok(await page.locator('.group-sheet .list li', { hasText: 'Maya' }).locator('.link', { hasText: 'Step down as organizer' }).count() === 1
-        && await theo.locator('.link', { hasText: 'Remove as organizer' }).count() === 1, 'your own toggle reads "Step down as organizer" once there is another organizer');
+      await row('Maya').locator('.en-row').click();
+      ok(await row('Maya').locator('.en-chip-btn', { hasText: 'Step down as organizer' }).count() === 1, 'your own row offers "Step down as organizer" once there is another organizer');
 
-      await page.locator('.group-sheet .list li', { hasText: 'Sam' }).locator('.link', { hasText: 'Remove' }).click();
-      const q = await page.locator('.confirm-q').textContent();
+      await row('Sam').locator('.en-row').click();
+      await row('Sam').locator('.en-chip-btn', { hasText: 'Remove from the group' }).click();
+      const q = await page.locator('.en-confirm h2').textContent();
       ok(q === 'Remove Sam and everything they recorded?', 'removing a rider asks first, in plain words');
       await shot('group-remove', 300);
-      await page.locator('.btn.danger', { hasText: 'Remove' }).click();
-      await page.waitForSelector('.group-sheet');
+      await page.locator('.en-big.danger', { hasText: 'Remove' }).click();
+      await page.locator('.en-confirm').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
       ok(!(await (await call('GET', '/api/group')).json()).riders.some((r) => r.name === 'Sam'), 'the rider is removed');
 
-      await page.locator('.group-sheet .list li', { hasText: 'Cedar Basin' }).filter({ hasText: 'Remove trip' }).locator('.link').click();
-      ok((await page.locator('.confirm-q').textContent()).startsWith('Remove the Cedar Basin trip'), 'removing a trip asks first');
-      await page.locator('.btn.danger', { hasText: 'Remove' }).click();
-      await page.waitForSelector('.group-sheet');
+      const trip = field('Trips').locator('li', { hasText: 'Cedar Basin' });
+      await trip.locator('.en-row').click();
+      await trip.locator('.en-chip-btn', { hasText: 'Remove this trip' }).click();
+      ok((await page.locator('.en-confirm h2').textContent()).startsWith('Remove the Cedar Basin trip'), 'removing a trip asks first');
+      await page.locator('.en-big.danger', { hasText: 'Remove' }).click();
+      await page.locator('.en-confirm').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
       ok(!(await (await call('GET', '/api/trips')).json()).trips.some((t) => t.resort.name === 'Cedar Basin'), 'the trip is removed');
 
-      const fork = page.locator('.group-sheet .field', { hasText: 'Areas' }).locator('li', { hasText: 'Silver Fork' });
-      await fork.locator('.link').click();
+      const fork = field('Mountains').locator('li', { hasText: 'Silver Fork' });
+      await fork.locator('.en-chip-btn').click();
       await page.waitForTimeout(600);
       const publicList = (await (await call('GET', '/api/resorts')).json()).resorts.map((r) => r.name);
-      ok(!publicList.includes('Silver Fork') && (await fork.textContent()).includes('Hidden'), 'a hidden area is left out for people who are not organizers');
+      ok(!publicList.includes('Silver Fork') && (await fork.textContent()).includes('Hidden'), 'a hidden mountain is left out for people who are not organizers');
       await shot('group-hidden', 300);
     });
 
@@ -754,18 +763,19 @@ try {
       ok(left && !(await page.evaluate(() => localStorage.getItem('corduroy.token'))), 'leaving the group: this device is back to watching');
     });
 
-    // The welcome page from the watcher's menu.
+    // The welcome page from Join in the watcher's menu.
     await session('phone', PHONE, '/', async (page) => {
       await page.locator('button[aria-label="More"]').click();
-      ok((await page.locator('.en-menu a', { hasText: 'Get the app' }).getAttribute('href')) === '/welcome', "the watcher's menu links to the app page");
+      await page.locator('.en-menu-item', { hasText: 'Join' }).click();
+      ok((await page.locator('.en-join-other a', { hasText: 'Get the app' }).getAttribute('href')) === '/welcome', 'joining links to the app page');
     });
 
-    // Mobile data: offer the map with its size instead of saving it on its own.
+    // Mobile data: offer the map instead of saving it on its own.
     await session('phone', PHONE, '/', async (page, shot) => {
       const offer = await page.waitForSelector('.save-pill', { timeout: 15_000 }).then(() => true, () => false);
       await page.waitForTimeout(4000);
       const saved = await page.evaluate(async () => (await caches.keys()).some((k) => k.startsWith('corduroy-pkg-')));
-      ok(offer && /MB\)/.test(await page.locator('.save-pill').textContent()) && !saved, 'on mobile data the map is offered with its size, not saved on its own');
+      ok(offer && !saved, 'on mobile data the map is offered, not saved on its own');
       await shot('cell-offer', 300);
       await page.locator('.save-pill').click();
       const done = await page.waitForFunction(async () => !document.querySelector('.save-pill') && (await caches.keys()).some((k) => k.startsWith('corduroy-pkg-')), null, { timeout: 40_000, polling: 500 }).then(() => true, () => false);
@@ -812,7 +822,7 @@ try {
       ok(o.vis === 'none', 'Satellite: no woods drawn over the photos');
       await page.locator('.look-snow').click();
       await page.keyboard.press('Escape');
-      await page.waitForSelector('.toast:has-text("Map saved")', { timeout: 60_000 }).catch(() => {});
+      await page.waitForFunction(() => window.corduroyStore?.state.savedPackages.size > 0, null, { timeout: 60_000, polling: 500 }).catch(() => {});
       const cached = await page.evaluate(async () => {
         for (const k of await caches.keys()) if (k.startsWith('corduroy-pkg-')) {
           const reqs = await (await caches.open(k)).keys();
@@ -1029,7 +1039,7 @@ try {
       await page.locator('.look-snow').click();
       await page.keyboard.press('Escape');
       // Remembered on this device, and Snow keeps working with no signal.
-      await page.waitForSelector('.toast:has-text("Map saved")', { timeout: 60_000 }).catch(() => {});
+      await page.waitForFunction(() => window.corduroyStore?.state.savedPackages.size > 0, null, { timeout: 60_000, polling: 500 }).catch(() => {});
       await ctx.setOffline(true);
       await page.reload({ waitUntil: 'load' }).catch(() => {});
       const back = await page.waitForFunction(() => {

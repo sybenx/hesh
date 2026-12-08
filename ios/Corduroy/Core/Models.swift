@@ -122,7 +122,9 @@ struct Tunables: Codable, Equatable {
     var awayRoadIntervalMs: Int?
     var awayRoadSpeedMps: Double?
     var awayNearKmV: Double?
-    // Optional in the contract (0.9.15): raw motion. All absent from older servers: nothing is recorded.
+    // Optional in the contract (0.9.15): how recent a barometer reading on a ping must be.
+    var heightRecentS: Int?
+    // Optional in the contract (0.9.16): raw motion. All absent from older servers: nothing is recorded.
     var motionAccelHz: Int?
     var motionGyroHz: Int?
     var motionBaroHz: Int?
@@ -174,6 +176,7 @@ struct Tunables: Codable, Equatable {
         case awayRoadIntervalMs = "away_road_interval_ms"
         case awayRoadSpeedMps = "away_road_speed_mps"
         case awayNearKmV = "away_near_km"
+        case heightRecentS = "height_recent_s"
         case motionAccelHz = "motion_accel_hz"
         case motionGyroHz = "motion_gyro_hz"
         case motionBaroHz = "motion_baro_hz"
@@ -215,6 +218,7 @@ enum TunableDefaults {
     static let awayRoadIntervalMs = 60000
     static let awayRoadSpeedMps = 20.0
     static let awayNearKm = 3.0
+    static let heightRecentS = 420
 }
 
 extension Tunables {
@@ -246,6 +250,7 @@ extension Tunables {
     var awayRoadSpeed: Double { awayRoadSpeedMps ?? TunableDefaults.awayRoadSpeedMps }
     var awayNearKm: Double { max(0, awayNearKmV ?? TunableDefaults.awayNearKm) }
     var autoStartMove: Double { max(100, autoStartMoveM ?? TunableDefaults.autoStartMoveM) }
+    var heightRecent: Int { max(1, heightRecentS ?? TunableDefaults.heightRecentS) }
 
     /// What the jump detector needs, from the server where it says so.
     var jumpSettings: JumpDetector.Settings {
@@ -510,20 +515,41 @@ struct LivePing: Codable, Equatable {
     var far: FarReport?
     /// The ping that ends away or Waiting back at the lodging (0.9.4).
     var backHome: Bool?
+    /// The latest barometer reading (0.9.15), with or without `fix`: only while riding or paused.
+    var pressure: PressureReading?
 
     init(t: Int64, batt: Int, state: TrackerState, reason: StopReason? = nil, lowPower: Bool? = nil,
          fault: TrackerFault? = nil, resortId: String? = nil, fix: Point? = nil, away: Point? = nil,
-         far: FarReport? = nil, backHome: Bool? = nil) {
+         far: FarReport? = nil, backHome: Bool? = nil, pressure: PressureReading? = nil) {
         self.t = t; self.batt = batt; self.state = state; self.reason = reason
         self.lowPower = lowPower; self.fault = fault; self.resortId = resortId; self.fix = fix
-        self.away = away; self.far = far; self.backHome = backHome
+        self.away = away; self.far = far; self.backHome = backHome; self.pressure = pressure
     }
 
     enum CodingKeys: String, CodingKey {
-        case t, batt, state, reason, fix, fault, away, far
+        case t, batt, state, reason, fix, fault, away, far, pressure
         case backHome = "back_home"
         case lowPower = "low_power"
         case resortId = "resort_id"
+    }
+}
+
+/// Contract `PressureReading` (0.9.15): one barometer reading, hPa.
+struct PressureReading: Codable, Equatable {
+    var t: Int64
+    var p: Double
+}
+
+extension LivePing {
+    /// This ping with the phone's latest barometer reading (0.9.15): only while riding or paused, only a
+    /// sane reading no older than `height_recent_s`. Indoors there is often no fix, and this is how the map
+    /// can still tell someone is two floors up.
+    func withPressure(_ reading: PressureReading?, recentS: Int, now: Int64) -> LivePing {
+        guard state == .riding || state == .paused, let r = reading, r.p.isFinite, r.p >= 250, r.p <= 1100,
+              r.t <= now + 60_000, now - r.t <= Int64(recentS) * 1000 else { return self }
+        var out = self
+        out.pressure = r
+        return out
     }
 }
 

@@ -15,7 +15,7 @@ import java.io.File
 import java.io.RandomAccessFile
 
 /**
- * Raw motion files (contract 0.9.15) to the server: like full-size photos,
+ * Raw motion files (contract 0.9.16) to the server: like full-size photos,
  * on wifi or with the rider's cell toggle, one file at a time, oldest first,
  * and never ahead of track points, events or photo previews. A file is
  * deleted once the server has all of it, or when it refuses it for good.

@@ -78,7 +78,7 @@ object Uploads {
     }
 
     /**
-     * Raw motion files (contract 0.9.15): by the same wifi/cell rule as
+     * Raw motion files (contract 0.9.16): by the same wifi/cell rule as
      * originals, after the track, events and previews. [replace] picks up a
      * changed cell toggle.
      */

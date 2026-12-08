@@ -13,7 +13,7 @@ import java.nio.ByteOrder
 import java.util.zip.GZIPInputStream
 import kotlin.math.abs
 
-/** Contract 0.9.15: the raw motion file, its chunking and the upload rules. */
+/** Contract 0.9.16: the raw motion file, its chunking and the upload rules. */
 class MotionTest {
     private val t0 = 1_765_123_456_789L
 

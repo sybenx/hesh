@@ -44,7 +44,7 @@ export interface Ctx {
   ingest: Ingest;
   secret: Buffer;
   media: MediaService;
-  /** Raw motion files (0.9.15). */
+  /** Raw motion files (0.9.16). */
   motion: MotionFiles;
   messages: Messages;
   filing: Filing;
@@ -424,7 +424,7 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
     api.post('/api/live', async (req, reply) => {
       const a = auth(req);
       const ping = check<LivePing>('LivePing', req.body);
-      ingest.live(a.rider, a.group, { t: ping.t, batt: ping.batt, state: ping.state, reason: ping.reason, low_power: ping.low_power, fault: ping.fault, resort_id: ping.resort_id, fix: ping.fix, away: ping.away, far: ping.far, back_home: ping.back_home }, SRC.phone);
+      ingest.live(a.rider, a.group, { t: ping.t, batt: ping.batt, state: ping.state, reason: ping.reason, low_power: ping.low_power, fault: ping.fault, resort_id: ping.resort_id, fix: ping.fix, away: ping.away, far: ping.far, back_home: ping.back_home, pressure: ping.pressure }, SRC.phone);
       return reply.code(204).send();
     });
 

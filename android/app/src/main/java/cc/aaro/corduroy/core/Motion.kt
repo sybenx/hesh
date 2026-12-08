@@ -8,7 +8,7 @@ import java.util.zip.GZIPOutputStream
 import kotlin.math.roundToLong
 
 /**
- * Raw motion (contract 0.9.15): rates and switches from the server's
+ * Raw motion (contract 0.9.16): rates and switches from the server's
  * tunables. Never compiled in: an older server that sends none of them gets
  * no recording at all ([from] returns null), since it has nowhere to keep
  * the files.
@@ -27,7 +27,7 @@ data class MotionSettings(
     val phoneMaxBytes: Long get() = phoneMaxMb * 1_000_000L
 
     companion object {
-        /** Null when the server sent no motion tunables (older than 0.9.15). */
+        /** Null when the server sent no motion tunables (older than 0.9.16). */
         fun from(o: JSONObject): MotionSettings? {
             if (!o.has("motion_accel_hz")) return null
             val d = MotionSettings()
@@ -65,7 +65,7 @@ data class MotionSensorInfo(
 }
 
 /**
- * The `.hmot.gz` file (contract 0.9.15, version 1). Decompressed: `HESHMOT1`,
+ * The `.hmot.gz` file (contract 0.9.16, version 1). Decompressed: `HESHMOT1`,
  * a u32 header length, the header JSON, then records (u8 kind, i32 dt in
  * tenths of a millisecond from `t0`, the values), little-endian. Each
  * [MotionChunk.drain] is one whole gzip member.
@@ -229,7 +229,7 @@ class RateGate(hz: Int) {
     }
 }
 
-/** Contract 0.9.15, raw motion on the phone: when to record, upload and drop files. */
+/** Contract 0.9.16, raw motion on the phone: when to record, upload and drop files. */
 object MotionRules {
     /** A finished file; [PART_EXT] while it is being written. */
     const val FILE_EXT = ".hmot.gz"

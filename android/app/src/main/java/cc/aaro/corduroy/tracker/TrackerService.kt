@@ -774,7 +774,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
     }
 
     /**
-     * Raw motion (contract 0.9.15): recorded while Riding with GPS on, not in
+     * Raw motion (contract 0.9.16): recorded while Riding with GPS on, not in
      * battery saver, and only when the server's settings ask for it. Cheap to
      * call often: it does nothing while nothing changed.
      */

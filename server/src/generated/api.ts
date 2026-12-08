@@ -963,7 +963,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Declare one raw motion file and learn how much of it the server has (0.9.15).
+         * Declare one raw motion file and learn how much of it the server has (0.9.16).
          * @description Raw motion: while Riding, phones save the accelerometer, gyroscope
          *     and barometer to files (see Raw motion under `Tunables`), kept so
          *     the data can be studied later (wrecks, landings, turns). Nothing is
@@ -1045,7 +1045,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Append one chunk of a motion file (0.9.15).
+         * Append one chunk of a motion file (0.9.16).
          * @description As for media: `Upload-Offset` must equal the bytes the server
          *     already has, else `409` with the right offset in the same header.
          *     Chunks are at most `max_chunk_bytes`. The chunk that reaches the
@@ -1095,7 +1095,7 @@ export interface components {
             /** @description Times the page was blocked for 50 ms or more. */
             long_tasks: number;
         };
-        /** @description One raw motion file (0.9.15). See `POST /api/motion`. */
+        /** @description One raw motion file (0.9.16). See `POST /api/motion`. */
         MotionFileCreate: {
             id: components["schemas"]["Id"];
             start: components["schemas"]["TimeMs"];
@@ -1428,7 +1428,15 @@ export interface components {
          *     - `roads`: LineString. `class` (`motorway`, `primary`, `secondary`,
          *       `tertiary`, `street`, `service`, `path`), `name`, `bridge`/`tunnel`
          *       (true when so).
-         *     - `buildings`: Polygon. No properties.
+         *     - `buildings`: Polygon. `height` (0.9.15): meters from the ground
+         *       to the roof, from OSM `height`, else `building:levels` (3 m a
+         *       level, plus `roof:levels`), else an estimate from the footprint
+         *       (a shed, a house, a lodge); a roof with no walls (`building=roof`)
+         *       is 4 m. `min_height` (0.9.15): meters from the ground to the
+         *       bottom of a raised part (OSM `min_height`, else
+         *       `building:min_level`); absent when it starts at the ground.
+         *       Packages built before 0.9.15 have no properties; the map then
+         *       draws every building 8 m tall.
          *     - `water`: Polygon and LineString (lakes, rivers, creeks). `name`.
          *     - `landuse`: Polygon. `class` (`park`, `grass`, `residential`,
          *       `commercial`, `parking`).
@@ -1711,14 +1719,14 @@ export interface components {
          *       two). Only full-size photos and videos wait for wifi; the rider's
          *       one cell toggle ("Upload photos and videos over cell") lets them go
          *       over cell too.
-         *     - **Raw motion (0.9.15):** while Riding, and not while `low_power`,
+         *     - **Raw motion (0.9.16):** while Riding, and not while `low_power`,
          *       the phone saves its accelerometer (`motion_accel_hz`), gyroscope
          *       (`motion_gyro_hz`, where it has one) and barometer
          *       (`motion_baro_hz`, where it has one) to files of at most
          *       `motion_chunk_s` seconds each, in the format described under
          *       `POST /api/motion`. A rate of 0 leaves that sensor out; all three
          *       at 0 records nothing. A phone whose config has no
-         *       `motion_accel_hz` (a server older than 0.9.15, which has nowhere
+         *       `motion_accel_hz` (a server older than 0.9.16, which has nowhere
          *       to keep the files) records nothing. The phone sends the files as
          *       it sends full-size photos and videos: on wifi, or on cell when
          *       the rider's cell toggle is on, and only once track points, events
@@ -1924,6 +1932,22 @@ export interface components {
              * @default 1800
              */
             away_hide_after_s: number;
+            /**
+             * @description Map side (0.9.15). How "higher or lower than you" inside a
+             *     building is worked out: from two people's `LastSeen.pressure`,
+             *     only when both readings are at most this old. Two readings a
+             *     few minutes apart cancel the weather (it moves the air pressure
+             *     about as much as 1 m of height an hour on a calm day, up to 10 m
+             *     an hour when a storm comes in); an older reading says nothing
+             *     about which floor someone is on now. A phone sitting still
+             *     indoors reads its barometer at each paused check, at most
+             *     `paused_check_max_s` plus `gps_window_s` apart, so this stays a
+             *     little above that sum. The server also leaves out a
+             *     `LastSeen.pressure` older than this. Phones send
+             *     `LivePing.pressure` only when it is younger than this.
+             * @default 420
+             */
+            height_recent_s: number;
             /** @default 10 */
             battery_stop_pct: number;
             /**
@@ -2049,32 +2073,32 @@ export interface components {
             /** @default 8388608 */
             max_chunk_bytes: number;
             /**
-             * @description Raw motion (0.9.15): accelerometer samples per second kept while Riding; 0 leaves it out. See Raw motion above.
+             * @description Raw motion (0.9.16): accelerometer samples per second kept while Riding; 0 leaves it out. See Raw motion above.
              * @default 50
              */
             motion_accel_hz: number;
             /**
-             * @description Raw motion (0.9.15): gyroscope samples per second; 0 leaves it out.
+             * @description Raw motion (0.9.16): gyroscope samples per second; 0 leaves it out.
              * @default 50
              */
             motion_gyro_hz: number;
             /**
-             * @description Raw motion (0.9.15): barometer readings per second; 0 leaves it out. iPhone gives about one a second whatever this says.
+             * @description Raw motion (0.9.16): barometer readings per second; 0 leaves it out. iPhone gives about one a second whatever this says.
              * @default 10
              */
             motion_baro_hz: number;
             /**
-             * @description Raw motion (0.9.15): one file covers at most this long.
+             * @description Raw motion (0.9.16): one file covers at most this long.
              * @default 300
              */
             motion_chunk_s: number;
             /**
-             * @description Raw motion (0.9.15): 1 sends the files (wifi, or cell with the toggle); 0 keeps them on the phone.
+             * @description Raw motion (0.9.16): 1 sends the files (wifi, or cell with the toggle); 0 keeps them on the phone.
              * @default 1
              */
             motion_upload: number;
             /**
-             * @description Raw motion (0.9.15): most unsent motion files a phone keeps, in MB (millions of bytes); also the least free space it needs to record.
+             * @description Raw motion (0.9.16): most unsent motion files a phone keeps, in MB (millions of bytes); also the least free space it needs to record.
              * @default 300
              */
             motion_phone_max_mb: number;
@@ -2100,6 +2124,16 @@ export interface components {
             /** @description Horizontal accuracy, meters. */
             acc?: number;
         };
+        /**
+         * @description One barometer reading (0.9.15), on its own: a phone indoors reads
+         *     its barometer at each paused check even when GPS finds no fix.
+         */
+        PressureReading: {
+            /** @description When the barometer read it. */
+            t: components["schemas"]["TimeMs"];
+            /** @description Barometric pressure, hPa. */
+            p: number;
+        };
         LivePing: {
             t: components["schemas"]["TimeMs"];
             /** @description Battery percent. */
@@ -2119,6 +2153,16 @@ export interface components {
              */
             fix?: components["schemas"]["Point"];
             far?: components["schemas"]["FarReport"];
+            /**
+             * @description The phone's latest barometer reading (0.9.15), only while
+             *     `riding` or `paused`, only when it is younger than
+             *     `height_recent_s`, and only from a phone with a barometer. Sent
+             *     with or without `fix`: indoors there is often no fix, and this is
+             *     how the map can still tell someone is two floors up. Phones read
+             *     the barometer whenever GPS is on, paused checks included. A fix's
+             *     own `p` still counts; this adds the readings between fixes.
+             */
+            pressure?: components["schemas"]["PressureReading"];
             /**
              * @description True on the ping that ends away or Waiting because the phone is
              *     back at its lodging (0.9.5, see Tunables, Lodging). Never with
@@ -2494,6 +2538,17 @@ export interface components {
             stale: boolean;
             /** @description Last position inside the boundary. Absent if none today. */
             fix?: components["schemas"]["Point"];
+            /**
+             * @description The rider's latest barometer reading (0.9.15): the newer of a
+             *     ping's `pressure` and its fix's `p` (with the fix's `t`), kept
+             *     across pings that carry neither. Present only while it is at most
+             *     `height_recent_s` old when sent, and only while `riding` or
+             *     `paused`. The map compares two riders' readings to say how much
+             *     higher or lower someone is than you inside a building ("23 ft
+             *     above you"), and to draw them at that height in 3D. Phones that
+             *     send no barometer readings never have it.
+             */
+            pressure?: components["schemas"]["PressureReading"];
             /**
              * @description Where the rider is after leaving the ski area (0.9.5): the latest
              *     `LivePing.away`, younger than `away_hide_after_s`. Sent only to

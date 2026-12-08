@@ -2,7 +2,7 @@ import CoreMotion
 import Foundation
 import UIKit
 
-/// Raw motion while Riding (contract 0.9.15): the accelerometer (from the jump watcher, at its
+/// Raw motion while Riding (contract 0.9.16): the accelerometer (from the jump watcher, at its
 /// 50 Hz at most), the gyroscope (on the same motion manager) and the barometer (the tracker's
 /// altimeter, about once a second) into `.hmot.gz` files of `motion_chunk_s` each. Samples are
 /// packed in memory and written as one gzip member about every 30 seconds. Everything that

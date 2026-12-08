@@ -1,6 +1,6 @@
 import Foundation
 
-/// Raw motion files (contract 0.9.15) to the server: like full-size photos, on Wi-Fi or with the
+/// Raw motion files (contract 0.9.16) to the server: like full-size photos, on Wi-Fi or with the
 /// rider's cell toggle, one file at a time, oldest first, and never ahead of track points, events
 /// or photo previews. A file is deleted once the server has all of it, or when it refuses it for
 /// good. Runs while the app is running (tracking keeps it running); what is left waits for the

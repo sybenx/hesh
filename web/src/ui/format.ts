@@ -20,22 +20,20 @@ export const fmt = {
     if (mps == null) return { n: '–', unit };
     return { n: String(Math.round(mps * (imperial ? 2.23694 : 3.6))), unit };
   },
-  /** "14.3k ft": big heights shortened. */
-  heightShort(m: number | null | undefined): string {
-    if (m == null) return '–';
-    const v = imperial ? m * 3.28084 : m;
-    const u = imperial ? 'ft' : 'm';
-    return v >= 10_000 ? `${(v / 1000).toFixed(1).replace(/\.0$/, '')}k ${u}` : `${Math.round(v).toLocaleString()} ${u}`;
-  },
-  /** "11:31": the clock without AM or PM, for lists. */
-  clockShort(t: number): string {
-    return fmt.clock(t).replace(/\s?[AaPp]\.?[Mm]\.?$/, '');
-  },
   /** "9 min", "1 h 5 min" */
   duration(ms: number): string {
     const m = Math.max(1, Math.round(ms / 60_000));
     if (m < 60) return `${m} min`;
     return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+  },
+  /** Time on the snow, the same everywhere: "3 h 1 min", "48 min"; "–" under a minute. */
+  snowTime(ms: number | null | undefined): string {
+    return !ms || ms < 60_000 ? '–' : fmt.duration(ms);
+  },
+  /** Time in the air: "0.8 seconds", "1 second". */
+  air(ms: number): string {
+    const s = (ms / 1000).toFixed(1).replace(/\.0$/, '');
+    return `${s} ${s === '1' ? 'second' : 'seconds'}`;
   },
   /** "40 min ago", "2 h ago": short, for dot labels (cold read: "26 min" alone read as 26 min of what?). */
   agoShort(t: number): string {
@@ -153,4 +151,23 @@ export function onColor(hex: string): string {
   const n = parseInt(hex.slice(1), 16);
   const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
   return 0.299 * r + 0.587 * g + 0.114 * b > 170 ? '#1b1f26' : '#ffffff';
+}
+
+/**
+ * The shown day's photos and videos, counted one way everywhere (the viewer,
+ * Save on the day page and in the day picker): the ones you can look at.
+ */
+export function shownMedia() {
+  return [...state.media.values()].filter((m) => m.preview_url).sort((a, b) => a.taken_at - b.taken_at);
+}
+
+/** "6 photos", "the video", "5 photos and videos": what Save would save. */
+export function mediaWords(): { n: number; zip: string | null; words: string } {
+  const list = shownMedia();
+  const videos = list.filter((m) => m.kind === 'video').length;
+  const n = list.length;
+  const words = videos === 0 ? (n === 1 ? 'the photo' : `${n} photos`)
+    : videos === n ? (n === 1 ? 'the video' : `${n} videos`)
+    : `${n} photos and videos`;
+  return { n, zip: state.mediaZipUrl, words };
 }

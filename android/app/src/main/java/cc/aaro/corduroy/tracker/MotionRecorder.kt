@@ -23,7 +23,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 
-/** The motion files on the phone (contract 0.9.15): everything in the folder is unsent. */
+/** The motion files on the phone (contract 0.9.16): everything in the folder is unsent. */
 object MotionFiles {
     fun dir(c: Context): File = File(c.filesDir, "motion")
 
@@ -62,7 +62,7 @@ object MotionFiles {
 }
 
 /**
- * Raw motion while Riding (contract 0.9.15): the accelerometer, gyroscope and
+ * Raw motion while Riding (contract 0.9.16): the accelerometer, gyroscope and
  * barometer at the server's rates, into `.hmot.gz` files of `motion_chunk_s`
  * each. Sensors are batched by the sensor hub (up to [LATENCY_US]) so the CPU
  * wakes less; records are packed in memory and written as one gzip member

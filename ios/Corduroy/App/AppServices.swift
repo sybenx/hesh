@@ -55,7 +55,7 @@ final class AppServices {
     let uploader: Uploader
     let tracker: TrackerController
     let media: MediaService
-    /// Raw motion files (0.9.15).
+    /// Raw motion files (0.9.16).
     let motionUploader: MotionUploader
     let account: AccountService
     /// When this install stops opening (free signing lasts 7 days), nil when there is no profile.

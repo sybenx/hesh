@@ -229,6 +229,7 @@ describe('tracker config', () => {
       paused_stale_after_s: 900, move_radius_m: 30, move_speed_mps: 1.5, good_fix_accuracy_m: 20,
       record_max_accuracy_m: 100, paused_check_min_s: 30, paused_check_max_s: 300, gps_window_s: 30,
       start_fix_timeout_s: 20, watchdog_s: 600, waiting_check_s: 300, drive_by_climb_m: 100, drive_by_dwell_s: 900, auto_start_margin_m: 3000,
+      auto_start_from_min: 420, auto_start_move_m: 150, height_recent_s: 420,
       auto_start_from_min: 420, auto_start_move_m: 150,
       motion_accel_hz: 50, motion_gyro_hz: 50, motion_baro_hz: 10, motion_chunk_s: 300, motion_upload: 1, motion_phone_max_mb: 300,
     });
@@ -261,6 +262,36 @@ describe('live pings', () => {
     const day = (await t.app.inject(`/api/trips/${t.trip.id}/days/${t.today}`)).json();
     expect(day.last_seen).toHaveLength(1);
     expect(day.last_seen[0]).toMatchObject({ rider_id: a.rider.id, state: 'riding', batt: 79, stale: false, fix: { lat: IN.lat, lon: IN.lon } });
+  });
+
+  it('keeps the latest barometer reading, from the ping or its fix, only while it is recent (0.9.15)', async () => {
+    const a = await join(t, 'Ann', red);
+    const now = Date.now();
+    const lastSeen = async () => (await t.app.inject(`/api/trips/${t.trip.id}/days/${t.today}`)).json().last_seen[0];
+    const live = (payload: object) => t.app.inject({ method: 'POST', url: '/api/live', headers: a.auth, payload: { batt: 80, ...payload } });
+    // A fix's own reading counts, with the fix's time.
+    expect((await live({ t: now - 60_000, state: 'riding', fix: { t: now - 61_000, lat: IN.lat, lon: IN.lon, p: 712.4 } })).statusCode).toBe(204);
+    expect((await lastSeen()).pressure).toEqual({ t: now - 61_000, p: 712.4 });
+    // Indoors: a paused ping with no fix but a newer reading of its own.
+    await live({ t: now - 20_000, state: 'paused', pressure: { t: now - 25_000, p: 711.6 } });
+    expect((await lastSeen()).pressure).toEqual({ t: now - 25_000, p: 711.6 });
+    // A ping with an older reading (an old fix sent again) does not move it back.
+    await live({ t: now - 10_000, state: 'paused', fix: { t: now - 61_000, lat: IN.lat, lon: IN.lon, p: 712.4 } });
+    expect((await lastSeen()).pressure).toEqual({ t: now - 25_000, p: 711.6 });
+    // Nonsense readings are ignored; the kept one stays across pings without one.
+    await live({ t: now - 5_000, state: 'paused', pressure: { t: now - 6_000, p: 5000 } });
+    expect((await lastSeen()).pressure).toEqual({ t: now - 25_000, p: 711.6 });
+    expect((await live({ t: now, state: 'paused', pressure: { t: now, p: -1 } })).statusCode).toBe(422);
+    // Older than height_recent_s: left out.
+    t.ctx.db.prepare('UPDATE groups SET tunables = ? WHERE id = ?').run(JSON.stringify({ height_recent_s: 20 }), t.group.id);
+    expect((await lastSeen()).pressure).toBeUndefined();
+    t.ctx.db.prepare("UPDATE groups SET tunables = '{}' WHERE id = ?").run(t.group.id);
+    expect((await lastSeen()).pressure).toEqual({ t: now - 25_000, p: 711.6 });
+    // Stopped: gone, and a new recording does not bring the old one back.
+    await live({ t: now, state: 'stopped', reason: 'user' });
+    expect((await lastSeen()).pressure).toBeUndefined();
+    await live({ t: now, state: 'paused' });
+    expect((await lastSeen()).pressure).toBeUndefined();
   });
 
   it('rejects a riding ping without a fix and keeps stop reasons', async () => {

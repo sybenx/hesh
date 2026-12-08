@@ -247,7 +247,7 @@ struct APIClient {
         }
     }
 
-    // MARK: - Raw motion (0.9.15)
+    // MARK: - Raw motion (0.9.16)
 
     /// `POST /api/motion`: the status and body as they came, so the caller can tell a file refused
     /// for good from one to keep for later (`MotionRules.onDeclare`).

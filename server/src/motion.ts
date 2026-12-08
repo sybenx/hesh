@@ -1,4 +1,4 @@
-// Raw motion files (contract 0.9.15): what the phones' accelerometer,
+// Raw motion files (contract 0.9.16): what the phones' accelerometer,
 // gyroscope and barometer saw while Riding, kept as plain files under
 // <dataDir>/motion so they can be studied on the host. Never in the database:
 // an upload in progress lives in motion/.incoming as <id>.part plus its
@@ -279,7 +279,7 @@ export const MOTION_README = `# Raw motion files
 
 What each phone's accelerometer, gyroscope and barometer saw while it was
 recording a ski day (Riding, and not in battery saver), so the data can be
-studied later: wrecks, landings, turns. Contract 0.9.15, \`POST /api/motion\`.
+studied later: wrecks, landings, turns. Contract 0.9.16, \`POST /api/motion\`.
 
 Layout: \`<rider name>/<device id>/<date>/<start>_<id8>.hmot.gz\`. \`<date>\` is
 the resort's local date; \`<start>\` is when the file begins, in UTC

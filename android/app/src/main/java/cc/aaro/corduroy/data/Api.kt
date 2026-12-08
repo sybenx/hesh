@@ -159,7 +159,7 @@ class Api(private val base: String, private val token: String? = null) {
         bodyLength = length,
     )
 
-    // ---------------------------------------------------------------- raw motion (contract 0.9.15)
+    // ---------------------------------------------------------------- raw motion (contract 0.9.16)
 
     /** POST /api/motion: declare a motion file, or learn how much of it the server has. */
     fun createMotion(body: JSONObject): HttpResult = json("POST", "/api/motion", body, timeoutMs = 30_000)

@@ -40,7 +40,7 @@ export interface Config {
   backupHour: number;
   /** New photos and videos are refused below this much free space in <data>. */
   minFreeBytes: number;
-  /** Raw motion files (0.9.15): most bytes one device may send for one date. */
+  /** Raw motion files (0.9.16): most bytes one device may send for one date. */
   motionDayMaxBytes: number;
   /** Raw motion files: no more are taken once <data>/motion holds this much. */
   motionMaxBytes: number;

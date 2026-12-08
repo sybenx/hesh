@@ -6,7 +6,7 @@ import XCTest
 @testable import Corduroy
 #endif
 
-/// Contract 0.9.15: the raw motion file, its chunking and the upload rules (same as Android).
+/// Contract 0.9.16: the raw motion file, its chunking and the upload rules (same as Android).
 final class MotionTests: XCTestCase {
     private let t0: Int64 = 1_765_123_456_789
 
