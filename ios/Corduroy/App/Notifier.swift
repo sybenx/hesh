@@ -48,14 +48,9 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
 
     // MARK: - What the rider sees
 
-    func trackingEnded(_ reason: StopReason, waiting: Bool, body: String) {
-        let title: String
-        if waiting {
-            title = "Hesh stopped waiting"
-        } else {
-            title = reason == .dayOver ? "Recording stopped for today" : "Recording stopped"
-        }
-        post(ID.stop, title: title, body: body)
+    /// Recording stopped on its own (Texts.stopNotice: Android's words).
+    func trackingEnded(_ notice: Texts.Card) {
+        post(ID.stop, title: notice.title, body: notice.body)
         disarmWatchdog()
     }
 

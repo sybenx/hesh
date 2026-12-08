@@ -19,6 +19,19 @@
 	<string>Photos and videos you take while tracking show up on the group map by themselves.</string>
 	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a picture for your dot on the map, or to send in chat.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>cc.aaro.corduroy.link</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>hesh</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSMotionUsageDescription</key>
 	<string>Hesh pauses when you stop, picks up again when you move, and measures how far you dropped.</string>
 	<key>NSAppTransportSecurity</key>

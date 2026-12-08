@@ -55,7 +55,6 @@ final class AppServices {
     let uploader: Uploader
     let tracker: TrackerController
     let media: MediaService
-    let account: AccountService
     /// When this install stops opening (free signing lasts 7 days), nil when there is no profile.
     let installExpires: Date?
     private var foregroundObserver: NSObjectProtocol?
@@ -77,7 +76,6 @@ final class AppServices {
         tracker = TrackerController(paths: paths, log: log, store: store, model: model,
                                     uploader: uploader, notifier: notifier, network: network)
         media = MediaService(store: store, model: model, network: network, paths: paths, log: log)
-        account = AccountService(model: model, log: log)
         #if DEBUG
         // Simulator builds have no profile; `-CorduroyTestInstallHours 30` pretends one ends then.
         let testHours = UserDefaults.standard.double(forKey: "CorduroyTestInstallHours")
@@ -141,17 +139,14 @@ final class AppServices {
         if let server = d.string(forKey: "CorduroyTestServer"), model.identity == nil {
             model.serverText = server
         }
-        if d.bool(forKey: "CorduroyTestSkipSetup") { model.setupDone = true }
         if d.bool(forKey: "CorduroyTestAskPhotos") { Task { await media.requestAccess() } }
         if let join = d.string(forKey: "CorduroyTestJoin"), model.identity == nil {
             let parts = join.split(separator: "|").map(String.init)
             if parts.count == 3 {
                 Task {
                     do {
-                        _ = try await model.lookup(code: parts[0])
-                        try await model.joinNew(code: parts[0], name: parts[1], color: parts[2])
+                        try await model.testJoin(code: parts[0], name: parts[1], color: parts[2])
                         log.add("test", "joined as \(parts[1])")
-                        if d.bool(forKey: "CorduroyTestAvatar") { await account.setTestPicture() }
                         if d.bool(forKey: "CorduroyTestStart") { tracker.startTapped() }
                     } catch {
                         log.add("test", "test join failed: \(error)")
