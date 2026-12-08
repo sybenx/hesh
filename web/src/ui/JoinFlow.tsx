@@ -13,7 +13,7 @@ import { getToken, onTokenChange, setToken } from '../auth';
 import { state, toast, update } from '../store';
 import { Avatar, useEscape, useStore } from './common';
 import { onColor } from './format';
-import { appChangeServer, appJoined, canChangeServer, inApp } from './entryBridge';
+import { appChangeServer, appJoined, appPlatform, canChangeServer, inApp } from './entryBridge';
 import {
   AppIcon, IcBack, IcCamera, IcClose, initialsOf, joinDevice, joinError, MountainArt, namesList, shrink, Swatches,
 } from './entryParts';
@@ -207,7 +207,7 @@ export function JoinFlow({ onJoined, onClose }: { onJoined: (res: JoinResponse) 
 /** What every successful join does: keep the token, tell the app, show the rider. */
 function afterJoin(res: JoinResponse) {
   state.riders.set(res.rider.id, res.rider);
-  update({ me: { rider: res.rider, device_id: res.device_id, platform: inApp() ? 'android' : 'web', group: res.group, group_code: res.group_code ?? null } });
+  update({ me: { rider: res.rider, device_id: res.device_id, platform: appPlatform() ?? 'web', group: res.group, group_code: res.group_code ?? null } });
   appJoined(res.token, res.rider.id);
 }
 

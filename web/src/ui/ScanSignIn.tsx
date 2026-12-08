@@ -101,20 +101,23 @@ export function LinkPage({ code }: { code: string }) {
   };
   const toMap = () => location.replace('/');
   const android = /Android/i.test(navigator.userAgent);
+  const iphone = !android && /iPhone|iPod/.test(navigator.userAgent);
 
   let body;
   if (st === 'loading') body = <p class="en-text">One moment…</p>;
   else if (st === 'no-token') {
-    body = android && !inApp() ? (
+    body = (android || iphone) && !inApp() ? (
       <>
         <h1 class="en-h1">Sign in on the other screen</h1>
         <p class="en-text">Open Hesh to finish.</p>
-        <a class="en-big primary" href={`intent://link/${encodeURIComponent(code)}#Intent;scheme=hesh;package=cc.aaro.corduroy;end`}>Open Hesh</a>
+        <a class="en-big primary" href={android
+          ? `intent://link/${encodeURIComponent(code)}#Intent;scheme=hesh;package=cc.aaro.corduroy;end`
+          : `hesh://link/${encodeURIComponent(code)}`}>Open Hesh</a>
       </>
     ) : (
       <>
-        <h1 class="en-h1">Open Hesh first</h1>
-        <p class="en-text">Open Hesh, tap Open the map, then scan the code again.</p>
+        <h1 class="en-h1">Scan it with your phone</h1>
+        <p class="en-text">Scan the code with the phone you use Hesh on.</p>
       </>
     );
   } else if (st === 'ask' || st === 'busy') {

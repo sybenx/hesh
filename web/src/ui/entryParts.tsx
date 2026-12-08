@@ -161,9 +161,9 @@ export function deviceId(): string {
 }
 
 /** Who this join is: the app's own device inside the app, this browser otherwise. */
-export function joinDevice(): { platform: 'android' | 'web'; device_id: string; device_name: string } {
+export function joinDevice(): { platform: 'android' | 'ios' | 'web'; device_id: string; device_name: string } {
   const app = appDevice();
-  if (app) return { platform: 'android', device_id: app.id, device_name: app.name };
+  if (app) return { platform: app.platform, device_id: app.id, device_name: app.name };
   return { platform: 'web', device_id: deviceId(), device_name: 'Web browser' };
 }
 

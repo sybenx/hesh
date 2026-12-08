@@ -1,8 +1,8 @@
 // Bookmarks (contract 0.9.13): a rider marks a moment (the map's Bookmark
 // button, the Recording notification's Bookmark, a lock screen control). It
 // is an event with only a time; where it was comes from the rider's track.
-// Inside the Android app the tap goes through the tracker's own event queue
-// (CorduroyApp.bookmark), so it lands later when there is no signal; in a
+// Inside the Android or iPhone app the tap goes through the tracker's own event
+// queue (CorduroyApp.bookmark), so it lands later when there is no signal; in a
 // browser the page sends it itself and keeps trying.
 import maplibregl from 'maplibre-gl';
 import { sendJson, uuid, type Event } from './api';
