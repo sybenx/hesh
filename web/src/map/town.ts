@@ -6,7 +6,17 @@
 import type { ExpressionSpecification, Map as MLMap } from 'maplibre-gl';
 
 const SRC = 'town';
-const BASE = ['town-landuse', 'town-water', 'town-waterway', 'town-buildings', 'town-roads-case', 'town-roads'];
+const BASE = ['town-landuse', 'town-water', 'town-waterway', 'town-buildings', 'town-roads-case', 'town-roads', 'town-buildings-3d'];
+/** The buildings standing up in 3D (contract 0.9.15: `height`, `min_height`). */
+export const BUILDINGS_3D = 'town-buildings-3d';
+/** A building's height when the package doesn't say (packages before 0.9.15). */
+export const DEFAULT_BUILDING_M = 8;
+/**
+ * Buildings stand up only this close in: they matter where people are, and
+ * at this zoom only a few hundred are in view, so the phone draws them
+ * without slowing down. They fade in over half a zoom level.
+ */
+const BUILDINGS_3D_MINZOOM = 15;
 const LABELS = ['town-road-names', 'town-pois', 'town-places'];
 
 const ROAD_W = ['match', ['get', 'class'], 'motorway', 3.2, 'primary', 2.6, 'secondary', 2.2, 'tertiary', 1.8, 'street', 1.3, 'service', 0.8, 0.6] as ExpressionSpecification;
@@ -43,6 +53,20 @@ export function addTown(map: MLMap, url: string, minzoom = 11, maxzoom = 15) {
       'line-dasharray': ['case', ['==', ['get', 'class'], 'path'], ['literal', [2, 1.5]], ['literal', [1, 0]]],
     },
   }, under);
+  // In 3D, tilted: the same footprints stood up to their height. Shown only
+  // while the 3D ground is (map.ts groundForPitch), so flat maps never pay
+  // for them. Above the ground layers, under every name.
+  map.addLayer({
+    id: BUILDINGS_3D, type: 'fill-extrusion', source: SRC, 'source-layer': 'buildings', minzoom: BUILDINGS_3D_MINZOOM,
+    layout: { visibility: map.getTerrain() ? 'visible' : 'none' },
+    paint: {
+      'fill-extrusion-color': '#ddd8d0',
+      'fill-extrusion-height': ['coalesce', ['get', 'height'], DEFAULT_BUILDING_M],
+      'fill-extrusion-base': ['coalesce', ['get', 'min_height'], 0],
+      'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], BUILDINGS_3D_MINZOOM, 0, BUILDINGS_3D_MINZOOM + 0.5, 0.85],
+      'fill-extrusion-vertical-gradient': true,
+    },
+  }, firstSymbol(map));
   const halo = { 'text-color': '#4b5260', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.4 };
   map.addLayer({
     id: 'town-road-names', type: 'symbol', source: SRC, 'source-layer': 'roads', minzoom: 14,
@@ -68,6 +92,18 @@ export function addTown(map: MLMap, url: string, minzoom = 11, maxzoom = 15) {
     },
     paint: { ...halo, 'text-color': '#30353f' },
   }, over);
+}
+
+/** The first name layer, so shapes added before it stay under every name. */
+function firstSymbol(map: MLMap): string | undefined {
+  return map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
+}
+
+/** 3D buildings on or off: on with the 3D ground under a tilted map (map.ts). */
+export function showBuildings3d(map: MLMap, on: boolean) {
+  if (!map.getLayer(BUILDINGS_3D)) return;
+  const want = on ? 'visible' : 'none';
+  if (map.getLayoutProperty(BUILDINGS_3D, 'visibility') !== want) map.setLayoutProperty(BUILDINGS_3D, 'visibility', want);
 }
 
 export function removeTown(map: MLMap) {

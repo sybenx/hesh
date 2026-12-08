@@ -170,6 +170,9 @@ stored or sent.
 
 - **Live ping** every `live_interval_s` while Riding, on every state change, and after every GPS
   check while Paused, so a long lunch shows as a break on the map, not as a lost phone.
+  While Riding or Paused each ping carries the barometer's latest reading (`pressure`, 0.9.15)
+  when it is younger than `height_recent_s`, fix or no fix, so the map can say someone is
+  "23 ft above you" inside a lodge. The barometer stays on while Paused for this.
 - **Can't record** (Location off, Precise Location off, iOS holding back background location, the
   app swiped away): the map is told at once with the contract's `fault`, on every ping while it
   lasts, and the next ping without it clears it.
