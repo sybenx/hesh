@@ -12,9 +12,9 @@ import { drawMedia } from './map/media';
 import { drawBookmarks } from './bookmarks';
 import { serverNow, state, subscribe, update } from './store';
 import { onDayShown, startLive } from './live';
-import { highlightsReady, playHighlights } from './highlights';
 import { App } from './ui/App';
 import { watchFrames } from './frames';
+import { installBack } from './back';
 
 /** Today live (or no day picked): the runs and lifts show today's status. Looking back, even earlier today, they show plain. */
 function isToday(): boolean {
@@ -108,10 +108,9 @@ export function startMap() {
   window.addEventListener('resize', measure);
   measure();
 
-  // The map as it opens, once: on a day nobody is riding any more (the last
-  // ride day, or today once everyone is done) its highlights play; someone
-  // just watching while people are out lands on them. Later picks of a day
-  // don't; a few seconds' wait lets the live stream say who is out.
+  // The map as it opens, once: someone just watching while people are out
+  // lands on them. Highlights never start on their own (only Highlights or
+  // the TV). A few seconds' wait lets the live stream say who is out.
   let firstDay = true;
   onDayShown(() => {
     if (!firstDay) return;
@@ -121,7 +120,6 @@ export function startMap() {
     const moves = viewerMoveCount();
     setTimeout(() => {
       if (state.panel || state.selected || state.highlights || state.following || state.viewer || viewerMoveCount() !== moves) return;
-      if (highlightsReady()) { playHighlights(); return; }
       if (state.me || !showingLive()) return;
       const out: [number, number][] = [];
       for (const id of state.riders.keys()) {
@@ -132,5 +130,6 @@ export function startMap() {
     }, 2500);
   });
 
+  installBack();
   void startLive();
 }

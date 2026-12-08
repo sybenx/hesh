@@ -353,9 +353,17 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
         onDispose { lifecycle.removeObserver(observer) }
     }
 
+    // Back closes what's open on the map first (a card, a page, chat, an earlier time),
+    // the way its own close button would; with nothing open, Hesh goes to the background.
     BackHandler {
         val w = web
-        if (w != null && w.canGoBack()) w.goBack() else (context as? Activity)?.moveTaskToBack(true)
+        val leave = {
+            if (w != null && w.canGoBack()) w.goBack() else (context as? Activity)?.moveTaskToBack(true)
+        }
+        if (w == null) leave()
+        else w.evaluateJavascript(
+            "(function(){try{var c=window.Corduroy;return !!(c&&c.back&&c.back())}catch(e){return false}})()"
+        ) { closed -> if (closed != "true") leave() }
     }
 
     // Full screen between the status bar and the navigation bar (and above the keyboard, for the join code).
