@@ -232,6 +232,13 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
       return send(reply, new ApiError(404, 'not_found', 'Not found.'));
     }
     reply.header('Cache-Control', 'no-cache');
+    // A script the current build doesn't have: the page asking is an old
+    // saved copy from before a deploy. Answering with the map's HTML left the
+    // screen white; this clears the saved copy and reloads once instead.
+    if (url.startsWith('/assets/')) {
+      if (url.endsWith('.js')) return reply.type('text/javascript').send(STALE_PAGE_JS);
+      return reply.code(404).type('text/plain').send('Not found.');
+    }
     if (existsSync(webIndex)) return reply.type('text/html').send(createReadStream(webIndex));
     return reply.type('text/html').send(PLACEHOLDER);
   });
@@ -681,6 +688,18 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
 
   return { app, ctx };
 }
+
+/** Served for a missing /assets/*.js (see the not-found handler): drops the
+ *  offline worker's saved page and reloads once per tab session. */
+const STALE_PAGE_JS = `const k = 'corduroy.stale-reload';
+let again = true;
+try { again = !sessionStorage.getItem(k); sessionStorage.setItem(k, '1'); } catch {}
+if (again) {
+  try { for (const n of await caches.keys()) if (n.startsWith('corduroy-shell-')) await caches.delete(n); } catch {}
+  location.reload();
+}
+export {};
+`;
 
 const PLACEHOLDER = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hesh Ski Tracker</title>
 <style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.5;color:#222;background:#fff}</style></head>

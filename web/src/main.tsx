@@ -23,6 +23,28 @@ initToken();
 installNativeBridge();
 registerServiceWorker();
 
+// A screen's script that won't load means this page is an old saved copy from
+// before an update. Drop the saved copy and load fresh once, instead of
+// leaving the screen white.
+const STALE_KEY = 'corduroy.stale-reload';
+async function reloadFresh(): Promise<void> {
+  let again = true;
+  try { again = !sessionStorage.getItem(STALE_KEY); sessionStorage.setItem(STALE_KEY, '1'); } catch { /* private mode */ }
+  if (!again) return;
+  try { for (const n of await caches.keys()) if (n.startsWith('corduroy-shell-')) await caches.delete(n); } catch { /* no caches */ }
+  location.reload();
+}
+window.addEventListener('vite:preloadError', (e) => { e.preventDefault(); void reloadFresh(); });
+function loaded<T>(p: Promise<T>): Promise<T> {
+  return p.then((m) => {
+    try { sessionStorage.removeItem(STALE_KEY); } catch { /* private mode */ }
+    return m;
+  }, (err) => {
+    void reloadFresh();
+    throw err;
+  });
+}
+
 const path = location.pathname.replace(/\/+$/, '');
 if (path === '/welcome') {
   document.documentElement.classList.add('page');
@@ -33,12 +55,12 @@ if (path === '/welcome') {
   document.documentElement.classList.add('page');
   document.title = 'Sign in · Hesh';
   const code = path.slice('/link/'.length);
-  void import('./ui/ScanSignIn').then((m) => render(<m.LinkPage code={code} />, document.getElementById('ui')!));
+  void loaded(import('./ui/ScanSignIn')).then((m) => render(<m.LinkPage code={code} />, document.getElementById('ui')!));
 } else if (path === '/join') {
   // Joining as a page of its own: the Android app's first screen, or a link.
   document.documentElement.classList.add('page');
   document.title = 'Join · Hesh';
-  void import('./ui/JoinFlow').then((m) => render(<m.JoinPage />, document.getElementById('ui')!));
+  void loaded(import('./ui/JoinFlow')).then((m) => render(<m.JoinPage />, document.getElementById('ui')!));
 } else {
-  void import('./mapApp').then((m) => m.startMap());
+  void loaded(import('./mapApp')).then((m) => m.startMap());
 }

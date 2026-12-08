@@ -37,6 +37,14 @@ describe('health and errors', () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toContain('text/html');
   });
+  it('answers a script from an older build with a fresh reload, never the page', async () => {
+    const js = await t.app.inject('/assets/ScanSignIn-OLDHASH.js');
+    expect(js.statusCode).toBe(200);
+    expect(js.headers['content-type']).toContain('javascript');
+    expect(js.body).toContain('location.reload()');
+    const css = await t.app.inject('/assets/index-OLDHASH.css');
+    expect(css.statusCode).toBe(404);
+  });
 });
 
 describe('join', () => {
