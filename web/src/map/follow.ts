@@ -59,6 +59,16 @@ const LET_GO_REPLAY_MS = 15_000;
 let tookOverAt = -Infinity;
 let playStartedAt = -Infinity;
 let wasPlaying = false;
+/** Dragging everyone's timeline: the camera goes along like it does playing, until this long after the last move. */
+const SCRUB_HOLD_MS = 1500;
+let scrubbedAt = -Infinity;
+
+/** The timeline was dragged with nobody picked: the camera follows whoever is on a run, as when playing. */
+export function noteScrub() {
+  const now = performance.now();
+  if (now - scrubbedAt > SCRUB_HOLD_MS && !state.playing) { playStartedAt = now; resetDirector(); }
+  scrubbedAt = now;
+}
 
 /** A new day or resort on screen: the camera may pick on its own again. */
 export function resetAutoFollow() {
@@ -124,11 +134,13 @@ export function autoFollow() {
     return;
   }
   const live = showingLive();
-  // Paused in the replay: the camera rests where it is. Live, only with Follow riders on.
+  // Paused in the replay: the camera rests where it is (dragging everyone's
+  // timeline counts as playing). Live, only with Follow riders on.
   const auto = state.autoCamera || state.tv;
-  const may = !state.dayLoading && !!state.pkg && (live ? auto : state.playing);
+  const going = state.playing || (!state.selected && now - scrubbedAt < SCRUB_HOLD_MS);
+  const may = !state.dayLoading && !!state.pkg && (live ? auto : going);
   const hands = Math.max(tookOverAt, viewerTouchedAt());
-  const free = (state.playing && hands < playStartedAt) || now - hands > (live ? LET_GO_LIVE_MS : LET_GO_REPLAY_MS);
+  const free = (going && hands < playStartedAt) || now - hands > (live ? LET_GO_LIVE_MS : LET_GO_REPLAY_MS);
   if (!may || !free) {
     if (state.followAuto) update({ followAuto: false, following: false, followIds: [] });
     return;
@@ -426,7 +438,8 @@ export async function openOnViewer() {
 /** A selected rider hidden behind the cards (their card just opened, say) slides into view. */
 export function keepSelectedInView() {
   const id = state.selected;
-  if (!id || !map || followingSomeone()) return;
+  // Not while the map is moving there already (a stretch picked on the timeline being framed).
+  if (!id || !map || followingSomeone() || map.isEasing()) return;
   const p = riderNow(id).pos;
   if (!p) return;
   const pt = map.project([p.lon, p.lat]);

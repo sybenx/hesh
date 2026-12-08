@@ -100,7 +100,7 @@ function Tiles({ st }: { st: DayStats }) {
   );
 }
 
-/** When the runs were: your row (everyone's for watchers). A tap plays that run on the map. */
+/** Your day (everyone's for watchers), the way the timeline shows it. A tap on a run opens it on the map. */
 function DayStrip({ only }: { only: string | null }) {
   const range = stripRange(only);
   if (!range) return null;
