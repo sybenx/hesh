@@ -452,7 +452,7 @@ final class TrackerMachineTests: XCTestCase {
         XCTAssertEqual(Array(gaps.prefix(5)), [3, 20, 40, 40, 40])
     }
 
-    func testPausedMotionCueResetsBackoff() {
+    func testPausedMotionCueKeepsBackoffWhenOnlyFidgeting() {
         let h = Harness()
         h.startAndPause()
         for _ in 0..<4 {  // let the checks back off
@@ -463,7 +463,144 @@ final class TrackerMachineTests: XCTestCase {
         h.advance(20); h.cue(.motion)
         XCTAssertEqual(h.m.gpsMode, .high)
         h.advance(1); h.feedHere()
-        XCTAssertEqual(h.m.s.probeIntervalS, 60, "after motion the next check is soon again")
+        XCTAssertEqual(h.m.s.probeIntervalS, 300, "0.9.19: the same spot, so the gap keeps doubling")
+        // A move farther than the fix's own accuracy, though still inside the spot: looks again soon.
+        h.advance(60); h.cue(.motion)
+        XCTAssertEqual(h.m.gpsMode, .high)
+        h.advance(1); h.feedHere(north: 20)
+        XCTAssertEqual(h.m.state, .paused)
+        XCTAssertEqual(h.m.s.probeIntervalS, 30)
+    }
+
+    // MARK: - 0.9.19 reliability
+
+    private func roughNoise(_ k: Int) -> Double { [0, 60, -55, 30, -75, 40][k % 6] }
+
+    func testRoughFixesThatDriftCountAsMoving() {
+        let h = Harness()
+        h.start()
+        for i in 1...300 {
+            h.advance(1); h.tick()
+            if i % 6 == 0 { h.feedHere(north: -500 + Double(i) * 3 + roughNoise(i / 6), acc: 80) }
+        }
+        XCTAssertEqual(h.m.state, .riding)
+    }
+
+    func testRoughFixesAroundOneSpotStillPause() {
+        let h = Harness()
+        h.start()
+        for i in 1...200 {
+            h.advance(1); h.tick()
+            if i % 6 == 0 { h.feedHere(north: roughNoise(i / 6), east: roughNoise(i / 6 + 2), acc: 80) }
+        }
+        XCTAssertEqual(h.m.state, .paused)
+    }
+
+    func testBarometerClimbCountsAsMovingWhileRiding() {
+        let h = Harness()
+        h.start()
+        var p = 760.0
+        for _ in 0..<400 {
+            h.advance(1); p -= 0.1
+            h.m.pressure(p, at: h.now, now: h.now); h.tick()
+        }
+        XCTAssertEqual(h.m.state, .riding, "a gondola: no fixes, but the barometer climbs")
+        for _ in 0..<200 {
+            h.advance(1)
+            h.m.pressure(p, at: h.now, now: h.now); h.tick()
+        }
+        XCTAssertEqual(h.m.state, .paused, "steady at the top: paused")
+    }
+
+    func testBarometerChangeWhilePausedStartsACheck() {
+        var tun = TestResort.tunables()
+        tun.quickResumeS = 0
+        let h = Harness(config: TestResort.config(tunables: tun))
+        h.m.pressure(750, at: h.now, now: h.now)
+        h.startAndPause()
+        h.advance(10); h.m.pressure(750.1, at: h.now, now: h.now); h.collect()
+        XCTAssertNil(h.m.s.window, "small changes are weather")
+        h.advance(6)
+        XCTAssertTrue(h.m.pressure(749.5, at: h.now, now: h.now))
+        h.collect()
+        XCTAssertEqual(h.m.s.window?.purpose, .probe)
+        XCTAssertEqual(h.m.gpsMode, .high)
+        XCTAssertEqual(h.m.state, .paused)
+    }
+
+    func testYoungPauseResumesOnTheBarometerOnce() {
+        let h = Harness()
+        h.m.pressure(750, at: h.now, now: h.now)
+        h.startAndPause()
+        h.advance(10)
+        XCTAssertTrue(h.m.pressure(749.5, at: h.now, now: h.now))
+        h.collect()
+        XCTAssertEqual(h.m.state, .riding)
+        XCTAssertTrue(h.m.s.quickResumed)
+        // Only the lodge's stairs: paused again, and the next change only starts a check.
+        for _ in 0..<200 {
+            h.advance(1); h.tick()
+            if h.m.state == .paused { break }
+            h.m.pressure(749.5, at: h.now, now: h.now); h.feedHere()
+        }
+        XCTAssertEqual(h.m.state, .paused)
+        h.advance(10)
+        h.m.pressure(749.0, at: h.now, now: h.now); h.collect()
+        XCTAssertEqual(h.m.state, .paused)
+        XCTAssertEqual(h.m.s.window?.purpose, .probe)
+    }
+
+    func testSteadyMotionResumesAYoungPause() {
+        let h = Harness()
+        h.startAndPause()
+        h.cue(.motion)
+        XCTAssertEqual(h.m.state, .paused)
+        h.advance(20); h.cue(.motion)
+        XCTAssertEqual(h.m.state, .paused)
+        h.advance(20); h.cue(.motion)
+        XCTAssertEqual(h.m.state, .riding)
+        XCTAssertTrue(h.m.s.quickResumed)
+        for i in 1...20 {
+            h.advance(1); h.tick(); h.feedHere(north: Double(i) * 10, spd: 10, spdAcc: 1)
+        }
+        XCTAssertFalse(h.m.s.quickResumed, "a fix that moves confirms it")
+    }
+
+    func testSteadyMotionInAnOldPauseOnlyChecks() {
+        let h = Harness()
+        h.startAndPause()
+        h.advance(601)
+        for _ in 0..<3 { h.advance(20); h.cue(.motion) }
+        XCTAssertEqual(h.m.state, .paused)
+    }
+
+    func testWaitingAfterLeavingEndsWhenTheLiftsClose() {
+        let h = Harness(now: ms(2026, 12, 8, 15, 40))
+        h.start()
+        for i in 1...400 {
+            h.advance(1); h.tick()
+            h.feedHere(east: 1600 + Double(i) * 10)
+            if h.m.state == .stopped { break }
+        }
+        XCTAssertEqual(h.m.s.stopReason, .boundary)
+        XCTAssertTrue(h.m.waitAfterLeaving(now: h.now))
+        XCTAssertEqual(h.m.s.dayOverAt, ms(2026, 12, 8, 16, 0), "until Test Peak's lifts close, not every resort's day over")
+        h.now = ms(2026, 12, 8, 16, 0)
+        h.tick()
+        XCTAssertEqual(h.m.state, .stopped)
+        XCTAssertEqual(h.m.s.stopReason, .dayOver)
+    }
+
+    func testLeavingAfterTheLiftsClosedDoesNotWait() {
+        let h = Harness(now: ms(2026, 12, 8, 16, 10))
+        h.start()
+        for i in 1...400 {
+            h.advance(1); h.tick()
+            h.feedHere(east: 1600 + Double(i) * 10)
+            if h.m.state == .stopped { break }
+        }
+        XCTAssertEqual(h.m.s.stopReason, .boundary)
+        XCTAssertFalse(h.m.waitAfterLeaving(now: h.now))
     }
 
     func testPausedRegionExitChecksImmediately() {

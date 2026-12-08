@@ -135,6 +135,20 @@ data class Tunables(
     val awayNearKm: Double = 3.0,
     /** Contract 0.9.15: a barometer reading older than this is not sent on a live ping, s. */
     val heightRecentS: Long = 420,
+    /** Movement (0.9.19): rough fixes and the barometer are judged over this long, s. */
+    val moveDriftWindowS: Long = 60,
+    /** Movement (0.9.19): rough fixes moved when their two averages are this many standard errors apart. */
+    val moveDriftSigmas: Double = 2.0,
+    /** Movement and paused checks (0.9.19): a barometer change this big counts as moving, hPa. */
+    val pressureMoveHpa: Double = 0.4,
+    /** Paused checks (0.9.19): this young a pause resumes Riding at once on a barometer change or steady motion, s; 0 off. */
+    val quickResumeS: Long = 600,
+    /** Paused checks (0.9.19): this many motion signals... */
+    val quickResumeMotionN: Int = 3,
+    /** ...within this many seconds count as steady motion. */
+    val quickResumeMotionS: Long = 120,
+    /** Auto start all day (0.9.19): waiting after leaving a resort ends this long after its lifts close, min. */
+    val waitAfterCloseMin: Long = 0,
     /** Raw motion (contract 0.9.16); null when the server sends none, and then nothing is recorded. */
     val motion: MotionSettings? = null,
 )
@@ -149,9 +163,6 @@ object Rules {
 
     /** Without a barometer, a fixless pause checks at the minimum gap at most this many times, then backs off. */
     const val FIXLESS_MIN_CHECKS = 10
-
-    /** A barometer change this big between paused checks counts as a motion signal (lifts and gondolas climb). */
-    const val PRESSURE_MOTION_HPA = 0.4
 
     /** A check started by a motion signal ends on a near fix only after this long... */
     const val MOTION_CHECK_MIN_MS = 10_000L
