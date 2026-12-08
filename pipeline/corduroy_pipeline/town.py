@@ -9,6 +9,8 @@ No Overpass, no live API.
 from __future__ import annotations
 
 import json
+import math
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -58,6 +60,77 @@ LAYER_MINZOOM = {"roads": MINZOOM, "water": MINZOOM, "landuse": 12, "places": MI
 
 def _tags(o) -> dict:
     return {t.k: t.v for t in o.tags}
+
+
+# Building heights (contract 0.9.15), in meters from the ground to the roof.
+LEVEL_M = 3.0
+ROOF_ONLY_M = 4.0
+MAX_HEIGHT_M = 400.0
+# With no height or levels in OSM: by footprint, a shed, a house, a bigger
+# building, a lodge. Most mountain buildings carry no levels.
+AREA_HEIGHTS = ((40.0, 3.5), (250.0, 7.0), (900.0, 10.0))
+BIG_HEIGHT_M = 13.0
+
+
+def _num(v: str | None) -> float | None:
+    """A plain number from an OSM value ("3", "2.5"), else None."""
+    try:
+        x = float((v or "").strip().replace(",", "."))
+    except ValueError:
+        return None
+    return x if x == x and x >= 0 else None
+
+
+def parse_length(v: str | None) -> float | None:
+    """Meters from an OSM length: "12", "12 m", "12.5m", "40 ft", "40'", 12'6". None when unreadable."""
+    if not v:
+        return None
+    s = v.strip().lower()
+    feet = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:'|ft|feet)\s*(?:(\d+(?:\.\d+)?)\s*(?:\"|in))?", s)
+    if feet:
+        return float(feet.group(1)) * 0.3048 + float(feet.group(2) or 0) * 0.0254
+    m = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*(?:m|meters?|metres?)?", s)
+    return float(m.group(1).replace(",", ".")) if m else None
+
+
+def footprint_m2(gj: dict) -> float:
+    """Rough area of a GeoJSON (Multi)Polygon in square meters."""
+    polys = gj["coordinates"] if gj.get("type") == "MultiPolygon" else [gj.get("coordinates") or []]
+    total = 0.0
+    for poly in polys:
+        for i, ring in enumerate(poly):
+            if len(ring) < 3:
+                continue
+            k = math.cos(math.radians(ring[0][1]))
+            a = 0.0
+            for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1]):
+                a += (x0 * k) * y1 - (x1 * k) * y0
+            a = abs(a) / 2 * 111_320.0 ** 2
+            total += a if i == 0 else -a
+    return max(total, 0.0)
+
+
+def building_props(tags: dict, gj: dict) -> dict:
+    """`height` and `min_height` for a building (contract 0.9.15)."""
+    h = parse_length(tags.get("height"))
+    if h is None:
+        levels = _num(tags.get("building:levels"))
+        if levels is not None and levels > 0:
+            h = (levels + (_num(tags.get("roof:levels")) or 0)) * LEVEL_M
+    if h is None and tags.get("building") == "roof":
+        h = ROOF_ONLY_M
+    if h is None:
+        area = footprint_m2(gj)
+        h = next((hh for limit, hh in AREA_HEIGHTS if area < limit), BIG_HEIGHT_M)
+    h = min(max(h, 1.0), MAX_HEIGHT_M)
+    props = {"height": round(h, 1)}
+    low = parse_length(tags.get("min_height"))
+    if low is None:
+        ml = _num(tags.get("building:min_level"))
+        low = ml * LEVEL_M if ml else None
+    if low and 0 < low < h:
+        props["min_height"] = round(low, 1)
+    return props
 
 
 def poi_class(tags: dict) -> str | None:
@@ -134,7 +207,8 @@ class _Town(osmium.SimpleHandler):
         tags = _tags(a)
         try:
             if "building" in tags and tags["building"] != "no":
-                self._add("buildings", {}, self.factory.create_multipolygon(a))
+                gj = json.loads(self.factory.create_multipolygon(a))
+                self._add("buildings", building_props(tags, gj), gj)
             elif tags.get("natural") == "water" or tags.get("waterway") == "riverbank":
                 props = {"name": tags["name"]} if tags.get("name") else {}
                 self._add("water", props, self.factory.create_multipolygon(a))
@@ -184,6 +258,9 @@ def build(pbf: Path, work: Path, area: ogr.Geometry, out: Path) -> dict:
             fd = ogr.FieldDefn(f, ogr.OFTInteger)
             fd.SetSubType(ogr.OFSTBoolean)
             layer.CreateField(fd)
+        if name == "buildings":
+            for f in ("height", "min_height"):
+                layer.CreateField(ogr.FieldDefn(f, ogr.OFTReal))
         layer.StartTransaction()
         for props, gj in items:
             g = geo.from_geojson(gj)
