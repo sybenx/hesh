@@ -143,6 +143,9 @@ interface TrackDao {
     @Query("SELECT * FROM media WHERE id = :id")
     fun media(id: String): MediaRow?
 
+    @Query("SELECT COUNT(*) FROM media WHERE NOT dropped AND NOT previewDone")
+    fun pendingPreviewCount(): Int
+
     @Query("SELECT * FROM media WHERE NOT dropped AND NOT previewDone ORDER BY takenAt")
     fun mediaNeedingPreview(): List<MediaRow>
 

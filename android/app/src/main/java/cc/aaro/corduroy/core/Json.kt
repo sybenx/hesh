@@ -100,6 +100,7 @@ object Json {
             awayRoadIntervalMs = o.optLong("away_road_interval_ms", d.awayRoadIntervalMs).coerceAtLeast(5_000),
             awayRoadSpeedMps = o.optDouble("away_road_speed_mps", d.awayRoadSpeedMps).takeIf { it.isFinite() && it > 0 } ?: d.awayRoadSpeedMps,
             awayNearKm = o.optDouble("away_near_km", d.awayNearKm).takeIf { it.isFinite() && it >= 0 } ?: d.awayNearKm,
+            motion = MotionSettings.from(o),
         )
     }
 

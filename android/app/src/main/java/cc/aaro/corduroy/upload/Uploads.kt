@@ -77,6 +77,20 @@ object Uploads {
             .enqueueUniqueWork("media-originals", if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, req)
     }
 
+    /**
+     * Raw motion files (contract 0.9.15): by the same wifi/cell rule as
+     * originals, after the track, events and previews. [replace] picks up a
+     * changed cell toggle.
+     */
+    fun kickMotion(context: Context, replace: Boolean = false) {
+        val req = OneTimeWorkRequestBuilder<MotionWorker>()
+            .setConstraints(originalsConstraints(context))
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 60, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(context)
+            .enqueueUniqueWork("motion", if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, req)
+    }
+
     /** Backstop in case a one-off upload was lost: every hour, any network. Updated in place, so an old wifi-only one is replaced. */
     fun schedulePeriodic(context: Context, update: Boolean = true) {
         val req = PeriodicWorkRequestBuilder<PointsWorker>(1, TimeUnit.HOURS)
@@ -120,6 +134,8 @@ class PointsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 if (sent > 200) break
             }
             prefs.lastUploadProblem = null
+            // Motion files wait for the track; now it is sent.
+            Uploads.kickMotion(applicationContext)
             return Result.success()
         } catch (e: Exception) {
             prefs.lastUploadProblem = Api.problem(e)
@@ -174,6 +190,7 @@ class EventsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 dao.deleteEvents(rows.map { it.id })
                 DebugLog.log("Sent ${rows.size} events")
             }
+            Uploads.kickMotion(applicationContext)
             Result.success()
         } catch (e: Exception) {
             DebugLog.log("Events failed: ${Api.problem(e)}")

@@ -264,6 +264,7 @@ class MediaPreviewWorker(context: Context, params: WorkerParameters) : Coroutine
             }
         }
         Uploads.kickMediaOriginals(c)
+        Uploads.kickMotion(c)
         return if (retry) Result.retry() else Result.success()
     }
 
@@ -311,7 +312,7 @@ class MediaPreviewWorker(context: Context, params: WorkerParameters) : Coroutine
     }
 }
 
-private fun unmetered(c: Context): Boolean {
+internal fun unmetered(c: Context): Boolean {
     val cm = c.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
     val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
     return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)

@@ -133,6 +133,8 @@ data class Tunables(
     val awayRoadSpeedMps: Double = 20.0,
     /** Away: within this far past boundary plus buffer, always the fast pace, km. */
     val awayNearKm: Double = 3.0,
+    /** Raw motion (contract 0.9.15); null when the server sends none, and then nothing is recorded. */
+    val motion: MotionSettings? = null,
 )
 
 /**

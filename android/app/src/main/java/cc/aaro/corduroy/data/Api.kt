@@ -159,6 +159,22 @@ class Api(private val base: String, private val token: String? = null) {
         bodyLength = length,
     )
 
+    // ---------------------------------------------------------------- raw motion (contract 0.9.15)
+
+    /** POST /api/motion: declare a motion file, or learn how much of it the server has. */
+    fun createMotion(body: JSONObject): HttpResult = json("POST", "/api/motion", body, timeoutMs = 30_000)
+
+    /** PATCH /api/motion/{id}: one chunk of a motion file, appended at [offset]. */
+    fun motionChunk(id: String, offset: Long, bytes: ByteArray, length: Int): HttpResult = request(
+        "PATCH",
+        "/api/motion/$id",
+        bytes,
+        contentType = "application/octet-stream",
+        headers = mapOf("Upload-Offset" to offset.toString()),
+        timeoutMs = 120_000,
+        bodyLength = length,
+    )
+
     // ---------------------------------------------------------------- push
 
     fun pushTarget(fcmToken: String): HttpResult =
