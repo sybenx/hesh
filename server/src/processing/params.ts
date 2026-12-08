@@ -100,6 +100,8 @@ export const P = {
   SPARSE_TRIP_SLACK: 1,
 
   // ---------------------------------------------------------------- altitude
+  /** A phone fix without pressure takes the barometer's altitude from a fix with pressure at most this far (s) away (between two, the other within twice that). */
+  ALT_BARO_FILL_S: 60,
   /** Barometer calibration: median (GPS - baro) over this window... */
   BARO_CAL_WIN: 2400,
   /** ...evaluated every this many seconds and interpolated between. */
@@ -310,6 +312,33 @@ export const P = {
   IDLE_EDGE_MIN_S: 20,
   /** A stop inside a descent shorter than this stays inside the run. */
   IDLE_SPLIT_S: 240,
+  /**
+   * A beginner's run (much of it at walking pace, stopping every few
+   * meters, the phone's position wandering more than the rider moves)
+   * still counts when the barometer has it going steadily downhill: at
+   * least RUN_MIN_DROP within SLOW_RUN_MAX_S, never climbing back more than
+   * SLOW_RUN_MAX_RISE m, ending SLOW_RUN_MIN_DISP m from where it began, and
+   * at least SLOW_RUN_FAST_S of it faster than anyone walks (V_SKI). It runs
+   * from where it leaves the top (SLOW_RUN_EDGE_M below it, going down at
+   * SLOW_RUN_VZ m/s) to where it reaches the bottom, by the altitude's
+   * median over SLOW_RUN_SMOOTH_S (a phone's barometer jumps a meter or two
+   * from fix to fix). Teaching a beginner
+   * goes like that: 35 m in 10 min on 2026-12-07.
+   */
+  SLOW_RUN_MAX_S: 1200,
+  SLOW_RUN_FAST_S: 10,
+  SLOW_RUN_EDGE_M: 1,
+  SLOW_RUN_VZ: 0.05,
+  SLOW_RUN_MAX_RISE: 1.5,
+  SLOW_RUN_MIN_DISP: 25,
+  SLOW_RUN_SMOOTH_S: 35,
+  /**
+   * After a stall (SLOW_RUN_STALL_S in which it went down less than
+   * SLOW_RUN_STALL_DROP m) it starts again when the rest is a run on its
+   * own; otherwise the rest is part of it (a beginner's long rest).
+   */
+  SLOW_RUN_STALL_S: 240,
+  SLOW_RUN_STALL_DROP: 2,
   /** A run must descend at least this... */
   RUN_MIN_DROP: 30,
   /** ...or this share of the climb of the lift before it (bunny hill laps)... */
@@ -379,11 +408,29 @@ export const P = {
   TRAVEL_GAP_S: 120,
   TRAVEL_BLIP_S: 15,
   /** The stretch needs this much moving time... */
-  TRAVEL_MIN_MOVING_S: 90,
+  TRAVEL_MIN_MOVING_S: 25,
   /** ...this much ground covered (m)... */
-  TRAVEL_MIN_DIST: 120,
+  TRAVEL_MIN_DIST: 30,
   /** ...and to get this far from where it began (m): milling around a lodge goes nowhere. */
-  TRAVEL_MIN_REACH: 60,
+  TRAVEL_MIN_REACH: 25,
+  /**
+   * A short stretch (under TRAVEL_SHORT_S of moving or TRAVEL_SHORT_DIST m:
+   * skating from a run to a lift, walking off a gondola) is judged only with
+   * a barometer, which is steady to a meter over a minute, and must be
+   * flatter: a minute of sideslipping or of a beginner's slide between stops
+   * covers the same ground at the same pace, but downhill.
+   */
+  TRAVEL_SHORT_S: 90,
+  TRAVEL_SHORT_DIST: 120,
+  TRAVEL_SHORT_DROP_SLACK: 1,
+  TRAVEL_SHORT_MAX_GRADE: 0.08,
+  /**
+   * A stretch that starts or ends inside a building (the resort's town map)
+   * is moving about a lodge, part of the break, unless that end is a lift
+   * station: within this long (s) of getting off a lift, or of getting on
+   * one. Gondola stations are often built into a lodge.
+   */
+  TRAVEL_STATION_S: 120,
   /**
    * Walking pace (m/s): the median moving speed of a walk lies in this range
    * (about 1.5 to 6 km/h). Slower is shuffling in a line; faster is riding.
@@ -404,9 +451,12 @@ export const P = {
    * two snowboarders walked 300 m of a 20% slope at a steady 4 km/h. A
    * sideslip is slower and steeper and stays a run; so does anyone riding
    * down at 1.5 m/s or more. Holding 1-1.4 m/s down a slope this steep on a
-   * board or skis for minutes would come out as a walk.
+   * board or skis for minutes would come out as a walk. Only a stretch of
+   * WALK_DOWN_MIN_DIST m or more is judged so: a minute of sideslipping
+   * between stops moves at that pace too.
    */
   WALK_DOWN_MAX_GRADE: 0.25,
+  WALK_DOWN_MIN_DIST: 120,
   WALK_DOWN_V_MIN: 0.9,
   WALK_DOWN_V_MAX: 1.4,
   /**
@@ -445,8 +495,31 @@ export const P = {
   /** Loose fallback for open bowls drawn as a single line. */
   BOWL_R: 150,
   BOWL_MIN_SHARE: 0.5,
+  /**
+   * The trails a run went down (contract 0.9.16): each must hold this share
+   * of the run, weighed by drop plus TRAIL_DIST_WEIGHT times distance (the
+   * skiing, not the catwalk out). On 2026-12-07 a watch and a phone down
+   * the same run both came out Ski School Ledges, then Bear Tree; by
+   * distance plus drop the catwalks at the bottom crowded them out.
+   */
+  TRAIL_MIN_SHARE: 0.15,
+  /** ...and the rider must be on it this long (s): cutting across a trail takes a few seconds. */
+  TRAIL_MIN_S: 40,
+  TRAIL_DIST_WEIGHT: 0.05,
   /** Piste types that are not alpine skiing. */
   NOT_PISTES: ['nordic', 'skitour', 'sled', 'sleigh', 'hike', 'ice_skate', 'fatbike', 'ski_jump'],
+
+  // ---------------------------------------------------------------- stops in runs
+  /**
+   * Stops partway down a run (contract 0.9.16): stopped below STOP_V_IN,
+   * moving again from STOP_V_OUT (a watch reads 0.1-0.5 m/s standing and
+   * 1-1.5 setting off), counted from STOP_MIN_S. Fixes with no reported
+   * speed are judged by their movement over STOP_POS_HALF_S either side.
+   */
+  STOP_V_IN: 0.5,
+  STOP_V_OUT: 1,
+  STOP_MIN_S: 15,
+  STOP_POS_HALF_S: 5,
 
   // ---------------------------------------------------------------- stats
   /** Hysteresis when summing descent or climb, by altitude quality. */

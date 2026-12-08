@@ -48,17 +48,39 @@
 import { alignSources, fuseSourceAltitude } from './altitude.js';
 import { bySource, despike, mergeSources, sanitize, type CleanStats, type Fix } from './clean.js';
 import { loadFeatures, matchRun, type Features } from './features.js';
+import type { Polygon } from './geo.js';
 import { buildGrid, HOLE, hysteresisSum, type Grid } from './grid.js';
 import { detectLifts, type Explain, type Ride } from './lifts.js';
 import { P } from './params.js';
 import { segmentDay, type CellSeg } from './runs.js';
-import { lowerBound, pathDistance, topSpeed } from './stats.js';
+import { lowerBound, pathDistance, runStops, topSpeed } from './stats.js';
 
 export type Src = 'phone' | 'garmin' | 'owntracks';
 export interface ProcPoint { t: number; lat: number; lon: number; alt?: number; p?: number; spd?: number; acc?: number; src: Src }
 export interface ProcEvent { t: number; type: 'jump' | 'state'; airtime_ms?: number; state?: 'riding' | 'paused' | 'stopped' | 'waiting' }
-export interface ResortFeatures { runs: GeoJSON.FeatureCollection; lifts: GeoJSON.FeatureCollection }
-export interface ProcSegment { type: 'run' | 'lift' | 'idle' | 'walk' | 'hop'; start: number; end: number; osm_id: string | null; name: string | null; difficulty: string | null; vertical_m: number; distance_m: number; top_speed_mps: number }
+export interface ResortFeatures {
+  runs: GeoJSON.FeatureCollection;
+  lifts: GeoJSON.FeatureCollection;
+  /** Building footprints on the mountain (lodges): on foot inside one is part of the break, not a walk (contract 0.9.16). */
+  buildings?: GeoJSON.FeatureCollection;
+}
+export interface ProcTrail { osm_id: string | null; name: string | null; difficulty: string | null; start: number }
+export interface ProcStop { start: number; end: number }
+export interface ProcSegment {
+  type: 'run' | 'lift' | 'idle' | 'walk' | 'hop';
+  start: number;
+  end: number;
+  osm_id: string | null;
+  name: string | null;
+  difficulty: string | null;
+  vertical_m: number;
+  distance_m: number;
+  top_speed_mps: number;
+  /** Runs only (contract 0.9.16): the trails it went down, in order. */
+  trails?: ProcTrail[];
+  /** Runs only (contract 0.9.16): stops partway down. */
+  stops?: ProcStop[];
+}
 export interface ProcStats { vertical_m: number; distance_m: number; top_speed_mps: number; run_count: number; named_runs: string[]; biggest_air_ms: number | null }
 export interface ProcResult { merged: ProcPoint[]; segments: ProcSegment[]; stats: ProcStats }
 export interface ProcOptions {
@@ -73,8 +95,10 @@ export interface ProcOptions {
  * 2: moments (contract 0.9.8): found for every day when it is processed.
  * 3: gondola rides down while the line slows now and then, or with a minute
  *    of Wi-Fi or cell fixes, are lift rides (were runs on the piste below).
+ * 4: contract 0.9.16: runs list their trails and stops; beginner laps are
+ *    runs; short walks and skates show; no walking inside buildings.
  */
-export const PROCESSING_VERSION = 3;
+export const PROCESSING_VERSION = 4;
 
 export function processRiderDay(points: ProcPoint[], events: ProcEvent[], features: ResortFeatures | null, opts: ProcOptions = {}): ProcResult {
   return run(points, events, features, null, opts).result;
@@ -146,7 +170,7 @@ function run(points: ProcPoint[], events: ProcEvent[], features: ResortFeatures 
   const F = loadFeatures(features, proj);
   const rides = detectLifts(g, F, merged, explain);
   const paused = pausedIntervals(events);
-  const { segs: cellSegs, real } = segmentDay(g, rides, paused, { hops: hopTimes(events), onArea: opts.onArea ? cellsOnArea(g, merged, opts.onArea) : null });
+  const { segs: cellSegs, real } = segmentDay(g, rides, paused, { hops: hopTimes(events), onArea: opts.onArea ? cellsOnArea(g, merged, opts.onArea) : null, indoors: F && F.buildings.length ? cellsIndoors(g, F) : null });
   const segments = toSegments(g, merged, alts, cellSegs, F, real);
   const stats = dayStats(segments, events);
   return {
@@ -230,6 +254,22 @@ function cellsOnArea(g: Grid, fixes: Fix[], onArea: (lat: number, lon: number) =
   return out;
 }
 
+/** Per grid cell, whether it sits inside a building footprint. */
+function cellsIndoors(g: Grid, F: Features): Uint8Array {
+  const out = new Uint8Array(g.n);
+  const near: Polygon[] = [];
+  for (let k = 0; k < g.n; k++) {
+    if (g.kind[k] === HOLE) continue;
+    for (const p of F.buildingIndex.query(g.x[k], g.y[k], 0, near)) {
+      if (p.contains(g.x[k], g.y[k])) {
+        out[k] = 1;
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 /** Nearest merged fix time to t. */
 function snap(fixes: Fix[], t: number): number {
   const i = lowerBound(fixes, t);
@@ -273,6 +313,7 @@ function toSegments(g: Grid, fixes: Fix[], alts: Float64Array, segs: CellSeg[], 
     let name: string | null = null;
     let difficulty: string | null = null;
     let vertical = 0;
+    let trails: ProcTrail[] | undefined;
     // A ride no fix saw: what is known is where it began and ended, and the lift.
     const silent = s.type === 'lift' && s.ride?.origin === 'silence' ? s.ride : null;
     if (s.type === 'lift') {
@@ -286,17 +327,22 @@ function toSegments(g: Grid, fixes: Fix[], alts: Float64Array, segs: CellSeg[], 
       // On foot or hopping: only what was climbed is worth telling.
       vertical = hysteresisSum(g, s.a, s.b, 1);
     } else if (s.type === 'run') {
+      trails = [];
       if (F) {
         const m = matchRun(g, s.a, s.b, F);
         if (m.piste) {
           osm = m.piste.osmId;
-          name = m.piste.name;
           difficulty = m.piste.difficulty;
+          trails = m.trails.map((t, i) => ({ osm_id: t.piste.osmId, name: t.piste.name, difficulty: t.piste.difficulty, start: i === 0 ? s.start : Math.max(s.start, Math.min(s.end, snap(fixes, g.tc[t.k]))) }));
+          // Named for every trail it went down, in order (0.9.16).
+          const names: string[] = [];
+          for (const t of trails) if (t.name && !names.includes(t.name)) names.push(t.name);
+          name = names.length ? names.join(', then ') : m.piste.name;
         }
       }
       vertical = hysteresisSum(g, s.a, s.b, -1);
     }
-    return {
+    const out: ProcSegment = {
       type: s.type,
       start: s.start,
       end: s.end,
@@ -308,6 +354,11 @@ function toSegments(g: Grid, fixes: Fix[], alts: Float64Array, segs: CellSeg[], 
       distance_m: round1(silent ? silent.line?.line.length ?? silent.m.chord : s.type === 'idle' ? realDistance(g, s.a, s.b, real) : pathDistance(fixes, alts, i0, i1)),
       top_speed_mps: round2(silent ? silent.m.vMed : s.type === 'idle' ? realTopSpeed(g, fixes, s.a, s.b, real) : topSpeed(fixes, i0, i1)),
     };
+    if (s.type === 'run') {
+      out.trails = trails ?? [];
+      out.stops = runStops(fixes, i0, i1, s.start, s.end);
+    }
+    return out;
   });
 }
 
@@ -353,7 +404,9 @@ function dayStats(segments: ProcSegment[], events: ProcEvent[]): ProcStats {
     st.vertical_m += s.vertical_m;
     st.distance_m += s.distance_m;
     st.top_speed_mps = Math.max(st.top_speed_mps, s.top_speed_mps);
-    if (s.name && !st.named_runs.includes(s.name)) st.named_runs.push(s.name);
+    // Each trail by name, in the order first skied (0.9.16).
+    const names = s.trails?.length ? s.trails.map((t) => t.name) : [s.name];
+    for (const n of names) if (n && !st.named_runs.includes(n)) st.named_runs.push(n);
   }
   st.vertical_m = round1(st.vertical_m);
   st.distance_m = round1(st.distance_m);

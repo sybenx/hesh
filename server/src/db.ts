@@ -418,6 +418,13 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE last_seen ADD COLUMN pressure TEXT;
   `,
+  // 20: contract 0.9.16. A run's trails in order and its stops partway
+  // down, as JSON arrays (NULL for other types and for days processed
+  // before; PROCESSING_VERSION 4 redoes those).
+  `
+  ALTER TABLE segments ADD COLUMN trails TEXT;
+  ALTER TABLE segments ADD COLUMN stops TEXT;
+  `,
 ];
 
 /** Opens the database and brings it up to date (`upTo`: stop at that version, for tests). */

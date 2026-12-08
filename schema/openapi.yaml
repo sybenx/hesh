@@ -2777,22 +2777,81 @@ components:
             `move_speed_mps` (`hop_min_airtime_ms`); phones older than 0.9.7
             only listen at `move_speed_mps` or faster, so their slower
             hopping comes out as a walk.
-            Both last a couple of minutes or more and cover over a hundred
-            meters, and only happen on the ski area itself: a walk through the
-            village stays `idle`. A slow sideslip down a run, an ordinary slow
+            Both last half a minute or more and cover a few tens of meters
+            (0.9.16; before that a couple of minutes and over a hundred
+            meters), so a short skate or walk from the bottom of a run to the
+            next lift shows. They only happen on the ski area itself and out
+            of doors: a walk through the village, or up the stairs inside a
+            lodge on the mountain (a building in the resort package's `town`
+            map), stays `idle`; walking out of a lift station built into a
+            lodge, just off the lift, is a walk. A slow sideslip down a run, an ordinary slow
             run and a wait in a lift line are never a walk or a hop. Neither
             has `osm_id`, `name` or `difficulty`. Clients that do not know a
             type show it like `idle`.
+            A `run` (0.9.16) may be short and slow: a beginner's lap of 30 m
+            (100 ft) of descent or more counts, even mostly at walking pace
+            and stopping every few meters, once part of it is faster than
+            walking; laps one after another are separate runs.
         start: { $ref: "#/components/schemas/TimeMs" }
         end: { $ref: "#/components/schemas/TimeMs" }
-        osm_id: { type: [string, "null"], description: "Matched feature in the resort package." }
-        name: { type: [string, "null"] }
+        osm_id:
+          type: [string, "null"]
+          description: |
+            Matched feature in the resort package. For a run that went down
+            more than one trail (0.9.16), the trail it skied the most of
+            (distance, and drop counted extra), so the same run on another
+            day has the same `osm_id`.
+        name:
+          type: [string, "null"]
+          description: |
+            The lift's name, or the run's. A run that went down more than one
+            named trail (0.9.16) lists them in the order skied, joined with
+            ", then " ("Bear Tree, then Ski School Ledges"); `trails` has
+            them one by one.
         difficulty:
           type: [string, "null"]
-          description: OSM piste:difficulty of the matched run.
+          description: OSM piste:difficulty of the matched run (the trail `osm_id` names).
+        trails:
+          type: array
+          description: |
+            Runs only (0.9.16): the mapped trails the run went down, in the
+            order skied, each one the rider spent a good part of the run on
+            (a few seconds across another trail does not count). One entry
+            when it stayed on one trail; empty when no trail matched. Absent
+            on other types and on days processed before 0.9.16.
+          items: { $ref: "#/components/schemas/RunTrail" }
+        stops:
+          type: array
+          description: |
+            Runs only (0.9.16): every time the rider stood still for 15 s or
+            more partway down, in order, from the moment they stopped to the
+            moment they set off again (slower than 0.5 m/s counts as stopped,
+            1 m/s again as moving). Empty when they went all the way down
+            without stopping; stops before setting off or after reaching the
+            bottom are not part of the run. Absent on other types and on days
+            processed before 0.9.16.
+          items: { $ref: "#/components/schemas/RunStop" }
         vertical_m: { type: number, description: "Descent for runs, climb for lifts (about 0 for a ride down), climb for walks and hops (0 on flat or downhill ground; 0.9.4), 0 for idle." }
         distance_m: { type: number }
         top_speed_mps: { type: number }
+
+    RunTrail:
+      type: object
+      description: One trail a run went down (0.9.16).
+      required: [osm_id, name, difficulty, start]
+      properties:
+        osm_id: { type: [string, "null"], description: "The trail in the resort package." }
+        name: { type: [string, "null"], description: "Null for an unnamed trail (a connector)." }
+        difficulty: { type: [string, "null"], description: "OSM piste:difficulty." }
+        start: { $ref: "#/components/schemas/TimeMs", description: "When the run got onto this trail; the first one starts with the run." }
+
+    RunStop:
+      type: object
+      description: One stop partway down a run (0.9.16).
+      required: [start, end]
+      properties:
+        start: { $ref: "#/components/schemas/TimeMs" }
+        end: { $ref: "#/components/schemas/TimeMs" }
 
     DayStats:
       type: object
@@ -2811,7 +2870,7 @@ components:
         run_count: { type: integer }
         named_runs:
           type: array
-          description: Distinct run names in the order first skied.
+          description: Distinct trail names in the order first skied (a run down two trails adds both; 0.9.16).
           items: { type: string }
         biggest_air_ms: { type: [integer, "null"] }
         on_snow_ms:

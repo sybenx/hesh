@@ -136,10 +136,11 @@ export class Processor {
         }
         this.db.prepare('DELETE FROM segments WHERE rider_id = ? AND trip_id = ? AND day = ?').run(key.riderId, key.tripId, key.day);
         const ins = this.db.prepare(
-          `INSERT INTO segments (rider_id, trip_id, day, idx, type, start, "end", osm_id, name, difficulty, vertical_m, distance_m, top_speed_mps)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO segments (rider_id, trip_id, day, idx, type, start, "end", osm_id, name, difficulty, vertical_m, distance_m, top_speed_mps, trails, stops)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         );
-        result.segments.forEach((s, i) => ins.run(key.riderId, key.tripId, key.day, i, s.type, s.start, s.end, s.osm_id, s.name, s.difficulty, s.vertical_m, s.distance_m, s.top_speed_mps));
+        const json = (v: unknown) => (v === undefined ? null : JSON.stringify(v));
+        result.segments.forEach((s, i) => ins.run(key.riderId, key.tripId, key.day, i, s.type, s.start, s.end, s.osm_id, s.name, s.difficulty, s.vertical_m, s.distance_m, s.top_speed_mps, json(s.trails), json(s.stops)));
         const st = result.stats;
         this.db.prepare(
           `INSERT INTO day_stats (rider_id, trip_id, day, vertical_m, distance_m, top_speed_mps, run_count, named_runs, biggest_air_ms, processed_until, processed_seq, seq, reset_seq, proc_version)

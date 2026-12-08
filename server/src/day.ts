@@ -89,10 +89,10 @@ export function buildDay(db: DB, store: Store, trip: TripRow, date: string, curs
   }
   const keep = (id: string) => !statRiders || statRiders.has(id);
 
-  const allSegments = db.prepare(
-    `SELECT rider_id, type, start, "end", osm_id, name, difficulty, vertical_m, distance_m, top_speed_mps FROM segments
+  const allSegments = (db.prepare(
+    `SELECT rider_id, type, start, "end", osm_id, name, difficulty, vertical_m, distance_m, top_speed_mps, trails, stops FROM segments
      WHERE trip_id = @trip AND day = @day${rf} ORDER BY rider_id, idx`,
-  ).all(params) as Segment[];
+  ).all(params) as Array<Omit<Segment, 'trails' | 'stops'> & { trails: string | null; stops: string | null }>).map(segmentOf);
   const segments = allSegments.filter((s) => keep(s.rider_id));
   const segsOf = new Map<string, Segment[]>();
   for (const s of allSegments) {
@@ -268,4 +268,13 @@ export function riderDays(db: DB, store: Store, rider: RiderRow, reader: Reader,
   }
   days.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   return { rider_id: rider.id, days };
+}
+
+/** A stored segment row as the contract has it: a run's trails and stops (0.9.16) only where stored. */
+function segmentOf(r: Omit<Segment, 'trails' | 'stops'> & { trails: string | null; stops: string | null }): Segment {
+  const { trails, stops, ...rest } = r;
+  const s: Segment = rest;
+  if (trails !== null) s.trails = JSON.parse(trails) as NonNullable<Segment['trails']>;
+  if (stops !== null) s.stops = JSON.parse(stops) as NonNullable<Segment['stops']>;
+  return s;
 }
