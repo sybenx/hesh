@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.9.20
+  version: 0.9.21
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -3593,6 +3593,29 @@ components:
           properties:
             runs: { type: array, items: { type: string }, description: "runs.geojson osm_ids." }
             lifts: { type: array, items: { type: string }, description: "lifts.geojson osm_ids." }
+        links:
+          type: array
+          description: |
+            0.9.21. Short stretches of closed runs that riders use to get from
+            one open run to the next. When an open run ends where only closed
+            runs go on, and following a closed run downhill (the way it is
+            drawn) for at most about 300 m reaches another open run or the
+            bottom of an open lift, that stretch is a link. The page closes a
+            run as a whole, while the bit of it that joins two open runs is
+            often skied (Coyote Crossing into Ski School Ledges at Vail, over
+            the end of Practice Parkway). Clients draw each link as open, in
+            its run's own colour, on top of the closed run. The run itself
+            stays closed everywhere else, on its card too. Absent when there
+            is no map to match.
+          items:
+            type: object
+            required: [osm_id, coordinates]
+            properties:
+              osm_id: { type: string, description: "The closed run (runs.geojson) the stretch is part of." }
+              coordinates:
+                type: array
+                description: The stretch, top to bottom, [lon, lat] points taken from that run's line.
+                items: { type: array, items: { type: number }, minItems: 2, maxItems: 3 }
 
     AndroidRelease:
       type: object
