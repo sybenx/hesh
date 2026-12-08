@@ -3,6 +3,7 @@ import { inApp } from '../nativeApp';
 import { update } from '../store';
 import { dayName, rangeLabel } from '../time';
 import { useStore } from './common';
+import { statusAsOf } from './format';
 import { TopBarActions } from './EntryScreens';
 import { IconChevron, IconLift } from './icons';
 import { statusUrl } from './RunsLifts';
@@ -57,6 +58,9 @@ export function TopBar() {
     counts = [];
     if (st.runs.length) counts.push(`${runs} ${runs === 1 ? 'run' : 'runs'} open`);
     if (st.lifts.length) counts.push(`${lifts} ${lifts === 1 ? 'lift' : 'lifts'} open`);
+    // Not recent: the lifts, and when that was ("as of 11:42 AM").
+    const asOf = statusAsOf(st.source_time);
+    if (asOf) counts = [counts[counts.length - 1], asOf];
   }
   const refresh = pkg && url ? { text: inApp() ? 'Update lifts' : 'Lift status', go: () => openStatusPage(pkg.resort.id, url) } : null;
   return (
@@ -72,7 +76,7 @@ export function TopBar() {
       </button>
       {counts && (
         <button class="topbar-open" onClick={() => update({ panel: s.panel === 'status' ? null : 'status' })} aria-label={`${counts.join(', ')}. Runs and lifts`}>
-          <span class="topbar-counts">{counts.map((c) => <span key={c}>{c}</span>)}</span>
+          <span class="topbar-counts">{counts.map((c) => <span key={c} class={c.startsWith('as of ') ? 'topbar-asof' : undefined}>{c}</span>)}</span>
         </button>
       )}
       {refresh && (

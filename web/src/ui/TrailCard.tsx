@@ -6,7 +6,7 @@ import { DIFFICULTY_COLOR } from '../map/style';
 import { highlightTrail, liftToTop } from '../map/trails';
 import { state, update } from '../store';
 import { Avatar, useStore } from './common';
-import { fmt } from './format';
+import { fmt, statusAsOf } from './format';
 import { IconClose, IconLift } from './icons';
 import { liftWord } from './RunsLifts';
 
@@ -38,6 +38,9 @@ export function TrailCard() {
   const pill = isRun
     ? run && { text: run.open ? (run.groomed ? 'Open · groomed' : 'Open') : 'Closed', cls: run.open ? 'st-open' : 'st-closed' }
     : lst && liftWord(lst);
+  // Status that isn't recent says when it is from.
+  const st = s.resortStatus && s.resortStatus.resort_id === s.pkg?.resort.id ? s.resortStatus : null;
+  const asOf = pill && st ? statusAsOf(st.source_time) : null;
   const lift = isRun ? liftToTop(t) : null;
   const liftPill = lift?.status ? liftWord(lift.status) : null;
   const live = showingLive();
@@ -58,7 +61,9 @@ export function TrailCard() {
           <h2>{t.name}</h2>
           <small>{isRun ? (t.difficulty && DIFF_WORD[t.difficulty] ? `${DIFF_WORD[t.difficulty]} run` : 'Run') : 'Lift'}</small>
         </div>
-        {pill && <span class={`st big ${pill.cls}`}>{pill.text}</span>}
+        {pill && (asOf
+          ? <span class="trail-st"><span class={`st big ${pill.cls}`}>{pill.text}</span><small>{asOf}</small></span>
+          : <span class={`st big ${pill.cls}`}>{pill.text}</span>)}
         <button class="icon-btn" aria-label="Close" onClick={closeTrail}><IconClose size={18} /></button>
       </div>
       {lift && (

@@ -51,7 +51,7 @@ const LIFT_OPENNESS: Record<string, number> = { open: 4, hold: 3, scheduled: 2, 
 /**
  * Each OSM id's run and lift status. When several entries name the same
  * feature it is open if any of them is open (contract 0.9.1), so the map
- * and a run's card always agree.
+ * and a run's card always agree. Features in `area_closed` are closed.
  */
 export function statusByFeature(status: ResortStatus): { runs: Map<string, { open: boolean; groomed: boolean }>; lifts: Map<string, string> } {
   const runs = new Map<string, { open: boolean; groomed: boolean }>();
@@ -70,6 +70,9 @@ export function statusByFeature(status: ResortStatus): { runs: Map<string, { ope
       if (was === undefined || (LIFT_OPENNESS[l.status] ?? 0) > (LIFT_OPENNESS[was] ?? 0)) lifts.set(id, l.status);
     }
   }
+  // 0.9.16: runs and lifts the page leaves out, where everything around them is shut.
+  for (const id of status.area_closed?.runs ?? []) if (!runs.has(id)) runs.set(id, { open: false, groomed: false });
+  for (const id of status.area_closed?.lifts ?? []) if (!lifts.has(id)) lifts.set(id, 'closed');
   return { runs, lifts };
 }
 

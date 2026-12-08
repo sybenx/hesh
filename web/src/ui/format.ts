@@ -1,6 +1,6 @@
 import type { Rider } from '../api';
 import type { RiderNow } from '../replay';
-import { dtf, minutes } from '../time';
+import { addDays, dtf, localDate, minutes } from '../time';
 import { serverNow, state } from '../store';
 
 const imperial = (() => {
@@ -80,6 +80,29 @@ export const fmt = {
     }
   },
 };
+
+/**
+ * When shared run and lift status is from, once it isn't recent
+ * (`Tunables.status_fresh_s`): "as of 11:42 AM", "as of yesterday",
+ * "as of Dec 5". Null while it is recent.
+ */
+export function statusAsOf(sourceTime: number): string | null {
+  const now = serverNow();
+  const freshMs = (state.tunables?.status_fresh_s ?? 5400) * 1000;
+  if (now - sourceTime <= freshMs) return null;
+  const tz = state.pkg?.resort.timezone ?? state.trip?.resort.timezone ?? 'UTC';
+  const then = localDate(sourceTime, tz);
+  const today = localDate(now, tz);
+  if (then === today) {
+    try {
+      return `as of ${dtf(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz }).format(sourceTime)}`;
+    } catch {
+      return `as of ${fmt.clock(sourceTime)}`;
+    }
+  }
+  if (then === addDays(today, -1)) return 'as of yesterday';
+  return `as of ${dtf(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(Date.parse(then + 'T12:00:00Z'))}`;
+}
 
 export type { Look } from '../replay';
 
