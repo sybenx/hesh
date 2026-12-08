@@ -22,7 +22,7 @@ The first Vail build takes about 15 to 20 minutes and downloads about
 | --- | --- | --- |
 | `boundary.geojson` | FeatureCollection, one Polygon/MultiPolygon feature | your GeoJSON file, or the OSM `landuse=winter_sports` area |
 | `runs.geojson` | piste lines and areas (`osm_id`, `name`, `piste:type`, `piste:difficulty`, `difficulty`, `piste:grooming`) | Geofabrik extract, filtered with osmium |
-| `lifts.geojson` | aerialway lines (`osm_id`, `name`, `aerialway`) | same |
+| `lifts.geojson` | aerialway lines (`osm_id`, `name`, `aerialway`, `ref`) | same |
 | `trees.geojson` | wooded areas for the Snow view: OSM `natural=wood` and `landuse=forest` polygons clipped to the boundary plus 1 km, simplified to 3 m (`osm_id`, `class` = `wood` or `forest`); only when there is a region | same |
 | `terrain.pmtiles` | Terrain-RGB (Mapbox encoding), PNG, 512 px tiles | USGS 3DEP: 1 m lidar where it exists, else the 1/3 arc-second (~10 m) DEM |
 | `imagery.pmtiles` | aerial photos, WebP, 512 px tiles | USDA NAIP via Microsoft Planetary Computer |

@@ -22,7 +22,7 @@ GEOFABRIK = "https://download.geofabrik.de"
 # Lift ways that a rider never rides, or that are not lifts at all.
 SKIP_AERIALWAY = {"pylon", "station", "goods", "zip_line", "yes"}
 RUN_KEEP = ["name", "piste:type", "piste:difficulty", "piste:grooming"]
-LIFT_KEEP = ["name", "aerialway"]
+LIFT_KEEP = ["name", "aerialway", "ref"]  # ref: the lift number on the resort's own map ("#12")
 
 
 def region_pbf(region: str, cache: Path, max_age_h: float = 20, refresh: bool = False,
