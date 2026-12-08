@@ -140,28 +140,39 @@ export function liftsOf(riderId: string): Piece[] {
   return piecesOf(riderId).filter((p) => p.kind === 'lift');
 }
 
-/** The lift is a gondola or cable car, from the map's lift data, else from its name. */
-function isGondola(seg: Segment | null): boolean {
+/** What kind of lift a ride was on. Gondolas and chairlifts are told apart; anything else is a lift. */
+export type LiftKind = 'gondola' | 'chair' | 'lift';
+
+/** From the map's lift data (`aerialway`), else from the lift's name. */
+function liftKind(seg: Segment | null): LiftKind {
   const id = seg?.osm_id != null ? String(seg.osm_id) : '';
   const f = id ? baseLiftFeatures().find((x) => String(x.properties?.osm_id ?? '') === id) : undefined;
   const kind = f ? String(f.properties?.aerialway ?? '') : '';
-  if (kind) return kind === 'gondola' || kind === 'cable_car';
-  return /gondola|tram/i.test(seg?.name ?? '');
+  if (kind === 'gondola' || kind === 'cable_car') return 'gondola';
+  if (kind === 'chair_lift') return 'chair';
+  if (kind) return 'lift';
+  const name = seg?.name ?? '';
+  return /gondola|tram/i.test(name) ? 'gondola' : /chair/i.test(name) ? 'chair' : 'lift';
 }
 
-/** Every ride was on a gondola or cable car (else they're lift rides). */
-export function allGondola(rides: Piece[]): boolean {
-  return rides.length > 0 && rides.every((p) => isGondola(p.seg));
+/** A day's rides counted by kind, gondolas first, then chairlifts, then other lifts. */
+export function ridesByKind(rides: Piece[]): [LiftKind, number][] {
+  const n: Record<LiftKind, number> = { gondola: 0, chair: 0, lift: 0 };
+  for (const p of rides) n[liftKind(p.seg)]++;
+  return (['gondola', 'chair', 'lift'] as const).filter((k) => n[k] > 0).map((k) => [k, n[k]]);
 }
 
 /**
- * "5 gondola rides", "1 lift ride": for a day with no runs but rides. From
- * 10 rides on it says "lift" either way, or the label runs into the rider's
- * row on a phone ("19 gondola rides" doesn't fit, "19 lift rides" does).
+ * The short line under a name in a rider's row, for a day with rides and no
+ * runs: "5 gondolas", "1 chair", "3 lifts", or "5 rides" when they mix. The
+ * row's name column is narrow on a phone; the day page's tiles spell it out.
  */
 export function liftRideCount(rides: Piece[]): string {
-  const what = rides.length < 10 && allGondola(rides) ? 'gondola' : 'lift';
-  return `${rides.length} ${what} ${rides.length === 1 ? 'ride' : 'rides'}`;
+  const kinds = ridesByKind(rides);
+  const n = rides.length;
+  if (kinds.length !== 1) return `${n} ${n === 1 ? 'ride' : 'rides'}`;
+  const word = { gondola: 'gondola', chair: 'chair', lift: 'lift' }[kinds[0][0]];
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
 // ---------------------------------------------------------------- everyone at once

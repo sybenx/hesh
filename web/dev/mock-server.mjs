@@ -15,7 +15,7 @@
 //   MOCK_STEP_MS=1000                   # track density (default one fix every 3 s)
 //   MOCK_TRIPS=none                     # no trips yet (the "Nothing yet" screen)
 //   MOCK_RESORTS=1                      # only Juniper Ridge (default: three resorts)
-//   MOCK_LIFTS_ONLY=1                   # Jun rides the gondola up and down all day, no runs (#token=dev-token-jun signs in as Jun)
+//   MOCK_LIFTS_ONLY=1                   # Jun rides the gondola up and down all day, no runs (#token=dev-token-jun signs in as Jun; =mixed adds a chairlift)
 //   MOCK_PROXY=http://host:port         # serve dist/, but pass /api and /packages to a real server
 import { createServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -190,6 +190,11 @@ const LOOPS = {
 if (process.env.MOCK_LIFTS_ONLY) {
   const down = { ...LIFTS.gondola, coords: [...LIFTS.gondola.coords].reverse() };
   LOOPS[RIDERS[2].id] = [lift('gondola', 4.5), leg(down, 4.5, 'lift')];
+  // MOCK_LIFTS_ONLY=mixed: a chairlift ride up and down too.
+  if (process.env.MOCK_LIFTS_ONLY === 'mixed') {
+    const chairDown = { ...LIFTS.bear, coords: [...LIFTS.bear.coords].reverse() };
+    LOOPS[RIDERS[2].id].push(lift('bear', 1.8), leg(chairDown, 1.8, 'lift'));
+  }
 }
 const OFFSET = { [RIDERS[0].id]: 0, [RIDERS[1].id]: 410_000, [RIDERS[2].id]: 90_000, [RIDERS[3].id]: 250_000, [RIDERS[4].id]: 30_000 };
 

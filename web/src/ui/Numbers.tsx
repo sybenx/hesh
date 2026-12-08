@@ -5,7 +5,7 @@
 // through a shared link never get there.
 import { useMemo } from 'preact/hooks';
 import { type DayStats } from '../api';
-import { liftRideCount, runsOf, runTitle, type Piece } from '../dayline';
+import { ridesByKind, runsOf, runTitle, type Piece } from '../dayline';
 import type { components } from '../generated/api';
 import { highestOf } from '../derive';
 import { openTrip } from '../live';
@@ -73,14 +73,11 @@ export function Tiles({ st, id }: { st: DayStats; id: string }) {
   return <div class="en-tiles two">{tiles.map(([v, l]) => <div class="en-tile" key={l}><b>{v}</b><small>{l}</small></div>)}</div>;
 }
 
-/** A day of lift rides and no runs (riding the gondola with the kids): how many, and how high. */
+/** A day of lift rides and no runs (riding the gondola with the kids): a tile for each kind of lift, and how high. */
 export function RideTiles({ id, rides }: { id: string; rides: Piece[] }) {
-  // The same word as the rider's row just below ("5 gondola rides"), so the two always agree.
-  const words = liftRideCount(rides).replace(/^\d+ /, '');
-  const tiles: [string, string][] = [
-    [String(rides.length), words[0].toUpperCase() + words.slice(1)],
-    [fmt.height(highestOf(id)), 'Highest'],
-  ];
+  const label = { gondola: 'Gondola', chair: 'Chairlift', lift: 'Lift' };
+  const tiles: [string, string][] = ridesByKind(rides).map(([k, n]) => [String(n), `${label[k]} ${n === 1 ? 'ride' : 'rides'}`]);
+  tiles.push([fmt.height(highestOf(id)), 'Highest']);
   return <div class="en-tiles two">{tiles.map(([v, l]) => <div class="en-tile" key={l}><b>{v}</b><small>{l}</small></div>)}</div>;
 }
 
