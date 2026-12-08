@@ -143,7 +143,7 @@ function decorate(status: ResortStatus | null): { runs: GeoJSON.FeatureCollectio
       features: baseRuns.features.map((f) => {
         const st = runState.get(String(f.properties?.osm_id ?? ''));
         return st ? { ...f, properties: { ...f.properties, closed: !st.open, groomed: st.open && st.groomed } } : f;
-      }).filter(keep),
+      }).filter(keep).concat(linkFeatures(status)),
     },
     lifts: {
       type: 'FeatureCollection',
@@ -153,4 +153,21 @@ function decorate(status: ResortStatus | null): { runs: GeoJSON.FeatureCollectio
       }),
     },
   };
+}
+
+/**
+ * The short stretches of closed runs that join one open run to the next
+ * (contract 0.9.21), drawn open in their run's colour over the closed run.
+ * No name, so the closed run's label is not repeated; a tap still opens
+ * that run's card.
+ */
+function linkFeatures(status: ResortStatus): GeoJSON.Feature[] {
+  const out: GeoJSON.Feature[] = [];
+  for (const l of status.links ?? []) {
+    const base = baseFeature('run', l.osm_id);
+    if (!base || l.coordinates.length < 2) continue;
+    const { name: _, ...props } = base.properties ?? {};
+    out.push({ type: 'Feature', properties: { ...props, closed: false, groomed: false, link: true }, geometry: { type: 'LineString', coordinates: l.coordinates } });
+  }
+  return out;
 }
