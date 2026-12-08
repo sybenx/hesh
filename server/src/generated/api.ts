@@ -1551,16 +1551,37 @@ export interface components {
          *       the speed, on a fix no worse than `good_fix_accuracy_m`. A moved fix becomes the new reference. Platform motion
          *       signals (motion coprocessor activity, significant-motion sensor) may
          *       also count while Riding and trigger a check while Paused.
+         *       Rough fixes and the barometer count too (0.9.19), so a phone with
+         *       poor fixes (battery saver, a gondola cabin) is not paused while
+         *       it moves: over the last `move_drift_window_s`, the fixes no worse
+         *       than `record_max_accuracy_m` are split into an older and a newer
+         *       half, each averaged (weighted by 1/accuracy²); the rider moved
+         *       when the two averages are farther apart than max(`move_radius_m`,
+         *       `move_drift_sigmas` × the combined standard error of the two
+         *       averages). And the barometer moved when its average over the last
+         *       few seconds differs by at least `pressure_move_hpa` from its
+         *       average `move_drift_window_s` earlier (about 3 m of height at the
+         *       default).
          *     - **Pause:** Riding becomes Paused when nothing counted as movement for
          *       `pause_after_still_s`, including when no fixes arrive at all
          *       (indoors).
          *     - **Paused checks:** the first GPS check comes `paused_check_min_s`
          *       after pausing; the gap doubles while the rider stays put, up to
-         *       `paused_check_max_s`, and resets to the minimum on a motion signal.
-         *       A check keeps GPS on at most `gps_window_s` (ending early at a fix no
+         *       `paused_check_max_s`. A check keeps GPS on at most `gps_window_s` (ending early at a fix no
          *       worse than `good_fix_accuracy_m`) and resumes Riding if it sees
          *       movement against the pause spot. After each check the tracker sends
          *       a live ping (state `paused`), so the map knows the phone is alive.
+         *       0.9.19: a motion signal starts a check, but the gap goes back to
+         *       the minimum only when that check saw a fix farther from the pause
+         *       spot than the fix's own accuracy, or the barometer moved;
+         *       fidgeting in a chair keeps doubling it. Phones watch the barometer
+         *       all through a pause: a change of `pressure_move_hpa` since the
+         *       last check (or the pause) starts a check at once, and within
+         *       `quick_resume_s` of pausing it resumes Riding at once, as do
+         *       `quick_resume_motion_n` motion signals within
+         *       `quick_resume_motion_s`. Such a quick resume is not repeated
+         *       until a fix shows movement again, so a lodge's stairs do not keep
+         *       the GPS on all lunch.
          *     - **Session resort:** at START, or on reaching a resort while
          *       Waiting, the tracker picks the resort (from `resorts`) whose
          *       boundary plus buffer contains the rider; if several do, the nearest
@@ -1641,7 +1662,10 @@ export interface components {
          *         and ping go out first; Waiting goes by ping only), so riding
          *         there again the same day records again. Not once every resort's
          *         day is over. Leaving the auto start geofence ends that wait, as
-         *         for any auto start's wait.
+         *         for any auto start's wait. 0.9.19: that wait, and a drive-by's,
+         *         ends with `day_over` `wait_after_close_min` after the left
+         *         resort's lifts close, instead of running its checks until every
+         *         resort's day is over; none starts after that.
          *       - *Hours:* an auto start goes ahead only from
          *         `auto_start_from_min` (minutes after midnight on the resort's
          *         clock) until its lifts close. One that comes earlier or later
@@ -2104,6 +2128,41 @@ export interface components {
              * @default 300
              */
             motion_phone_max_mb: number;
+            /**
+             * @description Movement (0.9.19): rough fixes and the barometer are judged over this long. See Movement above.
+             * @default 60
+             */
+            move_drift_window_s: number;
+            /**
+             * @description Movement (0.9.19): rough fixes moved when their two averages are this many standard errors apart (and at least move_radius_m).
+             * @default 2
+             */
+            move_drift_sigmas: number;
+            /**
+             * @description Movement and paused checks (0.9.19): a barometer change this big counts as moving (about 3 m of height).
+             * @default 0.4
+             */
+            pressure_move_hpa: number;
+            /**
+             * @description Paused checks (0.9.19): this young a pause resumes Riding at once on a barometer change or steady motion; 0 turns it off.
+             * @default 600
+             */
+            quick_resume_s: number;
+            /**
+             * @description Paused checks (0.9.19): this many motion signals...
+             * @default 3
+             */
+            quick_resume_motion_n: number;
+            /**
+             * @description ...within this many seconds count as steady motion.
+             * @default 120
+             */
+            quick_resume_motion_s: number;
+            /**
+             * @description Auto start all day (0.9.19): waiting after leaving a resort ends this long after its lifts close.
+             * @default 0
+             */
+            wait_after_close_min: number;
             /**
              * @description Web map (0.9.18). Run and lift status shared longer ago than this
              *     (or on an earlier day) says when it is from, "as of 11:42 AM" or
