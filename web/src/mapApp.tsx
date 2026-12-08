@@ -128,7 +128,7 @@ export function startMap() {
         const n = riderNow(id);
         if (n.pos && n.look === 'riding') out.push([n.pos.lon, n.pos.lat]);
       }
-      if (out.length) fitPoints(out);
+      if (out.length) fitPoints(out, 60);
     }, 2500);
   });
 
