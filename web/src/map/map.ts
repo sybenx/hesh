@@ -1,5 +1,5 @@
 import maplibregl, { type LngLatBoundsLike, type GeoJSONSource, type Map as MLMap } from 'maplibre-gl';
-import { addTown, removeTown } from './town';
+import { addTown, removeTown, showBuildings3d } from './town';
 import { clearArea, setArea } from '../area';
 import { Protocol } from 'pmtiles';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -160,6 +160,7 @@ export function clearResort() {
 
 function turnTerrainOn() {
   map.setTerrain({ source: 'terrain', exaggeration: TERRAIN_EXAGGERATION });
+  showBuildings3d(map, true);
   map.setSky({ 'sky-color': '#cfe0f3', 'horizon-color': '#eef3f8', 'fog-color': '#eef1f5', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85, 'atmosphere-blend': 0.6 });
   hasTerrain = true;
   changed();
@@ -174,6 +175,8 @@ function groundForPitch(tilting: boolean) {
   const want = tilting || map.getPitch() >= FLAT_PITCH;
   if (want && !map.getTerrain()) map.setTerrain({ source: 'terrain', exaggeration: TERRAIN_EXAGGERATION });
   else if (!want && map.getTerrain()) map.setTerrain(null);
+  // Buildings stand up with the ground, and lie down with it.
+  showBuildings3d(map, want);
 }
 
 /** 3D on or off, remembered on this device. Off is a flat map (still shaded). */
@@ -186,6 +189,7 @@ export function set3d(on: boolean) {
     else map.once('idle', go);
   } else if (!on && hasTerrain) {
     map.setTerrain(null);
+    showBuildings3d(map, false);
     hasTerrain = false;
     changed();
     map.easeTo({ pitch: 0, duration: 600 });
