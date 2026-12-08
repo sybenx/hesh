@@ -1639,6 +1639,13 @@ export interface components {
          *       else (no other points, events, photos or videos) goes away, so a
          *       drive-by creates or extends no trip and adds nothing to day stats;
          *       chat sent during it stays, filed under no trip.
+         *       0.9.22: the server does not take the phone's word alone. When the
+         *       rider's stored points since arrival already show a first lift ride
+         *       (a good fix at least `drive_by_climb_m` above an earlier one) or
+         *       span more than `drive_by_dwell_s` plus `outside_stop_s`, the
+         *       session counts as real and going back to `waiting` unfiles
+         *       nothing. This covers a phone whose `stopped` ping and the
+         *       `waiting` ping right after it reach the server in the wrong order.
          *     - **Movement:** a good fix farther than max(`move_radius_m`, reference
          *       accuracy + fix accuracy) from the reference fix, or a reported speed
          *       of at least `move_speed_mps` with speed accuracy no worse than half
