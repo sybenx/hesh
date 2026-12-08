@@ -20,7 +20,7 @@ import { RunsLifts } from './RunsLifts';
 import { RidingNow, SaveOffer, usePlayer } from './Timeline';
 import { FollowBanner } from './Together';
 import { TrailCard } from './TrailCard';
-import { TopBar } from './TopBar';
+import { NoSignal, TopBar } from './TopBar';
 import { TvPick, TvView } from './TvView';
 // Entry screens (web entry builder):
 import { GroupSheet } from './GroupSheet';
@@ -95,6 +95,7 @@ export function App() {
     <>
       <TopBar />
       <div class="top-stack">
+        <NoSignal />
         <TopRecordCard />
         <FollowBanner />
         <RidingNow />

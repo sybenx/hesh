@@ -81,7 +81,7 @@ export function HighlightsCard() {
         )}
         <div class="hl-actions">
           {h.done && <button class="btn primary" onClick={watchAgain}>Watch again</button>}
-          <button class="btn" onClick={seeWholeMap}>See the whole map</button>
+          <button class="btn" onClick={seeWholeMap}>Show the whole mountain</button>
           {h.done
             ? <button class="btn hl-tv-only" aria-label="Play on a TV" onClick={tv}><IconTv /></button>
             : <button class="btn" onClick={tv}><IconTv /> Play on a TV</button>}

@@ -417,7 +417,8 @@ function statsFor(riderId, segs, events) {
 
 /**
  * Phone vs watch (0.8.4) for the first rider, as if she wore a watch too: the
- * phone misses one run and reads a little low, the watch misses one lift.
+ * phone misses one run and reads a little low, the watch misses one lift
+ * (its runs are the day's own, since the day uses the watch where it has data).
  */
 function compareFor(riderId, segs) {
   const mine = segs.filter((s) => s.type !== 'idle');
@@ -425,7 +426,7 @@ function compareFor(riderId, segs) {
   const runs = mine.filter((s) => s.type === 'run'), lifts = mine.filter((s) => s.type === 'lift');
   const phoneMiss = runs[2], watchMiss = lifts[1];
   const phoneSegs = mine.filter((s) => s !== phoneMiss).map((s) => ({ ...s, start: s.start + 25_000, end: s.end + 9_000, vertical_m: Math.round(s.vertical_m * 0.95), distance_m: Math.round(s.distance_m * 0.97), top_speed_mps: +(s.top_speed_mps - 1.1).toFixed(1) }));
-  const watchSegs = mine.filter((s) => s !== watchMiss).map((s) => ({ ...s, start: s.start - 6_000, end: s.end + 4_000, vertical_m: Math.round(s.vertical_m * 1.01), top_speed_mps: +(s.top_speed_mps + 0.4).toFixed(1) }));
+  const watchSegs = mine.filter((s) => s !== watchMiss).map((s) => ({ ...s, start: s.start - 6_000, end: s.end + 4_000 }));
   return {
     rider_id: riderId,
     phone: { stats: statsFor(riderId, phoneSegs, []), segments: phoneSegs },

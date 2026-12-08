@@ -10,6 +10,7 @@ import { loadResorts, lookAround } from '../live';
 import { serverNow, update } from '../store';
 import { dayName, localDate, rangeLabel } from '../time';
 import { useEscape, useStore } from './common';
+import { mediaWords } from './format';
 import { IcDownload, IcStats } from './entryParts';
 import './entry.css';
 
@@ -43,11 +44,8 @@ export function DayPicker() {
           const shown = t.id === s.trip?.id;
           const isOpen = shown || t.status === 'current' || unfolded.has(t.id);
           const days = [...(shown ? s.days : t.days)].reverse();
-          const info = (d: string) => t.day_info?.find((x) => x.date === d);
-          // The shown day's download: the trip list's count, else what the map has loaded.
-          const shownInfo = shown && s.date ? info(s.date) : undefined;
-          const zip = shownInfo ? shownInfo.media_zip_url : shown ? s.mediaZipUrl : null;
-          const count = shownInfo ? shownInfo.media_count : s.media.size;
+          // The shown day's download, counted as everywhere else.
+          const { n: count, zip, words } = mediaWords();
           return (
             <section key={t.id} class="en-trip" aria-label={t.resort.name}>
               <div class="en-trip-head"><b>{t.resort.name}</b><small>{rangeLabel(t.start_date, t.end_date, today)}</small></div>
@@ -77,7 +75,7 @@ export function DayPicker() {
                   {zip && count > 0 && (
                     <a class="en-day-action" href={zip} download>
                       <IcDownload size={18} />
-                      Save {s.date === today ? "today's" : "this day's"} {count === 1 ? 'photo' : `${count} photos and videos`}
+                      Save {words}
                     </a>
                   )}
                 </div>
@@ -87,7 +85,7 @@ export function DayPicker() {
         })}
         {lookable.length > 0 && (
           <section class="en-trip en-mountains" aria-label="Mountains">
-            <div class="en-trip-head"><b>Mountain maps</b></div>
+            <div class="en-trip-head"><b>Mountains</b></div>
             {lookable.map((r) => {
               const on = !s.trip && s.lookResort === r.id;
               return (

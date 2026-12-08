@@ -1,8 +1,8 @@
-// Offline: register the service worker, keep the resort package's files, and
-// say "Map saved" only once a reload with no signal would really work.
+// Offline: register the service worker, and keep the resort package's files
+// (counted as saved only once a reload with no signal would really work).
 import type { ResortPackage } from './api';
 import { keepTrying } from './retry';
-import { changed, state, toast, update } from './store';
+import { changed, state, update } from './store';
 
 let registration: Promise<ServiceWorkerRegistration | null> = Promise.resolve(null);
 let primer: (() => Promise<unknown>) | null = null;
@@ -71,19 +71,9 @@ export function onCellular(): boolean {
   return connection()?.type === 'cellular';
 }
 
-/** The whole package's size, from the manifest. */
-export function packageBytes(pkg: ResortPackage): number {
-  return Object.values(pkg.files).reduce((n, f) => n + (f?.bytes ?? 0), 0);
-}
-
-export function sizeLabel(bytes: number): string {
-  if (bytes < 1_000_000) return 'under 1 MB';
-  return `${Math.round(bytes / 1_000_000)} MB`;
-}
-
 /**
  * Save the shown trip's resort for no signal, unless the phone is on mobile
- * data and it isn't saved yet: then offer it (with its size) and save on its
+ * data and it isn't saved yet: then offer it and save on its
  * own once the phone is on wifi. The map still loads tiles as needed.
  */
 export async function autoSavePackage(pkg: ResortPackage) {
@@ -117,11 +107,11 @@ export async function checkSaved(pkg: ResortPackage): Promise<boolean> {
 /**
  * Keep every file of this package (whole) in `corduroy-pkg-<resort>-<version>`,
  * fetched from the page (a long download inside a worker message can be cut
- * short). Older versions of the same resort are dropped. Says "Map saved"
+ * short). Older versions of the same resort are dropped. Counts as saved
  * once a reload with no signal would really work. Used automatically for
  * the shown trip's resort, and by "Save map for offline" before any trip.
  */
-export function cachePackage(pkg: ResortPackage, opts: { announce?: boolean } = {}): Promise<boolean> {
+export function cachePackage(pkg: ResortPackage, _opts: { announce?: boolean } = {}): Promise<boolean> {
   if (!canSaveOffline()) return Promise.resolve(false);
   const name = `corduroy-pkg-${pkg.resort.id}-${pkg.version}`;
   const running = inFlight.get(name);
@@ -130,7 +120,6 @@ export function cachePackage(pkg: ResortPackage, opts: { announce?: boolean } = 
     update({ saving: pkgKey(pkg) });
     const urls = Object.values(pkg.files).filter(Boolean).map((f) => new URL(f!.url, location.href).href);
     urls.push(new URL(`/api/resorts/${pkg.resort.id}/package`, location.href).href);
-    let fetched = 0;
     const done = await keepTrying(async () => {
       const cache = await caches.open(name);
       for (const u of urls) {
@@ -138,7 +127,6 @@ export function cachePackage(pkg: ResortPackage, opts: { announce?: boolean } = 
         const res = await fetch(u, { cache: 'no-store' });
         if (res.status !== 200) throw new Error(`package file ${res.status}`);
         await cache.put(u, res);
-        fetched++;
       }
       return true;
     }, { label: 'save package' });
@@ -152,12 +140,8 @@ export function cachePackage(pkg: ResortPackage, opts: { announce?: boolean } = 
     if (!(await whenControlled())) return false;
     try { await primer?.(); } catch { return false; }
     if (!(await saveShell())) return false;
+    // Saved quietly: the button turns to "Map saved", and with no signal the map just works.
     state.savedPackages.add(pkgKey(pkg));
-    // Said when asked for, or the first time a map is kept on this device;
-    // later trips at other resorts are saved quietly.
-    let first = true;
-    try { first = !localStorage.getItem('corduroy.savedOnce'); localStorage.setItem('corduroy.savedOnce', '1'); } catch { /* fine */ }
-    if (opts.announce || (fetched > 0 && first)) toast('Map saved. It works without signal now.');
     return true;
   })().finally(() => {
     inFlight.delete(name);

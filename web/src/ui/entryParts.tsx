@@ -5,6 +5,7 @@ import type { ComponentChildren, JSX } from 'preact';
 import { groupId, HttpError, uuid } from '../api';
 import { toast } from '../store';
 import { appDevice, appShare } from './entryBridge';
+import { onColor } from './format';
 import art from './welcome-art.svg';
 
 // ---------------------------------------------------------------- icons
@@ -40,7 +41,7 @@ export function AppIcon() {
   return <img class="en-app-icon" src="/icons/icon-large.svg" alt="Hesh" width={64} height={64} />;
 }
 
-/** The group's colors; taken ones are crossed out and can't be picked. */
+/** The group's colors; a taken one carries the first letter of whoever has it (crossed out when we don't know who) and can't be picked. */
 export function Swatches({ colors, value, taken, onPick, disabled }: {
   colors: string[]; value: string | null; taken: (c: string) => string | null; onPick: (c: string) => void; disabled?: boolean;
 }) {
@@ -51,10 +52,12 @@ export function Swatches({ colors, value, taken, onPick, disabled }: {
         const on = value === c;
         const isTaken = by !== null && !on;
         return (
-          <button type="button" key={c} role="radio" aria-checked={on} class={`en-swatch${on ? ' on' : ''}${isTaken ? ' taken' : ''}`}
-            style={{ '--c': c } as never} disabled={disabled || isTaken}
+          <button type="button" key={c} role="radio" aria-checked={on} class={`en-swatch${on ? ' on' : ''}${isTaken ? (by ? ' taken named' : ' taken') : ''}`}
+            style={{ '--c': c, color: onColor(c) } as never} disabled={disabled || isTaken}
             aria-label={isTaken ? (by ? `Taken by ${by}` : 'Taken') : on ? 'Your color' : 'Pick this color'}
-            onClick={() => !on && onPick(c)} />
+            onClick={() => !on && onPick(c)}>
+            {isTaken && by ? <span aria-hidden="true">{by.trim().slice(0, 1).toUpperCase()}</span> : null}
+          </button>
         );
       })}
     </div>
@@ -173,7 +176,7 @@ export function joinError(e: unknown): string {
     if (e.code === 'name_taken') return 'Someone already has that name. Try another, or pick yourself below.';
     if (e.code === 'color_taken') return 'That color was just taken. Pick another.';
     if (e.code === 'rate_limited') return `Too many tries. Wait ${e.retryAfter ? Math.ceil(e.retryAfter / 60) + ' min' : 'a minute'} and try again.`;
-    if (e.status >= 500) return 'Something went wrong on the server. Try again in a moment.';
+    if (e.status >= 500) return "Hesh couldn't do that. Try again in a minute.";
   }
   return "Can't reach the map right now. Check the connection.";
 }
@@ -185,7 +188,7 @@ export function riderError(e: unknown): string {
     if (e.code === 'too_large') return 'That picture is too big. Try another one.';
     if (e.code === 'invalid') return e.serverMessage && /color/i.test(e.serverMessage) ? 'Pick one of the group colors.' : "That didn't work. Check the name and try again.";
     if (e.status === 401) return 'This phone needs to join again.';
-    if (e.status >= 500) return 'Something went wrong on the server. Try again in a moment.';
+    if (e.status >= 500) return "Hesh couldn't do that. Try again in a minute.";
   }
   return "Can't reach the map right now. Check the connection and try again.";
 }
