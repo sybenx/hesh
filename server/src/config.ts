@@ -40,6 +40,12 @@ export interface Config {
   backupHour: number;
   /** New photos and videos are refused below this much free space in <data>. */
   minFreeBytes: number;
+  /** Raw motion files (0.9.16): most bytes one device may send for one date. */
+  motionDayMaxBytes: number;
+  /** Raw motion files: no more are taken once <data>/motion holds this much. */
+  motionMaxBytes: number;
+  /** Raw motion files: refused below this much free space (default twice minFreeBytes, so photos keep room). */
+  motionMinFreeBytes: number;
   /** OpenSkiMap's ski_areas.geojson, for "At <ski area>?" (0.9.0). Null: never download (tests). */
   skiAreasUrl: string | null;
 }
@@ -72,10 +78,14 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     backupKeep: num('BACKUP_KEEP', 14),
     backupHour: num('BACKUP_HOUR', 3),
     minFreeBytes: num('MIN_FREE_BYTES', 5 * 1024 ** 3),
+    motionDayMaxBytes: num('MOTION_DAY_MAX_BYTES', 256 * 1024 ** 2),
+    motionMaxBytes: num('MOTION_MAX_BYTES', 20 * 1024 ** 3),
+    motionMinFreeBytes: -1,
     // Empty turns the download off.
     skiAreasUrl: process.env.SKI_AREAS_URL === undefined ? DEFAULT_SKI_AREAS_URL : process.env.SKI_AREAS_URL || null,
   };
   const cfg = { ...base, ...overrides };
+  if (cfg.motionMinFreeBytes < 0) cfg.motionMinFreeBytes = num('MOTION_MIN_FREE_BYTES', 2 * cfg.minFreeBytes);
   if (overrides.dataDir) {
     // A data folder given in code (tests, the CLI): no downloads unless asked.
     if (overrides.skiAreasUrl === undefined) cfg.skiAreasUrl = null;

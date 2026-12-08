@@ -143,6 +143,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
     private lateinit var motion: MotionDetector
     private lateinit var baro: Barometer
     private lateinit var jumps: JumpSensor
+    private lateinit var motionRec: MotionRecorder
     private lateinit var media: MediaWatcher
     private lateinit var ridingLock: PowerManager.WakeLock
     private lateinit var netLock: PowerManager.WakeLock
@@ -183,6 +184,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
             params = { cc.aaro.corduroy.core.JumpParams.from(machine.config?.tunables ?: cc.aaro.corduroy.core.Tunables()) },
             onJump = { takeoff, airtime -> main.post { onJump(takeoff, airtime) } },
         )
+        motionRec = MotionRecorder(this)
         media = MediaWatcher(this)
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         ridingLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "corduroy:riding").apply { setReferenceCounted(false) }
@@ -199,6 +201,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
         }
         DebugLog.log(
             "Service created. Motion: ${motion.kind}. Barometer: ${if (baro.present) "yes" else "no"}. " +
+                "Sensors: ${motionRec.kind}. " +
                 "Battery ${battery?.percent}%${if (battery?.charging == true) " charging" else ""}. " +
                 "Background exemption: ${if (Health.batteryExempt(this)) "yes" else "NO"}" +
                 if (PhoneChecks.backgroundRestricted(this)) ". Background RESTRICTED" else "",
@@ -263,6 +266,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
         motion.disarm()
         baro.stop()
         jumps.stop()
+        motionRec.stop()
         media.stop()
         if (ridingLock.isHeld) ridingLock.release()
         runCatching { unregisterReceiver(batteryReceiver) }
@@ -543,6 +547,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
         motion.disarm()
         baro.stop()
         jumps.stop()
+        motionRec.stop()
         media.stop()
         if (ridingLock.isHeld) ridingLock.release()
         Alarms.set(this, null)
@@ -565,6 +570,8 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
                 watchGps()
                 heartbeat()
                 flushIfDue()
+                updateMotion()
+                updateBaro()
                 val now = System.currentTimeMillis()
                 if (now - lastFaultCheck >= 60_000) {
                     lastFaultCheck = now
@@ -746,8 +753,9 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
     override fun gps(on: Boolean, intervalMs: Long) {
         if (!on) {
             location.stop()
-            baro.stop()
+            updateBaro()
             jumps.stop()
+            motionRec.stop()
             if (ridingLock.isHeld) ridingLock.release()
             return
         }
@@ -759,10 +767,37 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
             // In battery saver mode let it sleep between fixes.
             if (intervalMs <= 5000) ridingLock.acquire(10 * 60 * 1000L) else if (ridingLock.isHeld) ridingLock.release()
             if (machine.session.state == TrackerState.RIDING) jumps.start() else jumps.stop()
+            updateMotion()
         } catch (e: SecurityException) {
             DebugLog.log("GPS refused: no permission")
             FaultReporter.report(this, PhoneChecks.runBlocker(this) ?: TrackerFault.NO_PERMISSION)
         }
+    }
+
+    /**
+     * Raw motion (contract 0.9.16): recorded while Riding with GPS on, not in
+     * battery saver, and only when the server's settings ask for it. Cheap to
+     * call often: it does nothing while nothing changed.
+     */
+    private fun updateMotion() {
+        if (!ready) return
+        val s = machine.session
+        val want = machine.config?.tunables?.motion
+            ?.takeIf { location.intervalMs != 0L && s.state == TrackerState.RIDING && !s.lowPower && it.recordsAnything }
+        try {
+            if (want != null) motionRec.start(want, s.resortId) else motionRec.stop()
+        } catch (e: Exception) {
+            DebugLog.log("Motion: ${e.javaClass.simpleName}; not recording")
+        }
+    }
+
+    /**
+     * The barometer runs whenever GPS is on, and all through Riding and Paused (contract 0.9.15),
+     * so a paused ping from inside a lodge still carries a fresh height without a fix.
+     */
+    private fun updateBaro() {
+        val st = if (ready) machine.session.state else null
+        if (location.intervalMs != 0L || st == TrackerState.RIDING || st == TrackerState.PAUSED) baro.start() else baro.stop()
     }
 
     override fun motion(armed: Boolean) {
@@ -803,7 +838,8 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
             then?.let(::afterPing)
             return
         }
-        val body = Json.live(Away.decorate(this, ping))
+        val recentS = (if (ready) machine.config?.tunables else null)?.heightRecentS ?: cc.aaro.corduroy.core.Tunables().heightRecentS
+        val body = Json.live(Away.decorate(this, ping).withPressure(baro.latest(), recentS, System.currentTimeMillis()))
         // Two 15 s timeouts, plus any ping still ahead of it in the lane.
         netLock.acquire(45_000)
         io.launch(pingLane) {

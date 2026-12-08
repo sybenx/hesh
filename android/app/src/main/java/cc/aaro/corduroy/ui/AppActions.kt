@@ -94,6 +94,10 @@ fun debugLogHeader(context: Context, prefs: Prefs): String {
                 "photos ${SetupChecks.photos(context)}",
         )
         appendLine("Photos over cell ${prefs.cellUpload}; last upload ${Date(prefs.lastUploadAt)}; last live ${Date(prefs.lastLiveOkAt)}")
+        runCatching {
+            val motion = cc.aaro.corduroy.tracker.MotionFiles.closed(cc.aaro.corduroy.tracker.MotionFiles.dir(context))
+            appendLine("Motion files unsent: ${motion.size} (${motion.sumOf { it.first.length() } / 1024} KB)")
+        }
         appendLine(
             "Auto start ${prefs.autoTrack}, quiet today ${cc.aaro.corduroy.tracker.AutoTrack.quietToday(context)}, " +
                 "spot '${prefs.autoSpot}', waiting by auto ${prefs.autoWaiting}, service ${cc.aaro.corduroy.tracker.TrackerService.instance != null}",

@@ -55,6 +55,8 @@ final class AppServices {
     let uploader: Uploader
     let tracker: TrackerController
     let media: MediaService
+    /// Raw motion files (0.9.16).
+    let motionUploader: MotionUploader
     /// When this install stops opening (free signing lasts 7 days), nil when there is no profile.
     let installExpires: Date?
     private var foregroundObserver: NSObjectProtocol?
@@ -76,6 +78,7 @@ final class AppServices {
         tracker = TrackerController(paths: paths, log: log, store: store, model: model,
                                     uploader: uploader, notifier: notifier, network: network)
         media = MediaService(store: store, model: model, network: network, paths: paths, log: log)
+        motionUploader = MotionUploader(model: model, network: network, store: store, recorder: tracker.motionRecorder, log: log)
         #if DEBUG
         // Simulator builds have no profile; `-CorduroyTestInstallHours 30` pretends one ends then.
         let testHours = UserDefaults.standard.double(forKey: "CorduroyTestInstallHours")
@@ -103,6 +106,7 @@ final class AppServices {
                 s.notifier.scheduleInstallReminder(expires: s.installExpires)
                 s.media.refreshAccess()
                 s.media.sweep(reason: "back on screen")
+                s.motionUploader.pump(reason: "back on screen")
             }
         }
         model.onConfig = { [weak tracker] c in tracker?.configUpdated(c) }
@@ -114,7 +118,11 @@ final class AppServices {
         tracker.onTrackingChanged = { [weak media] tracking, at in
             if tracking { media?.trackingStarted(at: at) } else { media?.trackingStopped(at: at) }
         }
-        tracker.onTick = { [weak media] in media?.pump(reason: "periodic") }
+        tracker.onTick = { [weak media, weak motionUploader] in
+            media?.pump(reason: "periodic")
+            motionUploader?.pump(reason: "periodic")
+        }
+        tracker.motionRecorder.onFileDone = { [weak motionUploader] in motionUploader?.pump(reason: "file done") }
         uploader.media = media
         media.enqueueBackground = { [weak uploader] request, file, description in
             uploader?.enqueueBackground(request, file: file, description: description)
@@ -126,6 +134,7 @@ final class AppServices {
                 Task { await self.model.refreshConfig(reason: "online") }
                 self.uploader.flush(reason: "online")
                 self.media.pump(reason: "online", force: true)
+                self.motionUploader.pump(reason: "online")
                 self.tracker.resendStatePingIfOwed()
             }
         }

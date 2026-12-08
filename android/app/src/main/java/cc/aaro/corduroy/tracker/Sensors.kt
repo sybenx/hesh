@@ -12,6 +12,7 @@ import android.location.Location
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import cc.aaro.corduroy.core.PressureReading
 import cc.aaro.corduroy.log.DebugLog
 import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.LocationAvailability
@@ -180,6 +181,7 @@ class Barometer(context: Context, private val onReading: (Double) -> Unit = {}) 
     private var on = false
     @Volatile private var value: Double? = null
     @Volatile private var at = 0L
+    @Volatile private var latest: PressureReading? = null
 
     val present: Boolean get() = sensor != null
 
@@ -197,6 +199,9 @@ class Barometer(context: Context, private val onReading: (Double) -> Unit = {}) 
     /** Null when there is no barometer or no reading in the last 10 s. */
     fun reading(): Double? = value?.takeIf { SystemClock.elapsedRealtime() - at < 10_000 }
 
+    /** The latest reading with its wall-clock time, however old; [LivePing.withPressure] decides. */
+    fun latest(): PressureReading? = latest
+
     private var reportedAt = 0L
 
     override fun onSensorChanged(e: SensorEvent) {
@@ -204,6 +209,7 @@ class Barometer(context: Context, private val onReading: (Double) -> Unit = {}) 
         if (v > 0) {
             value = v
             at = SystemClock.elapsedRealtime()
+            latest = PressureReading(System.currentTimeMillis(), v)
             if (at - reportedAt >= 1000) {
                 reportedAt = at
                 onReading(v)

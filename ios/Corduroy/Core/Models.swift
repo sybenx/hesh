@@ -124,6 +124,13 @@ struct Tunables: Codable, Equatable {
     var awayNearKmV: Double?
     // Optional in the contract (0.9.15): how recent a barometer reading on a ping must be.
     var heightRecentS: Int?
+    // Optional in the contract (0.9.16): raw motion. All absent from older servers: nothing is recorded.
+    var motionAccelHz: Int?
+    var motionGyroHz: Int?
+    var motionBaroHz: Int?
+    var motionChunkS: Int?
+    var motionUpload: Int?
+    var motionPhoneMaxMb: Int?
 
     enum CodingKeys: String, CodingKey {
         case fixIntervalMs = "fix_interval_ms"
@@ -170,6 +177,12 @@ struct Tunables: Codable, Equatable {
         case awayRoadSpeedMps = "away_road_speed_mps"
         case awayNearKmV = "away_near_km"
         case heightRecentS = "height_recent_s"
+        case motionAccelHz = "motion_accel_hz"
+        case motionGyroHz = "motion_gyro_hz"
+        case motionBaroHz = "motion_baro_hz"
+        case motionChunkS = "motion_chunk_s"
+        case motionUpload = "motion_upload"
+        case motionPhoneMaxMb = "motion_phone_max_mb"
     }
 }
 

@@ -8,12 +8,12 @@ import { join } from 'node:path';
 export const DEVICE_LOG_MAX_BYTES = 512 * 1024;
 
 /** A file name part: letters, digits, dot, dash and underscore only. */
-function part(s: string): string {
+export function filePart(s: string): string {
   return s.normalize('NFKD').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^[._]+|_+$/g, '').slice(0, 40) || 'rider';
 }
 
 export function deviceLogPath(dataDir: string, riderName: string, deviceId: string): string {
-  return join(dataDir, 'logs', `${part(riderName)}-${part(deviceId)}.txt`);
+  return join(dataDir, 'logs', `${filePart(riderName)}-${filePart(deviceId)}.txt`);
 }
 
 /** Writes the log (its newest part when over the limit), readable by every user on the host. Returns the path. */
@@ -38,7 +38,7 @@ export function saveDeviceLog(dataDir: string, riderName: string, deviceId: stri
 export const FRAMES_FILE_MAX_BYTES = 1024 * 1024;
 
 export function framesPath(dataDir: string, riderName: string): string {
-  return join(dataDir, 'logs', `frames-${part(riderName)}.jsonl`);
+  return join(dataDir, 'logs', `frames-${filePart(riderName)}.jsonl`);
 }
 
 /** Appends one report line, trimming the file to its newest whole lines past the limit. Returns the path. */

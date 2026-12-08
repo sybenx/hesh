@@ -36,6 +36,9 @@ the contract instead.
 | `CODE_GLOBAL_ATTEMPTS` | `100` | Wrong group codes allowed from everywhere together per window. |
 | `BACKUP_KEEP` / `BACKUP_HOUR` | `14` / `3` | Daily backups kept, and the server-local hour they run (also once on start). `BACKUP_KEEP=0` turns them off. |
 | `MIN_FREE_BYTES` | 5 GB | Below this much free space in the data folder, new photos and videos are refused for now (`507`); phones keep them and try later. |
+| `MOTION_DAY_MAX_BYTES` | 256 MiB | Raw motion files (contract 0.9.16): most one device sends for one date; past it the phone drops the rest of that day's files (`413`). |
+| `MOTION_MAX_BYTES` | 20 GiB | Raw motion files: no more are taken once `<data>/motion` holds this much (`507`; phones keep them and try later). |
+| `MOTION_MIN_FREE_BYTES` | twice `MIN_FREE_BYTES` | Raw motion files are refused below this much free space, so photos and videos keep their room. |
 | `VAPID_SUBJECT` | `https://ski.aaro.cc` | Sent with web pushes so push services know who runs the server (`https:` URL or `mailto:`). |
 | `FCM_SERVICE_ACCOUNT` | first `.json` in `<data>/secrets/` | Firebase service account for Android pushes. Without one, Android pushes are skipped and everything else works. |
 
@@ -48,6 +51,8 @@ the contract instead.
 | `vapid.json` | Web push keys, made once. Changing them means every browser subscribes again. |
 | `secrets/` | Put the Firebase service account JSON here to turn on Android pushes, then restart. |
 | `media/<id>/preview`, `media/<id>/original` | Uploaded photos and videos. |
+| `motion/<rider>/<device>/<date>/*.hmot.gz` | Raw accelerometer, gyroscope and barometer while Riding (contract 0.9.16), 5-minute gzip files. `motion/README.md` describes the format and has a Python reader. `motion/.incoming/` holds uploads on their way. |
+| `logs/` | Each phone's latest tracker log, and the map's frame times. |
 | `avatars/<rider>.jpg` | Profile pictures, 256 px squares. |
 | `packages/<resort>/` | Resort map packages. |
 | `apk/corduroy.apk` | The Android app download. |

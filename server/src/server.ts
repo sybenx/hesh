@@ -11,6 +11,8 @@ process.on('unhandledRejection', (err) => app.log.error({ err }, 'unhandled reje
 
 const swept = ctx.media.sweepIncomplete(3 * 86_400_000);
 if (swept.removed || swept.reset) app.log.info(swept, 'cleared unfinished uploads older than 3 days');
+const motionSwept = ctx.motion.sweep();
+if (motionSwept.removed) app.log.info(motionSwept, 'cleared unfinished motion uploads older than 7 days');
 
 // A consistent snapshot now and every day at BACKUP_HOUR, the newest BACKUP_KEEP kept.
 const stopBackups = cfg.backupKeep > 0 ? scheduleBackups(ctx.db, cfg.dataDir, cfg.backupKeep, cfg.backupHour, app.log) : () => {};

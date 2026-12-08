@@ -289,6 +289,7 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
                 prefs.cellUpload = on
                 DebugLog.log("Photos and videos over cell ${if (on) "on" else "off"}")
                 Uploads.kickMediaOriginals(app, replace = true)
+                Uploads.kickMotion(app, replace = true)
             }
 
             override fun allowPhotos() = askForPhotos(context, asker)

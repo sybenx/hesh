@@ -4,7 +4,8 @@ import Foundation
 /// The accelerometer at 50 Hz while Riding, run through `JumpDetector` off the main thread.
 /// Samples stay on the phone; only finished jumps come out, on the main thread.
 final class JumpWatcher: @unchecked Sendable {
-    private let motion = CMMotionManager()
+    /// The app's one motion manager: raw motion recording (0.9.16) runs the gyroscope on it too.
+    let motion = CMMotionManager()
     private let queue: OperationQueue
     /// Touched only on `queue`.
     private var detector = JumpDetector(settings: .defaults)
@@ -14,6 +15,9 @@ final class JumpWatcher: @unchecked Sendable {
 
     /// Called on the main thread with each jump.
     var onJump: ((JumpDetector.Jump) -> Void)?
+    /// Every accelerometer sample, on the watcher's own queue (raw motion recording, 0.9.16). Set
+    /// once at launch, before the first start.
+    var onSample: ((CMAccelerometerData) -> Void)?
 
     init() {
         queue = OperationQueue()
@@ -40,6 +44,7 @@ final class JumpWatcher: @unchecked Sendable {
         motion.accelerometerUpdateInterval = 1.0 / 50
         motion.startAccelerometerUpdates(to: queue) { [weak self] data, _ in
             guard let self, let data else { return }
+            self.onSample?(data)
             let a = data.acceleration
             let g = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()
             // Sample times count from boot; turn them into wall-clock UTC milliseconds.
