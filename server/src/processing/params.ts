@@ -339,6 +339,31 @@ export const P = {
    */
   SLOW_RUN_STALL_S: 240,
   SLOW_RUN_STALL_DROP: 2,
+  /**
+   * A gap in the barometer (the phone falls back to GPS altitude for a
+   * minute or two) up to this long (s) stays inside the descent when the
+   * altitude after it is lower than before it: Ben's second run on
+   * 2026-12-07 lost three minutes of pressure halfway down.
+   */
+  SLOW_RUN_GAP_S: 180,
+  /**
+   * A rise of more than SLOW_RUN_MAX_RISE that comes back down within this
+   * long (s) is the barometer, or a few steps back up to a dropped pole,
+   * not the end of the descent.
+   */
+  SLOW_RUN_RISE_BACK_S: 90,
+  /**
+   * Going steadily down (VZ_SKI by the barometer) for this long (s) passes
+   * for skiing as well as SLOW_RUN_FAST_S faster than walking: a gentle
+   * trail at walking pace, as on 2026-12-06.
+   */
+  SLOW_RUN_STEADY_S: 60,
+  /**
+   * When that steady going down carries on into the run the descent leads
+   * to, at least this long (s) of it must come before that run: a short
+   * walk out of a lodge down to the trail is not the start of the run.
+   */
+  SLOW_RUN_STEADY_OWN_S: 30,
   /** A run must descend at least this... */
   RUN_MIN_DROP: 30,
   /** ...or this share of the climb of the lift before it (bunny hill laps)... */
@@ -432,6 +457,17 @@ export const P = {
    */
   TRAVEL_STATION_S: 120,
   /**
+   * A walk shorter than TRAVEL_LODGE_MAX_DIST m between two stops of at
+   * least TRAVEL_LODGE_IDLE_S s each, both mostly (TRAVEL_LODGE_SHARE of
+   * their fixes) at the same building, is part of the break: from the deck
+   * in to lunch, as on 2026-12-07.
+   */
+  TRAVEL_LODGE_MAX_DIST: 150,
+  TRAVEL_LODGE_IDLE_S: 300,
+  TRAVEL_LODGE_SHARE: 0.5,
+  /** At a building: inside it or within this many meters (its deck, its door). */
+  TRAVEL_LODGE_NEAR_M: 40,
+  /**
    * Walking pace (m/s): the median moving speed of a walk lies in this range
    * (about 1.5 to 6 km/h). Slower is shuffling in a line; faster is riding.
    */
@@ -460,6 +496,15 @@ export const P = {
   WALK_DOWN_V_MIN: 0.9,
   WALK_DOWN_V_MAX: 1.4,
   /**
+   * ...but not on a mapped trail: going down one at that pace (at least
+   * RUN_MIN_DROP_FLOOR by the barometer, with WALK_DOWN_TRAIL_SHARE of the
+   * stretch within TRAIL_NEAR_R m of a trail) is a slow slide, as Ben and
+   * his friend did down a trail on 2026-12-06. Walking down beside the
+   * trails stays a walk.
+   */
+  WALK_DOWN_TRAIL_SHARE: 0.5,
+  TRAIL_NEAR_R: 25,
+  /**
    * A stretch inside what was taken for a run is carved out only when it
    * lasts at least this long (s): a minute of skating or a short bootpack
    * stays part of the run.
@@ -481,6 +526,22 @@ export const P = {
   // ---------------------------------------------------------------- matching runs
   /** A run cell matches a piste centerline within this (plus accuracy, capped)... */
   RUN_MATCH_R: 40,
+  /**
+   * Naming weighs each fix by this accuracy (m) over its own (at most 1):
+   * a phone wandering 30 m counts a third as much as a good fix.
+   */
+  NAME_ACC_REF: 10,
+  /**
+   * A run skied with others takes its name from the rider whose fixes were
+   * clearly better (median accuracy at most GROUP_NAME_ACC_RATIO of this
+   * rider's) when that rider's runs cover GROUP_NAME_OVERLAP of its time and
+   * the two were within GROUP_NAME_NEAR_M of each other (median, fixes
+   * paired within GROUP_NAME_DT_S): one family, one name for the run.
+   */
+  GROUP_NAME_OVERLAP: 0.7,
+  GROUP_NAME_ACC_RATIO: 0.75,
+  GROUP_NAME_NEAR_M: 150,
+  GROUP_NAME_DT_S: 5,
   RUN_MATCH_ACC_CAP: 20,
   /** ...and an area when inside it; areas pay this so a nearby centerline wins. */
   AREA_PENALTY: 15,
@@ -527,6 +588,21 @@ export const P = {
   /** Distance: ignore steps smaller than accuracy clamped to this range. */
   DIST_STEP_MIN: 3,
   DIST_STEP_MAX: 12,
+  /**
+   * Fixes worse than this (m) are left out of distance when the stretch has
+   * better ones: Nessa's phone wandered 30-70 m around her on 2026-12-07.
+   */
+  DIST_ACC_MAX: 25,
+  /**
+   * No step is longer than this many times the fastest speed the phone
+   * reported over it (at least DIST_SPEED_FLOOR m/s), plus the step
+   * threshold: a position that jumps 80 m while the phone says 3 m/s
+   * did not go 80 m.
+   */
+  DIST_SPEED_K: 1.5,
+  DIST_SPEED_FLOOR: 1,
+  /** ...over steps up to this long (s): across a gap in the fixes the phone did not see the speed. */
+  DIST_SPEED_MAX_GAP_S: 20,
   /** Top speed: never above this. */
   V_TOP_CAP: 45,
   /** Fixes worse than this do not count toward top speed. */

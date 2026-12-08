@@ -186,6 +186,36 @@ export interface RunMatch {
 }
 
 /**
+ * Per grid cell: 1 on a mapped trail (within TRAIL_NEAR_R of a piste's
+ * line, or inside its area), 0 off every trail.
+ */
+export function cellsOnTrail(g: Grid, F: Features): Uint8Array {
+  const out = new Uint8Array(g.n);
+  const segs: SegRef[] = [];
+  const areas: Array<{ piste: number; poly: Polygon }> = [];
+  const r2 = P.TRAIL_NEAR_R * P.TRAIL_NEAR_R;
+  for (let k = 0; k < g.n; k++) {
+    if (g.kind[k] === HOLE) continue;
+    const x = g.x[k];
+    const y = g.y[k];
+    for (const s of F.segIndex.query(x, y, P.TRAIL_NEAR_R, segs)) {
+      if (segDist2(x, y, s.ax, s.ay, s.bx, s.by) <= r2) {
+        out[k] = 1;
+        break;
+      }
+    }
+    if (out[k]) continue;
+    for (const it of F.areaIndex.query(x, y, 0, areas)) {
+      if (it.poly.contains(x, y)) {
+        out[k] = 1;
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * The piste a run was on: every moving cell votes, with the distance it
  * covers, for the closest piste (centerlines beat areas they sit in; moving
  * against a piste's drawn direction costs a little). Named pistes count
@@ -210,7 +240,10 @@ export function matchRun(g: Grid, a: number, b: number, F: Features): RunMatch {
     // Distance plus the drop, weighted: a run is named for where the skiing
     // happened, not for the cat track that took longest to cross.
     const drop = kn > k && Number.isFinite(g.z[k]) && Number.isFinite(g.z[kn]) ? Math.max(0, g.z[k] - g.z[kn]) : 0;
-    const w = step + P.NAME_DROP_WEIGHT * drop;
+    // A fix that could be 40 m off says little about which trail it was on.
+    const acc = Number.isFinite(g.accMed[k]) ? g.accMed[k] : g.acc[k];
+    const wa = Number.isFinite(acc) ? Math.min(1, P.NAME_ACC_REF / Math.max(acc, 1)) : 1;
+    const w = (step + P.NAME_DROP_WEIGHT * drop) * wa;
     if (w <= 0) continue;
     total += w;
     const x = g.x[k];
@@ -242,7 +275,7 @@ export function matchRun(g: Grid, a: number, b: number, F: Features): RunMatch {
     for (let i = 0; i < best.length; i++) if (best[i] < Infinity && (pick < 0 || best[i] < best[pick])) pick = i;
     if (pick >= 0) {
       overlap[pick] += w;
-      seq.push({ k, piste: pick, w: drop + P.TRAIL_DIST_WEIGHT * step });
+      seq.push({ k, piste: pick, w: (drop + P.TRAIL_DIST_WEIGHT * step) * wa });
     }
     let pickLoose = -1;
     for (let i = 0; i < bestLoose.length; i++) {

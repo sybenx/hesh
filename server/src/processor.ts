@@ -4,7 +4,9 @@ import type { DB, Seq } from './db.js';
 import type { Hub } from './hub.js';
 import type { Moments } from './moments.js';
 import { resortFeatures } from './packages.js';
+import { namedRunsOf, sameNames, shareRunNames, type GroupFix, type RiderRuns } from './processing/group.js';
 import { PROCESSING_VERSION, processRiderDay, type ProcEvent, type ProcOptions, type ProcPoint, type ProcSegment, type ProcStats, type Src } from './processing/index.js';
+import { P } from './processing/params.js';
 import type { Store } from './store.js';
 import type { GeoJsonPolygon } from './contract.js';
 import { inside } from './geo.js';
@@ -116,6 +118,15 @@ export class Processor {
         }
       }
       const took = Date.now() - started;
+      // Runs skied with the rest of the group take the name from whoever's
+      // phone saw them best.
+      const fixesOf = (rs: Array<{ src: number; t: number; lat: number; lon: number; acc: number | null }>): GroupFix[] =>
+        rs.map((r) => ({ t: r.t, lat: r.lat, lon: r.lon, acc: r.acc ?? (r.src === 1 ? P.ACC_UNKNOWN_GARMIN : P.ACC_UNKNOWN) })).sort((a, b) => a.t - b.t);
+      const ownFixes = fixesOf(rows);
+      const others = this.groupRuns(key);
+      const before = this.storedSegments(key.tripId, key.day, key.riderId);
+      result.segments = shareRunNames({ segments: result.segments, fixes: ownFixes }, others.map((o) => o.runs));
+      result.stats.named_runs = namedRunsOf(result.segments);
 
       // Which stored fixes the merged track uses, and any better altitude.
       const mergedBy = new Map<string, ProcPoint>();
@@ -157,6 +168,13 @@ export class Processor {
         for (const s of bySource) insSrc.run(key.riderId, key.tripId, key.day, s.src, JSON.stringify(s.stats), JSON.stringify(s.segments));
       })();
       this.log.info?.({ rider: key.riderId, day: key.day, points: rows.length, segments: result.segments.length, ms: took }, 'processed day');
+      // New names here may change what the others skied with this rider are called.
+      if (!sameNames(before, result.segments)) {
+        for (const o of others) {
+          const overlaps = o.runs.segments.some((s) => s.type === 'run' && result.segments.some((r) => r.type === 'run' && r.start < s.end && s.start < r.end));
+          if (overlaps) this.schedule({ tripId: key.tripId, day: key.day, riderId: o.riderId, groupId: key.groupId });
+        }
+      }
       // Before day_updated, so a map fetching the day gets the new moments with it.
       this.moments?.refresh(key.tripId, key.day);
       this.hub.broadcast(key.groupId, { type: 'day_updated', trip_id: key.tripId, date: key.day, rider_id: key.riderId });
@@ -166,6 +184,25 @@ export class Processor {
       this.log.error({ err, key }, 'track processing failed');
       return false;
     }
+  }
+
+  /** The day's other riders on this trip, as stored: their runs and fixes. */
+  private groupRuns(key: DayKey): Array<{ riderId: string; runs: RiderRuns }> {
+    const ids = this.db.prepare('SELECT DISTINCT rider_id AS id FROM segments WHERE trip_id = ? AND day = ? AND rider_id != ?').all(key.tripId, key.day, key.riderId) as Array<{ id: string }>;
+    return ids.map(({ id }) => {
+      const fixes = (this.db.prepare('SELECT src, t, lat, lon, acc FROM points WHERE trip_id = ? AND day = ? AND rider_id = ? ORDER BY t').all(key.tripId, key.day, id) as Array<{ src: number; t: number; lat: number; lon: number; acc: number | null }>)
+        .map((r) => ({ t: r.t, lat: r.lat, lon: r.lon, acc: r.acc ?? (r.src === 1 ? P.ACC_UNKNOWN_GARMIN : P.ACC_UNKNOWN) }));
+      return { riderId: id, runs: { segments: this.storedSegments(key.tripId, key.day, id), fixes } };
+    });
+  }
+
+  private storedSegments(tripId: string, day: string, riderId: string): ProcSegment[] {
+    const rows = this.db.prepare('SELECT type, start, "end", osm_id, name, difficulty, vertical_m, distance_m, top_speed_mps, trails FROM segments WHERE trip_id = ? AND day = ? AND rider_id = ? ORDER BY idx').all(tripId, day, riderId) as Array<Omit<ProcSegment, 'trails'> & { trails: string | null }>;
+    return rows.map((r) => {
+      const s: ProcSegment = { type: r.type, start: r.start, end: r.end, osm_id: r.osm_id, name: r.name, difficulty: r.difficulty, vertical_m: r.vertical_m, distance_m: r.distance_m, top_speed_mps: r.top_speed_mps };
+      if (r.trails) s.trails = JSON.parse(r.trails);
+      return s;
+    });
   }
 
   /** Processes one rider-day now, dropping its pending run. */
