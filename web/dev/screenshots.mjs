@@ -613,14 +613,15 @@ try {
       await shot('trips', 400);
     });
 
-    // No trips yet: a calm word, resorts to look around, save one for no signal.
+    // No trips yet: a calm word, the other mountains in the picker, save one for no signal.
     stopMock();
     await startMock('full', { MOCK_TRIPS: 'none' });
     await session('phone', PHONE, '/', async (page, shot, ctx) => {
       const empty = await page.waitForSelector('.empty-text', { timeout: 15_000 }).then(() => true, () => false);
-      ok(empty && (await page.locator('.empty-text').textContent()).includes('When someone starts skiing'), 'with no trips: "Nothing yet. When someone starts skiing..."');
-      ok(await page.locator('.rchip').count() === 3, 'several resorts: a picker to look around');
-      await page.locator('.rchip', { hasText: 'Silver Fork' }).click();
+      ok(empty && (await page.locator('.empty-text').textContent()).includes('When someone starts skiing'), 'with no trips: "Nobody has been out yet. When someone starts skiing..."');
+      await page.locator('.topbar-text').click();
+      ok(await page.locator('.en-mountains .en-day').count() === 3, 'several mountains: the picker under the name lists them');
+      await page.locator('.en-mountains .en-day', { hasText: 'Silver Fork' }).click();
       const shown = await page.waitForFunction(() => document.querySelector('.topbar-title')?.textContent === 'Silver Fork'
         && window.corduroyMap?.querySourceFeatures('boundary').length > 0, null, { timeout: 15_000 }).then(() => true, () => false);
       ok(shown, 'picking a resort shows its map');
@@ -647,7 +648,7 @@ try {
       await page.waitForSelector('.empty-text', { timeout: 15_000 });
       const one = await page.waitForFunction(() => document.querySelector('.topbar-title')?.textContent === 'Juniper Ridge'
         && window.corduroyMap?.querySourceFeatures('runs').length > 0, null, { timeout: 15_000 }).then(() => true, () => false);
-      ok(one && await page.locator('.rchip').count() === 0, 'one resort: its map, no picker');
+      ok(one && await page.locator('.topbar-text').isDisabled(), 'one mountain: its map, no picker');
       await shot('empty-one', 600);
     }, { map: false });
     stopMock();

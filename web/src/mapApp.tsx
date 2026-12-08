@@ -11,7 +11,8 @@ import { setHideClosed, setStatusShown } from './map/status';
 import { drawMedia } from './map/media';
 import { drawBookmarks } from './bookmarks';
 import { serverNow, state, subscribe, update } from './store';
-import { startLive } from './live';
+import { onDayShown, startLive } from './live';
+import { highlightsReady, playHighlights } from './highlights';
 import { App } from './ui/App';
 import { watchFrames } from './frames';
 
@@ -106,6 +107,22 @@ export function startMap() {
   ro.observe(document.querySelector('.bottom')!);
   window.addEventListener('resize', measure);
   measure();
+
+  // Opening on a day nobody is riding any more (the last ride day, or today
+  // once everyone is done): its highlights play, once, as the map opens.
+  // Later picks of a day don't; a few seconds' wait lets the live stream
+  // say whether anyone is out.
+  let firstDay = true;
+  onDayShown(() => {
+    if (!firstDay) return;
+    firstDay = false;
+    const asked = new URLSearchParams(location.search);
+    if (state.tv || asked.has('chat') || asked.has('moment') || asked.has('tv')) return;
+    setTimeout(() => {
+      if (state.panel || state.selected || state.highlights || state.following || state.viewer) return;
+      if (highlightsReady()) playHighlights();
+    }, 2500);
+  });
 
   void startLive();
 }

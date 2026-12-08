@@ -1,7 +1,7 @@
 // The card across the bottom of the map. Usually the timeline over the rider
 // strip; inside the app, "At <ski area>?", Start skiing, Waiting or Stopped instead while the
 // map shows today live; before any trip, a word and a resort to look around.
-import { goLive, lookAtResort } from '../live';
+import { goLive } from '../live';
 import { cachePackage, canSaveOffline, pkgKey } from '../offline';
 import { isLive, state } from '../store';
 import { useStore } from './common';
@@ -46,22 +46,12 @@ function LookCard() {
   );
 }
 
-/** No trips yet: a calm word, a resort to look around, and saving it for no signal. */
+/** No trips yet: the last mountain looked at (others are in the picker under its name), and saving it for no signal. */
 function EmptyCard() {
-  const s = state;
   return (
-    <section class="card glass empty" aria-label="Nothing yet">
+    <section class="card glass empty" aria-label="Nobody out yet">
       <div class="empty-body">
-        <p class="empty-text"><b>Nothing yet.</b> When someone starts skiing, they show up here.</p>
-        {s.resorts.length > 1 && (
-          <div class="resort-chips" role="radiogroup" aria-label="Look around a mountain">
-            {s.resorts.map((r) => (
-              <button key={r.id} role="radio" aria-checked={r.id === s.lookResort} class={`rchip${r.id === s.lookResort ? ' on' : ''}`} onClick={() => void lookAtResort(r.id)}>
-                {r.name}
-              </button>
-            ))}
-          </div>
-        )}
+        <p class="empty-text"><b>Nobody has been out yet.</b> When someone starts skiing, they show up here.</p>
         <SaveMapButton />
       </div>
     </section>

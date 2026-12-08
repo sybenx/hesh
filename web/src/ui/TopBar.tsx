@@ -45,7 +45,6 @@ export function TopBar() {
   const canPick = s.trips.length > 0 || s.resorts.length > 1;
   let sub = '';
   if (s.date && s.trip) sub = s.trip.status === 'past' ? `${dayName(s.date, s.today, 'short')} · ${rangeLabel(s.trip.start_date, s.trip.end_date, s.today)}` : dayName(s.date, s.today, 'short');
-  else if (s.phase === 'no-trip') sub = 'Nothing yet';
   else if (!s.trip && s.lookResort) sub = 'Looking around';
   else if (s.phase === 'loading') sub = 'Loading map';
   // What's open today, and Update lifts (opens the resort's page; the app reads it and shares it), in the top bar.
