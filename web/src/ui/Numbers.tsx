@@ -6,7 +6,8 @@
 // any. Your own screen adds your phone next to your watch. Only for riders
 // of the group: people watching through a shared link never get here.
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { api, type DayStats, type Segment } from '../api';
+import { api, type DayStats } from '../api';
+import { runsOf, runTitle, type Piece } from '../dayline';
 import type { components } from '../generated/api';
 import { highestOf } from '../derive';
 import { openTrip } from '../live';
@@ -54,17 +55,6 @@ function dateWord(date: string, today: string | null): string {
 function effortWord(e: number): string {
   const word = e < 1 ? 'Very easy' : e < 2 ? 'Easy' : e < 3 ? 'Moderate' : e < 4 ? 'Hard' : e < 5 ? 'Very hard' : 'All out';
   return `${word}, ${Number.isInteger(e) ? e : e.toFixed(1)} of 5`;
-}
-
-/** Runs with "lap 2" on the second time down the same one. */
-function namedRuns(segs: Segment[]): Array<{ seg: Segment; name: string }> {
-  const seen = new Map<string, number>();
-  return segs.filter((s) => s.type === 'run').map((seg) => {
-    if (!seg.name) return { seg, name: 'Unnamed run' };
-    const n = (seen.get(seg.name) ?? 0) + 1;
-    seen.set(seg.name, n);
-    return { seg, name: n > 1 ? `${seg.name}, lap ${n}` : seg.name };
-  });
 }
 
 // ---------------------------------------------------------------- parts
@@ -122,24 +112,28 @@ export function Elevation({ id, color }: { id: string; color: string }) {
   );
 }
 
+/** Every run in time order, numbered like the timeline ("Run 7 · Whiskey Jack, lap 2"). A tap plays it on the map. */
 export function Runs({ id }: { id: string }) {
-  const s = useStore();
-  const runs = namedRuns(s.segments.get(id) ?? []).reverse();
+  useStore();
+  const runs = runsOf(id);
   if (!runs.length) return null;
-  const play = (seg: Segment) => update({ viewTime: seg.start, selected: id, following: false, followIds: [], playing: true, panel: null });
+  const play = (p: Piece) => update({ viewTime: p.start, selected: id, following: false, followIds: [], playing: true, panel: null });
   return (
     <div class="en-group-card nb-card">
       <h3 class="en-label">Every run</h3>
       <ol class="nb-runs">
-        {runs.map(({ seg, name }) => (
-          <li key={seg.start}>
-            <button type="button" onClick={() => play(seg)}>
-              <DiffMark d={seg.difficulty} />
-              <span class="nb-run-name"><b>{name}</b><small>{fmt.clock(seg.start)} · {fmt.duration(seg.end - seg.start)}</small></span>
-              <span class="nb-run-num"><b>{fmt.height(seg.vertical_m)} drop</b><small>fastest {fmt.speed(seg.top_speed_mps)}</small></span>
-            </button>
-          </li>
-        ))}
+        {runs.map((p) => {
+          const seg = p.seg!;
+          return (
+            <li key={p.start}>
+              <button type="button" onClick={() => play(p)}>
+                <DiffMark d={seg.difficulty} />
+                <span class="nb-run-name"><b>{runTitle(p)}</b><small>{fmt.clock(p.start)} · {fmt.duration(p.end - p.start)}</small></span>
+                <span class="nb-run-num"><b>{fmt.height(seg.vertical_m)} drop</b><small>fastest {fmt.speed(seg.top_speed_mps)}</small></span>
+              </button>
+            </li>
+          );
+        })}
       </ol>
     </div>
   );
@@ -233,7 +227,7 @@ export function Bests({ days, title }: { days: RiderDay[]; title: string }) {
 }
 
 export function Watch({ st, id, title }: { st: DayStats; id: string; title: string }) {
-  const s = useStore();
+  useStore();
   const tiles: [string, string][] = [];
   if (st.heart_rate_avg_bpm != null) tiles.push([`${st.heart_rate_avg_bpm} bpm`, 'Average heart rate']);
   if (st.heart_rate_max_bpm != null) tiles.push([`${st.heart_rate_max_bpm} bpm`, 'Top heart rate']);
@@ -243,8 +237,8 @@ export function Watch({ st, id, title }: { st: DayStats; id: string; title: stri
   const t = st.heart_rate_max_t;
   let when: string | null = null;
   if (t != null) {
-    const run = namedRuns(s.segments.get(id) ?? []).find(({ seg }) => seg.start <= t && t <= seg.end);
-    when = run ? `${run.name}, ${fmt.clock(t)}` : fmt.clock(t);
+    const run = runsOf(id).find((p) => p.start <= t && t <= p.end);
+    when = run ? `${runTitle(run)}, ${fmt.clock(t)}` : fmt.clock(t);
   }
   return (
     <div class="en-group-card nb-card">
