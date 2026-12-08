@@ -15,6 +15,7 @@ import { onDayShown, startLive } from './live';
 import { highlightsReady, playHighlights } from './highlights';
 import { App } from './ui/App';
 import { watchFrames } from './frames';
+import { installBack } from './back';
 
 /** Today live (or no day picked): the runs and lifts show today's status. Looking back, even earlier today, they show plain. */
 function isToday(): boolean {
@@ -132,5 +133,6 @@ export function startMap() {
     }, 2500);
   });
 
+  installBack();
   void startLive();
 }
