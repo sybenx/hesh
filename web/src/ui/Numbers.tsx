@@ -57,7 +57,7 @@ function effortWord(e: number): string {
 }
 
 /** Runs with "lap 2" on the second time down the same one. */
-function namedRuns(segs: Segment[]): Array<{ seg: Segment; name: string }> {
+export function namedRuns(segs: Segment[]): Array<{ seg: Segment; name: string }> {
   const seen = new Map<string, number>();
   return segs.filter((s) => s.type === 'run').map((seg) => {
     if (!seg.name) return { seg, name: 'Unnamed run' };
