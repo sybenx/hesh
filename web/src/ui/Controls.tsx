@@ -21,7 +21,8 @@ export function showEveryone() {
     const n = riderNow(id);
     if (n.pos && n.look !== 'stale') pts.push([n.pos.lon, n.pos.lat]);
   }
-  if (pts.length) fitPoints(pts);
+  // Room around them for the dots' name labels.
+  if (pts.length) fitPoints(pts, 60);
   else fitResort();
 }
 
