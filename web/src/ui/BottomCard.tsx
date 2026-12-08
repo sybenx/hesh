@@ -1,6 +1,9 @@
-// The card across the bottom of the map. Usually the timeline over the rider
-// strip; inside the app, "At <ski area>?", Start skiing, Waiting or Stopped instead while the
-// map shows today live; before any trip, a word and a resort to look around.
+// The card across the bottom of the map: the timeline over the rider strip.
+// The strip is always there, live or looking back, signed in or watching:
+// new things never take its place (chat is a map button, Your day is your
+// picture in the top bar). Inside the app, "At <ski area>?", Start skiing,
+// Waiting or Stopped sit over it while the map shows today live; before any
+// trip, a word and a resort to look around.
 import { goLive } from '../live';
 import { cachePackage, canSaveOffline, pkgKey } from '../offline';
 import { isLive, state } from '../store';
@@ -9,8 +12,7 @@ import { HighlightsCard } from './Highlights';
 import { IconDownload } from './icons';
 import { AutoStoppedCard, recordingBottom, SkiAreaCard, StartCard, WaitingCard } from './RecordCards';
 import { RiderStrip } from './RiderStrip';
-import { ChatRow } from './Chat';
-import { ReplayActions, Timeline, TimelineMini } from './Timeline';
+import { Timeline, TimelineMini } from './Timeline';
 
 function SaveMapButton() {
   const s = state;
@@ -72,22 +74,17 @@ export function BottomCard() {
         </div>
         <TimelineMini />
         <RiderStrip />
-        <ChatRow />
       </section>
     );
   }
   if (s.phase === 'no-trip') return <EmptyCard />;
   if (s.phase === 'ready' && !s.trip && s.lookResort) return <LookCard />;
   if (s.phase !== 'ready' || !s.date) return <div class="card glass"><RiderStrip /></div>;
-  const today = s.date === s.today;
-  const showLive = isLive() && today;
-  // Looking back: the day so far and its photos instead of the live speeds.
-  const replayActions = !showLive && (!!s.me || (s.media.size > 0 && !!s.mediaZipUrl));
+  const showLive = isLive() && s.date === s.today;
   return (
     <section class={`card glass${showLive ? ' is-live' : ' is-back'}`} aria-label={showLive ? 'Live' : 'Replay'}>
       <Timeline rows={!showLive} />
-      {replayActions ? <ReplayActions /> : <RiderStrip />}
-      {showLive && <ChatRow />}
+      <RiderStrip />
     </section>
   );
 }

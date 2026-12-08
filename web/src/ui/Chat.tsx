@@ -1,8 +1,8 @@
 // Chat floats over the map, Twitch-style: the last few messages drift over
-// the bottom left and fade. Under the riders in the bottom card, "Say
-// something" (and a photo button) opens the day's whole chat as a sheet over
-// the map, photos too, with a box to write; its chevron closes it. In replay
-// it shows the chat as it was at the slider's time.
+// the bottom left and fade. The chat button on the right of the map (with how
+// many are new, Controls.tsx) opens the day's whole chat as a sheet over the
+// map, photos too, with a box to write and the photo button; its chevron
+// closes it. In replay it shows the chat as it was at the slider's time.
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Media } from '../api';
 import { sendMessage } from '../live';
@@ -80,22 +80,6 @@ function PhotoButton() {
         if (f) void sharePhoto(f);
       }} />
     </>
-  );
-}
-
-/** In the bottom card, under the riders: a photo, and Say something (opens the chat), with how many are new. */
-export function ChatRow() {
-  const s = useStore();
-  if (!s.me) return null;
-  const n = unreadCount();
-  return (
-    <div class="chat-row">
-      <PhotoButton />
-      <button type="button" class="chat-say" aria-label={n ? `Chat, ${n} new` : 'Chat'} onClick={() => update({ panel: 'chat', selected: null })}>
-        <span>Say something</span>
-        {n > 0 && <b class="chat-new">{n > 9 ? '9+' : n} new</b>}
-      </button>
-    </div>
   );
 }
 

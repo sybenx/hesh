@@ -136,23 +136,25 @@ Pages:
   stopped rider reads "Jun on Sunday Stroll", one not seen lately "Ava 26 min ago".
 - **The map at rest** (2026-12-07): one row of top bar (resort and day, what's
   open, Update lifts, then You or More), round map buttons down the right
-  edge under it (map, find me, chat; nothing with words), and the bottom card.
+  edge under it (map, find me, keep skiers in view, chat; nothing with words), and the bottom card.
   A new feature doesn't add a permanent button over the map without folding
   or removing one. Text sizes come only from the seven in `tokens.css`.
-- **Live is the right-hand end of the timeline.** The bottom card holds the
-  play button, the time, Follow riders (while someone is out, or rewatching;
-  on a past day it moves to a row of its own under the clock), the day's
-  slider (chat and photo marks on it) and LIVE (not while offline: Last update
-  says it). Show all of the day's tracks is a switch in the map menu. The slider only
-  moves when dragged. LIVE lights up when the view is in the past and jumps
-  back to now. Looking back, the slider covers one stretch so a finger's width
-  is seconds (`barWindow` in `src/ui/Timeline.tsx`): the followed rider's run,
-  lift ride or stop, else twenty minutes. The arrows step to their next or
-  previous run (or twenty minutes), pushing on past an end turns to the next
-  stretch, sliding along everyone's rows moves through the whole day, and a
-  light band on the rows marks what the slider covers. Dragging keeps the
-  camera on the followed rider. The top bar's day name opens the trip's days; a past day opens
-  at its end.
+- **The bottom card** (the Dec 6 layout, kept on purpose; see "The map's
+  bottom card" in the top-level CLAUDE.md): Play, the time and LIVE (Back to
+  live when looking back, Highlights once the day is over) on one line; the
+  whole day as one slider with a dot for each photo and message; its start
+  time and "Now" under it; then the rider strip, every time, live or looking
+  back, signed in or watching. Nothing else goes in it: Chat (with how many
+  are new) and Keep skiers in view are map buttons on the right, Your day is
+  your picture in the top bar (Save photos is in it), Show all of the day's
+  tracks is in the map menu. Live, only the slider's knob can be grabbed.
+  Sliding it only moves the time (the card keeps its size); a tap opens the
+  history over it: a fine slider covering one
+  piece of the day (a run, a lift ride, a stop) so a finger's width is
+  seconds, its arrows stepping one piece at a time, and everyone's rows with
+  the day's photos, messages, bookmarks and moments; the day slider lines up
+  under the rows. Using the map folds the history away; the time stays. The
+  top bar's day name opens the trip's days; a past day opens at its end.
 - **Replay** moves every dot along its track to the slider's time, shows the
   track so far solid and the rest faint, shows only photos taken by then, and
   shows the chat as it was. Chat lines from the last three minutes float over
