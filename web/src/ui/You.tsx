@@ -5,15 +5,17 @@
 // Settings: picture, name, color, the switches, the group code with Copy,
 // adding a Garmin watch day, "Join as someone else" and leaving.
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, HttpError, type Rider } from '../api';
+import { api, HttpError, type Event, type Media, type Rider } from '../api';
 import { setToken } from '../auth';
 import { afterGroupChange } from '../live';
 import { enablePush, isHomeScreenApp, isIphone, pushState, pushSupported } from '../push';
 import { avatarOf, serverNow, state, toast, update } from '../store';
 import { Avatar, useEscape, useStore } from './common';
-import { fmt, mediaWords } from './format';
-import { bookmarkPlace, bookmarksOf, replayBookmark } from '../bookmarks';
-import { Bests, Elevation, OtherDays, Runs, Tiles, Watch } from './Numbers';
+import { fmt, mediaWords, shownMedia } from './format';
+import { bookmarkPlace, bookmarkPos, bookmarksOf, replayBookmark } from '../bookmarks';
+import { segmentAt } from '../derive';
+import { trackAt } from '../replay';
+import { Bests, Elevation, namedRuns, OtherDays, Runs, Tiles, Watch } from './Numbers';
 import { PhoneVsWatch } from './Compare';
 import { compareFor } from './compareData';
 import { dayName, localDate } from '../time';
@@ -24,7 +26,7 @@ import {
   appAllowPhotos, appInfo, appInstallUpdate, appOpenSetup, appSetAutoTrack, appSetCellUpload, appShareLog, appSignOut,
   inApp, onTrackerState, type AppInfo, type TrackerUiState,
 } from './entryBridge';
-import { copyText, IcBack, IcBell, IcCamera, IcChevronDown, IcDownload, IcNext, IcPeople, IcPin, IcShare, riderError, Row, shrink, Swatches, Switch } from './entryParts';
+import { copyText, IcBack, IcBell, IcCamera, IcChevronDown, IcDownload, IcNext, IcPeople, IcPin, IcShare, namesList, riderError, Row, shrink, Swatches, Switch } from './entryParts';
 import './entry.css';
 
 // The server's default palette, for a group whose palette did not come with Me.
@@ -367,22 +369,60 @@ export function openYou() {
 
 type RiderDay = components['schemas']['RiderDay'];
 
-/** Your bookmarks on the shown day: where and when, and Replay. */
+/** Metres between two points (close enough for "were they together"). */
+function metres(a: { lon: number; lat: number }, b: { lon: number; lat: number }): number {
+  const k = Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180);
+  return Math.hypot((a.lon - b.lon) * k, a.lat - b.lat) * 111_320;
+}
+
+/** Who else was right there when the bookmark was made (within ~150 m, with a fix that minute). */
+function withWhom(e: Event): string[] {
+  const at = bookmarkPos(e);
+  if (!at) return [];
+  const out: string[] = [];
+  for (const [rid, tr] of state.tracks) {
+    if (rid === e.rider_id) continue;
+    const p = trackAt(tr, e.t);
+    const r = state.riders.get(rid);
+    if (r && p && Math.abs(p.t - e.t) <= 60_000 && metres(at, p) <= 150) out.push(r.name);
+  }
+  return out.sort();
+}
+
+/** The bookmark's place, with the lap on a run done more than once ("Elk Traverse, lap 2"). */
+function placeWithLap(e: Event): string | null {
+  const g = segmentAt(e.rider_id, e.t, 30_000);
+  if (g && g.type === 'run' && g.name) return namedRuns(state.segments.get(e.rider_id) ?? []).find((x) => x.seg.start === g.start)?.name ?? g.name;
+  return bookmarkPlace(e);
+}
+
+/** Your bookmarks on the shown day: where, when, who was there and a photo from then. A tap replays it. */
 function Bookmarks({ id }: { id: string }) {
   useStore();
   const list = bookmarksOf(id);
   if (!list.length) return null;
+  const media = shownMedia();
   return (
     <div class="en-group-card yb-card">
       <h3 class="en-label">Bookmarks</h3>
       <ol class="yb-list">
-        {list.map((e) => (
-          <li key={e.id}>
-            <svg class="yb-ico" style={{ color: state.riders.get(id)?.color }} width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-6-4.2-6 4.2z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /></svg>
-            <span class="yb-what"><b>{bookmarkPlace(e) ?? 'Bookmark'}</b><small>{fmt.clock(e.t)}</small></span>
-            <button type="button" class="en-chip-btn grey yb-play" onClick={() => replayBookmark(e)}><IconPlay />Replay</button>
-          </li>
-        ))}
+        {list.map((e) => {
+          // A photo or video from within five minutes of it, the closest.
+          const near = media.reduce<Media | null>((a, m) => (Math.abs(m.taken_at - e.t) <= 5 * 60_000 && (!a || Math.abs(m.taken_at - e.t) < Math.abs(a.taken_at - e.t)) ? m : a), null);
+          const who = withWhom(e);
+          const place = placeWithLap(e) ?? 'Bookmark';
+          return (
+            <li key={e.id}>
+              <button type="button" class="yb-row" aria-label={`Replay ${place}, ${fmt.clock(e.t)}`} onClick={() => replayBookmark(e)}>
+                {near?.preview_url
+                  ? <img class="yb-thumb" src={near.preview_url} alt="" />
+                  : <span class="yb-thumb yb-mark"><svg style={{ color: state.riders.get(id)?.color }} width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-6-4.2-6 4.2z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /></svg></span>}
+                <span class="yb-what"><b>{place}</b><small>{fmt.clock(e.t)}{who.length ? ` · with ${namesList(who)}` : ''}</small></span>
+                <span class="yb-go" aria-hidden="true"><IconPlay /></span>
+              </button>
+            </li>
+          );
+        })}
       </ol>
     </div>
   );
