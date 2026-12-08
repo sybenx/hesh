@@ -1,32 +1,25 @@
-// You: a joined rider's own page, opened from your picture in the top bar.
-// Your picture and name, the day shown (tap for another), whether it's
-// recording, then the day: elevation, your bookmarks, the day's photos, your
-// numbers and every run, other days and personal bests. The gear opens
-// Settings: picture, name, color, the switches, the group code with Copy,
+// Your own parts of the day page (DayPage.tsx, panel 'you', opened from your
+// picture in the top bar): whether it's recording, and your bookmarks. Its
+// gear opens Settings: picture, name, color, the switches, the group code with Copy,
 // adding a Garmin watch day, "Join as someone else" and leaving.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, HttpError, type Event, type Media, type Rider } from '../api';
 import { setToken } from '../auth';
 import { afterGroupChange } from '../live';
 import { enablePush, isHomeScreenApp, isIphone, pushState, pushSupported } from '../push';
-import { avatarOf, serverNow, state, toast, update } from '../store';
+import { avatarOf, state, toast, update } from '../store';
 import { Avatar, useEscape, useStore } from './common';
-import { fmt, mediaWords, shownMedia } from './format';
+import { fmt, shownMedia } from './format';
 import { bookmarkPlace, bookmarkPos, bookmarksOf, replayBookmark } from '../bookmarks';
 import { segmentAt } from '../derive';
 import { trackAt } from '../replay';
-import { Bests, Elevation, namedRuns, OtherDays, Runs, Tiles, Watch } from './Numbers';
-import { PhoneVsWatch } from './Compare';
-import { compareFor } from './compareData';
-import { dayName, localDate } from '../time';
-import type { DayStats } from '../api';
-import { IconPlay, IconSliders } from './icons';
-import type { components } from '../generated/api';
+import { namedRuns } from './Numbers';
+import { IconPlay } from './icons';
 import {
   appAllowPhotos, appInfo, appInstallUpdate, appOpenSetup, appSetAutoTrack, appSetCellUpload, appShareLog, appSignOut,
   inApp, onTrackerState, type AppInfo, type TrackerUiState,
 } from './entryBridge';
-import { copyText, IcBack, IcBell, IcCamera, IcChevronDown, IcDownload, IcNext, IcPeople, IcPin, IcShare, namesList, riderError, Row, shrink, Swatches, Switch } from './entryParts';
+import { copyText, IcBack, IcBell, IcCamera, IcDownload, IcNext, IcPeople, IcPin, namesList, riderError, Row, shrink, Swatches, Switch } from './entryParts';
 import './entry.css';
 
 // The server's default palette, for a group whose palette did not come with Me.
@@ -51,7 +44,7 @@ export function groupCode(): string | null {
  * the server last heard from this rider's phone (an iPhone tracker, say),
  * shown the same way.
  */
-function fromLastSeen(id: string): TrackerUiState | null {
+export function fromLastSeen(id: string): TrackerUiState | null {
   const ls = state.lastSeen.get(id);
   if (!ls || ls.stale || ls.state === 'stopped') return null;
   return {
@@ -72,13 +65,13 @@ function fromLastSeen(id: string): TrackerUiState | null {
 }
 
 /** The app's recording state, null in a plain browser. */
-function useTracker(): TrackerUiState | null {
+export function useTracker(): TrackerUiState | null {
   const [t, setT] = useState<TrackerUiState | null>(null);
   useEffect(() => (inApp() ? onTrackerState(setT) : undefined), []);
   return t;
 }
 
-function Recording({ t }: { t: TrackerUiState }) {
+export function Recording({ t }: { t: TrackerUiState }) {
   if (t.state !== 'recording' && t.state !== 'waiting' && t.state !== 'paused') return null;
   const ends = t.day_ends_at_ms ? `Stops on its own at ${fmt.clock(t.day_ends_at_ms)} or when you leave.` : 'Stops on its own when you leave.';
   const title = t.state === 'waiting' ? 'Waiting for the mountain'
@@ -367,8 +360,6 @@ export function openYou() {
   else toast('Join the group first.');
 }
 
-type RiderDay = components['schemas']['RiderDay'];
-
 /** Metres between two points (close enough for "were they together"). */
 function metres(a: { lon: number; lat: number }, b: { lon: number; lat: number }): number {
   const k = Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180);
@@ -397,7 +388,7 @@ function placeWithLap(e: Event): string | null {
 }
 
 /** Your bookmarks on the shown day: where, when, who was there and a photo from then. A tap replays it. */
-function Bookmarks({ id }: { id: string }) {
+export function Bookmarks({ id }: { id: string }) {
   useStore();
   const list = bookmarksOf(id);
   if (!list.length) return null;
@@ -425,74 +416,5 @@ function Bookmarks({ id }: { id: string }) {
         })}
       </ol>
     </div>
-  );
-}
-
-/** Save the shown day's photos, when there are any. */
-function SavePhotos() {
-  useStore();
-  const { n, zip, words } = mediaWords();
-  if (!zip || !n) return null;
-  return <a class="en-mid yb-save" href={zip} download><IcDownload size={18} />Save {words}</a>;
-}
-
-/** You: your picture, the day, recording, and the day's numbers. */
-export function You() {
-  const s = useStore();
-  const open = s.panel === 'you' && !!s.me;
-  const me = s.me?.rider;
-  const tracker = useTracker();
-  const [days, setDays] = useState<{ id: string; list: RiderDay[] } | null>(null);
-  const close = () => update({ panel: null });
-  useEscape(close, open);
-  useEffect(() => {
-    if (!open || !me) return;
-    let live = true;
-    api.riderDays(me.id).then((r) => live && setDays({ id: me.id, list: r.days }), () => live && setDays({ id: me.id, list: [] }));
-    return () => { live = false; };
-  }, [open, me?.id, s.date, s.trip?.id]);
-  if (!open || !me) return null;
-  const id = me.id;
-  const st: DayStats | undefined = s.stats.get(id);
-  const list = days?.id === id ? days.list : [];
-  const vs = compareFor(id);
-  const today = s.trip ? localDate(serverNow(), s.trip.resort.timezone) : s.today;
-  const sub = s.trip && s.date ? `${dayName(s.date, today, 'short')} · ${s.trip.resort.name}` : s.me?.group.name ?? '';
-  const t = inApp() ? tracker : fromLastSeen(id);
-  return (
-    <section class="en-overlay" role="dialog" aria-label="You">
-      <div class="en-scroll">
-        <div class="en-body top you">
-          <div class="en-you-top">
-            <button type="button" class="en-back" onClick={close}><IcBack />Map</button>
-            <button type="button" class="en-pill-btn" onClick={() => update({ panel: 'invite' })}><IcShare size={16} />Share</button>
-          </div>
-          <div class="en-you-head">
-            <Avatar r={me} size={64} />
-            <div class="yb-who">
-              <b>{me.name}</b>
-              <button type="button" class="yb-day" disabled={!s.trips.length} onClick={() => update({ panel: 'days' })}>
-                <span>{sub}</span>{s.trips.length > 0 && <IcChevronDown />}
-              </button>
-            </div>
-            <button type="button" class="en-icon-btn big yb-gear" aria-label="Settings" onClick={() => update({ panel: 'settings' })}><IconSliders size={20} /></button>
-          </div>
-          {t && <Recording t={t} />}
-          {st && st.run_count > 0 && <Elevation id={id} color={me.color} />}
-          <Bookmarks id={id} />
-          <SavePhotos />
-          {st && st.run_count > 0 ? (
-            <>
-              <Tiles st={st} id={id} />
-              <Runs id={id} />
-            </>
-          ) : s.trip && s.date ? <p class="en-text">No runs this day.</p> : null}
-          {vs && <PhoneVsWatch c={vs} from="you" />}
-          <OtherDays days={list} title="Your other days" />
-          <Bests days={list} title="Your personal bests" />
-          {st && <Watch st={st} id={id} title="From your watch" />}
-        </div>
-      </div>
-    </section>
   );
 }

@@ -1,23 +1,19 @@
-// All the numbers (step 6): a second screen for people who love numbers, one
-// tap from a rider's card, a name in The group, or your own chip (through
-// your card). Every run, elevation through the day, distance and time on the
-// snow, other days, personal bests, side by side when both said yes to
-// comparing, and the watch's heart rate, calories and effort when there are
-// any. Your own screen adds your phone next to your watch. Only for riders
-// of the group: people watching through a shared link never get here.
-import { useEffect, useMemo, useState } from 'preact/hooks';
-import { api, type DayStats, type Segment } from '../api';
+// The parts of the day page (DayPage.tsx): the numbers, elevation through the
+// day, every run, side by side with you, other days, personal bests and the
+// watch's heart rate, calories and effort. Also who another rider's day page
+// is for (openNumbers): only for riders of the group, people watching
+// through a shared link never get there.
+import { useMemo } from 'preact/hooks';
+import { type DayStats, type Segment } from '../api';
 import type { components } from '../generated/api';
 import { highestOf } from '../derive';
 import { openTrip } from '../live';
 import { state, update, type Panel } from '../store';
 import { dayName } from '../time';
-import { Avatar, useEscape, useStore } from './common';
+import { useStore } from './common';
 import { fmt } from './format';
-import { IcBack } from './entryParts';
 import { DiffMark } from './TrailCard';
-import { compareFor, rankingFor } from './compareData';
-import { PhoneVsWatch } from './Compare';
+import { rankingFor } from './compareData';
 import './entry.css';
 
 type RiderDay = components['schemas']['RiderDay'];
@@ -25,19 +21,23 @@ type RiderDay = components['schemas']['RiderDay'];
 let whose: string | null = null;
 let backTo: Panel = null;
 
-/** Open someone's numbers (your own included); `from` is where Back goes. */
+/** Open someone's day page (your own included); `from` is where Back goes. */
 export function openNumbers(riderId: string, from: Panel = null) {
-  // Your own numbers live in You.
   if (riderId === state.me?.rider.id) { update({ panel: 'you' }); return; }
   whose = riderId;
   backTo = from;
   update({ panel: 'numbers' });
 }
 
-/** "All of DUNK's numbers", "All your numbers". */
+/** Whose day the 'numbers' panel shows. */
+export const numbersWhose = () => whose;
+/** Where its Back goes: the page it was opened from, else the map. */
+export const numbersBack = (): Panel => (backTo === 'summary' || backTo === 'you' ? backTo : null);
+
+/** "Theo's day", "Your day": the link to a rider's day page. */
 export function numbersLabel(riderId: string): string {
   if (riderId === state.me?.rider.id) return 'Your day';
-  return `All of ${state.riders.get(riderId)?.name ?? 'their'}'s numbers`;
+  return `${state.riders.get(riderId)?.name ?? 'Their'}'s day`;
 }
 
 // ---------------------------------------------------------------- words
@@ -78,6 +78,8 @@ export function Tiles({ st, id }: { st: DayStats; id: string }) {
     [fmt.distance(st.distance_m), 'Distance skied'],
     [fmt.snowTime(st.on_snow_ms), 'On the snow'],
   ];
+  // Only with an air to show.
+  if (st.biggest_air_ms) tiles.push([`${(st.biggest_air_ms / 1000).toFixed(1)} s`, 'Biggest air']);
   return <div class="en-tiles two">{tiles.map(([v, l]) => <div class="en-tile" key={l}><b>{v}</b><small>{l}</small></div>)}</div>;
 }
 
@@ -138,7 +140,7 @@ export function Runs({ id }: { id: string }) {
 }
 
 /** Side by side with you: only when both of you said yes to comparing. */
-function SideBySide({ id, name }: { id: string; name: string }) {
+export function SideBySide({ id, name }: { id: string; name: string }) {
   const s = useStore();
   const me = s.me?.rider.id;
   if (!me || me === id) return null;
@@ -244,65 +246,5 @@ export function Watch({ st, id, title }: { st: DayStats; id: string; title: stri
       <div class="en-tiles two">{tiles.map(([v, l]) => <div class="en-tile flat" key={l}><b>{v}</b><small>{l}</small></div>)}</div>
       {when && <p class="nb-note">Top heart rate: {when}</p>}
     </div>
-  );
-}
-
-// ---------------------------------------------------------------- screen
-
-export function NumbersPanel() {
-  const s = useStore();
-  const open = s.panel === 'numbers' && !!s.me && !!whose;
-  const id = whose;
-  const [days, setDays] = useState<{ id: string; list: RiderDay[] } | null>(null);
-  const close = () => update({ panel: backTo === 'summary' ? 'summary' : null });
-  useEscape(close, open);
-
-  useEffect(() => {
-    if (!open || !id) return;
-    let live = true;
-    api.riderDays(id).then((r) => live && setDays({ id, list: r.days }), () => live && setDays({ id, list: [] }));
-    return () => { live = false; };
-  }, [open, id, s.date, s.trip?.id]);
-
-  if (!open || !id) return null;
-  const r = s.riders.get(id);
-  if (!r) return null;
-  const mine = id === s.me!.rider.id;
-  const name = mine ? 'You' : r.name;
-  const st = s.stats.get(id);
-  const list = days?.id === id ? days.list : [];
-  const vs = mine ? compareFor(id) : null;
-
-  return (
-    <section class="en-overlay" role="dialog" aria-label={mine ? 'Your numbers' : `${r.name}'s numbers`}>
-      <div class="en-scroll">
-        <div class="en-body top summary">
-          <div class="en-you-top">
-            <button type="button" class="en-back" onClick={close}><IcBack />Back</button>
-          </div>
-          <div class="nb-head">
-            <Avatar r={r} size={52} />
-            <div>
-              <h1 class="en-h1">{mine ? 'Your numbers' : `${r.name}'s numbers`}</h1>
-              {s.trip && s.date && <p class="en-label">{dayName(s.date, s.today, 'long')} · {s.trip.resort.name}</p>}
-            </div>
-          </div>
-          {st && st.run_count > 0 ? (
-            <>
-              <Tiles st={st} id={id} />
-              <Elevation id={id} color={r.color} />
-              <Runs id={id} />
-            </>
-          ) : (
-            <p class="en-text">{mine ? 'No runs this day.' : `${r.name} has no runs this day.`}</p>
-          )}
-          <SideBySide id={id} name={name} />
-          <OtherDays days={list} title={mine ? 'Your other days' : `${r.name}'s other days`} />
-          <Bests days={list} title={mine ? 'Your personal bests' : `${r.name}'s personal bests`} />
-          {st && <Watch st={st} id={id} title={mine ? 'From your watch' : `From ${r.name}'s watch`} />}
-          {vs && <PhoneVsWatch c={vs} from="numbers" />}
-        </div>
-      </div>
-    </section>
   );
 }
