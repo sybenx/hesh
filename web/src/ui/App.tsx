@@ -68,10 +68,17 @@ export function App() {
     // A tap waits a moment: the first tap of a double-tap (zoom in, or tap
     // and drag to zoom) is no tap on the run under it, so a second press
     // in that moment drops it.
+    // A zoom the person makes (double-tap, tap and drag, pinch) drops it
+    // too, and so does a tap that comes as such a zoom ends.
     let pending: ReturnType<typeof setTimeout> | undefined;
+    let zooming = false;
+    let zoomEnded = 0;
     const cancel = () => { clearTimeout(pending); pending = undefined; };
+    const zoomStart = (e: { originalEvent?: unknown }) => { if (e.originalEvent) { zooming = true; cancel(); } };
+    const zoomEnd = () => { if (zooming) { zooming = false; zoomEnded = Date.now(); } };
     const click = (e: maplibregl.MapMouseEvent) => {
       cancel();
+      if (zooming || Date.now() - zoomEnded < TAP_WAIT_MS) return;
       const t = trailAt(e.point);
       pending = setTimeout(() => { pending = undefined; tapped(t); }, TAP_WAIT_MS);
     };
@@ -92,9 +99,11 @@ export function App() {
     map.on('touchstart', cancel);
     map.on('mousedown', cancel);
     map.on('dblclick', cancel);
+    map.on('zoomstart', zoomStart);
+    map.on('zoomend', zoomEnd);
     map.on('dragstart', drag);
     if (new URLSearchParams(location.search).has('chat')) update({ panel: 'chat' });
-    return () => { cancel(); map.off('click', click); map.off('touchstart', cancel); map.off('mousedown', cancel); map.off('dblclick', cancel); map.off('dragstart', drag); };
+    return () => { cancel(); map.off('click', click); map.off('touchstart', cancel); map.off('mousedown', cancel); map.off('dblclick', cancel); map.off('zoomstart', zoomStart); map.off('zoomend', zoomEnd); map.off('dragstart', drag); };
   }, []);
   const s = useStore();
   usePlayer();
