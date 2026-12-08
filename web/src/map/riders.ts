@@ -74,6 +74,8 @@ function placeName(id: string, now: RiderNow): string {
  * or how long since a stale one was seen.
  */
 function subOf(id: string, now: RiderNow, spd: number | null, live: boolean, height: string | null): { text: string; low: boolean } {
+  // The TV puts names on the dots and nothing else: no speeds side by side, no "2 h ago".
+  if (state.tv) return { text: '', low: false };
   const ls = now.ls;
   if (now.look === 'stale') return { text: live && ls ? fmt.agoShort(ls.t) : now.t ? `at ${fmt.clock(now.t)}` : '', low: false };
   if (height && live) return { text: height, low: false };
@@ -107,7 +109,10 @@ export function drawRiders() {
   if (!map) return;
   const live = showingLive();
   const here: Array<{ id: string; r: Rider; now: RiderNow }> = [];
+  // The TV's show: only the people the beat is about.
+  const only = state.reel?.dots ?? null;
   for (const [id, r] of state.riders) {
+    if (only && !only.includes(id)) continue;
     const now = riderNow(id);
     if (now.pos) here.push({ id, r, now });
   }
@@ -119,7 +124,7 @@ export function drawRiders() {
     const p = map.project(lngLat);
     const h = heights.get(id);
     const off = h?.lift ? liftOffset(lngLat, h.lift) : null;
-    const spd = shownSpeed(id, now);
+    const spd = state.tv ? null : shownSpeed(id, now);
     const rank = (state.selected === id ? 100 : 0) + (h?.words ? 20 : 0) + (spd != null ? 10 : 0) + (now.look === 'riding' ? 5 : now.look === 'stale' ? 0 : 2);
     items.push({ id, r, now, spd, x: p.x + (off?.[0] ?? 0), y: p.y + (off?.[1] ?? 0), rank, h, off, nudge: [0, 0] });
   }

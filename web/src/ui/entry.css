@@ -402,3 +402,13 @@ button.en-group-who { background: none; border: 0; padding: 0; font: inherit; co
 .en-join-other .en-mid { text-decoration: none; font-size: var(--fs-secondary); }
 .gs-hidden { color: var(--muted); }
 .en-chip-btn.tone-danger { color: var(--red); }
+
+/* The TV's bits on the phone (TvBits.tsx). */
+.tvb-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.tvb-about { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; margin: 6px 0; }
+.tvb-about .en-field { align-self: stretch; }
+.tvb-scrim { z-index: 59; }
+.tvb-new { z-index: 60; }
+.tvb-form { display: flex; gap: 8px; align-items: center; }
+.tvb-form input { flex: 1; min-width: 0; }
+.tvb-tv { display: flex; flex-direction: column; gap: 6px; }

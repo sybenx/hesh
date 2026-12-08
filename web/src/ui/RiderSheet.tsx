@@ -16,6 +16,7 @@ import { IconBattery, IconChat, IconChevron, IconClose, IconFollow, IconPause, I
 import { togglePlay } from './Timeline';
 import { DiffMark } from './TrailCard';
 import { numbersLabel, openNumbers } from './Numbers';
+import { SomethingNewButton } from './TvBits';
 
 /** Watch one run: replay from its start, following them. */
 function showSegment(riderId: string, seg: Segment) {
@@ -155,6 +156,8 @@ export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
         )) : <SoFar id={id} T={viewT()} />}
         <DayList riderId={id} until={live ? null : viewT()}
           more={s.me && (st?.run_count ?? 0) > 0 ? { label: numbersLabel(id), go: () => openNumbers(id) } : undefined} />
+        {/* For a learner's parent: what no phone can tell ("Rode the chairlift alone"). */}
+        {s.me && (r.level === 'first_time' || r.level === 'a_few_times') && (st?.run_count ?? 0) > 0 && <SomethingNewButton rider={r} class="sheet-more" />}
       </div>
       <div class="sheet-actions">
         {live && now.pos && (

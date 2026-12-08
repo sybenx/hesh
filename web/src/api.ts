@@ -24,6 +24,8 @@ export type ApiErrorBody = S['Error'];
 export type ResortSummary = S['ResortSummary'];
 export type ResortStatus = S['ResortStatus'];
 export type Moment = S['Moment'];
+export type Note = S['Note'];
+export type RiderLevel = S['RiderLevel'];
 
 /** Optional `?group=<id>` on the page URL is passed through to group-scoped reads. */
 export const groupId: string | null = new URLSearchParams(location.search).get('group');
@@ -96,6 +98,11 @@ export const api = {
   // Organizers (contract 0.6)
   updateGroup: (u: { name?: string; code?: string }) => sendJson<Group>('PATCH', withGroup('/api/group'), u),
   setOrganizer: (id: string, organizer: boolean) => sendJson<Rider>('PATCH', `/api/riders/${encodeURIComponent(id)}`, { organizer }),
+  // Rider level, "did something new" and what the TV leaves out (contract 0.9.20).
+  setLevel: (id: string, level: RiderLevel) => sendJson<Rider>('PATCH', `/api/riders/${encodeURIComponent(id)}`, { level }),
+  postNote: (n: S['NoteIn']) => sendJson<Note>('POST', '/api/notes', n),
+  removeNote: (id: string) => sendJson<void>('DELETE', `/api/notes/${encodeURIComponent(id)}`),
+  setTvHidden: (tripId: string, keys: string[]) => sendJson<Trip>('PUT', `/api/trips/${encodeURIComponent(tripId)}/tv-hidden`, { keys }),
   removeRider: (id: string) => sendJson<void>('DELETE', `/api/riders/${encodeURIComponent(id)}`),
   removeTrip: (id: string) => sendJson<void>('DELETE', `/api/trips/${encodeURIComponent(id)}`),
   setResortHidden: (id: string, hidden: boolean) => sendJson<ResortSummary>('PATCH', `/api/resorts/${encodeURIComponent(id)}`, { hidden }),

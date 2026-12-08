@@ -942,35 +942,26 @@ button.ev-who:active { background: var(--press); }
 /* ---------------------------------------------------------------- TV view (tv.ts, ui/TvView.tsx) */
 .tv-mode #ui > :not(.tv-view) { display: none !important; }
 .tv-mode .maplibregl-ctrl-bottom-right, .tv-mode .maplibregl-ctrl-bottom-left { display: none; }
-.tv-mode .maplibregl-canvas { filter: brightness(0.9) saturate(1.08) contrast(1.04); }
+/* Photos get their own beat on the TV, and dropped pins are for the phone: the show's map stays clear. */
+.tv-mode .bpin, .tv-mode .mpin { display: none; }
+.tracks-overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; fill: none; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
 .tv-view { position: fixed; inset: 0; z-index: 50; cursor: none; pointer-events: auto; color: #fff;
   --tv-cond: "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", sans-serif; font-family: var(--tv-cond); font-stretch: condensed; }
 .tv-view:hover { cursor: default; }
 .tv-vignette { position: absolute; inset: 0; pointer-events: none;
   background: radial-gradient(ellipse at 50% 45%, rgba(4, 6, 9, 0) 55%, rgba(4, 6, 9, 0.45) 100%), linear-gradient(to top, rgba(4, 6, 9, 0.55) 0, rgba(4, 6, 9, 0) 28%); }
-.tv-third { position: absolute; left: 5vw; bottom: 13vh; display: flex; align-items: stretch; height: 9vh; min-height: 56px; max-width: 80vw; pointer-events: none; }
+.tv-third { position: absolute; left: 5vw; bottom: 9vh; display: flex; align-items: stretch; height: 13vh; min-height: 72px; animation: tv-in 0.45s ease-out; max-width: 80vw; pointer-events: none; }
 .tv-stripe { width: 0.9vh; min-width: 6px; flex: none; }
-.tv-name { display: flex; align-items: center; padding: 0 2.6vh; background: rgba(7, 9, 13, 0.92); font-size: 4.6vh; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0.01em; }
-.tv-num { display: flex; align-items: baseline; gap: 0.6vh; padding: 0 2.6vh; color: #0b0d11; font-size: 7.6vh; font-weight: 800; line-height: 9vh; white-space: nowrap; }
+.tv-name { display: flex; flex-direction: column; justify-content: center; padding: 0 2.6vh; background: rgba(7, 9, 13, 0.92); font-size: 4.6vh; font-weight: 700; white-space: nowrap; overflow: hidden; letter-spacing: 0.01em; line-height: 1.05; }
+.tv-name > * { overflow: hidden; text-overflow: ellipsis; }
+.tv-tag { font-size: 2.4vh; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #ffd84d; margin-bottom: 0.4vh; }
+.tv-line { font-size: 2.8vh; font-weight: 600; opacity: 0.85; margin-top: 0.4vh; }
+.tv-num { display: flex; align-items: center; gap: 0.6vh; padding: 0 2.6vh; color: #0b0d11; font-size: 7.6vh; font-weight: 800; white-space: nowrap; }
 .tv-num small { font-size: 3vh; font-weight: 700; }
-.tv-bar { position: absolute; left: 5vw; right: 5vw; bottom: 4vh; display: flex; flex-wrap: wrap; gap: 1vh 3.2vh; pointer-events: none; font-size: 2.8vh; font-weight: 700; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
-.tv-seg { display: inline-flex; align-items: center; gap: 1.1vh; white-space: nowrap; }
-.tv-seg b { width: 1.6vh; height: 1.6vh; border-radius: 2px; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); }
-.tv-seg span { font-weight: 500; opacity: 0.78; margin-left: 0.4vh; }
 .tv-frame { position: absolute; inset: 0; box-shadow: inset 0 0 0 1.3vh rgba(255, 255, 255, 0.9); pointer-events: none; }
 .tv-replay { position: absolute; left: 5vw; top: 6vh; display: flex; align-items: center; gap: 1.6vh; height: 6.6vh; padding: 0 3vh; border-radius: 999px; background: rgba(15, 20, 28, 0.78); font-size: 3vh; font-weight: 700; pointer-events: none; }
 .tv-replay i { display: block; width: 16vh; height: 1.2vh; border-radius: 3px; background: rgba(255, 255, 255, 0.22); }
 .tv-replay b { display: block; height: 100%; border-radius: 3px; background: #fff; }
-.tv-end { position: absolute; inset: 0; padding: 10vh 5vw; background: linear-gradient(to right, rgba(4, 6, 9, 0.9) 0, rgba(4, 6, 9, 0.55) 45%, rgba(4, 6, 9, 0) 72%); display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
-.tv-end-title { background: rgba(7, 9, 13, 0.94); padding: 1.2vh 4vh 0.8vh; font-size: 11vh; font-weight: 800; line-height: 1; }
-.tv-end-sub { background: #fff; color: #0b0d11; padding: 0.8vh 4vh; font-size: 5.4vh; font-weight: 700; line-height: 1.1; }
-.tv-end-rows { margin-top: 8vh; display: flex; flex-direction: column; gap: 1.8vh; }
-.tv-end-row { display: flex; height: 13vh; }
-.tv-end-row > i { width: 1.8vh; flex: none; }
-.tv-end-who { min-width: 32vh; padding-right: 3.2vh; background: rgba(7, 9, 13, 0.94); display: flex; flex-direction: column; justify-content: center; padding-left: 3.2vh; }
-.tv-end-who b { font-size: 7.4vh; font-weight: 700; line-height: 1; }
-.tv-end-who small { margin-top: 0.6vh; font-size: 3.6vh; font-weight: 650; color: rgba(255, 255, 255, 0.9); white-space: nowrap; }
-.tv-end-num { color: #0b0d11; padding: 0 4vh; font-size: 8vh; font-weight: 800; line-height: 13vh; white-space: nowrap; }
 .tv-leave { position: absolute; right: 4vw; top: 4vh; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 24px 0 20px; border-radius: 999px; background: rgba(15, 20, 28, 0.78); color: #fff; font: 650 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; cursor: pointer; }
 .tv-mode .rdot-label, .tv-mode .rgroup-tag { font-size: var(--fs-title); }
 .menu-row.tv-row { display: flex; align-items: center; gap: 10px; color: var(--text); }
@@ -1063,7 +1054,53 @@ button.ev-who:active { background: var(--press); }
 .tv-live { gap: 1.4vh; padding: 0 3vh 0 2.6vh; }
 .tv-live-dot { width: 1.6vh !important; height: 1.6vh !important; border-radius: 50%; background: #ff4b4b !important; animation: tv-pulse 1.6s ease-in-out infinite; }
 @keyframes tv-pulse { 50% { opacity: 0.35; } }
-/* The intro card: the whole map behind it, dimmed on the left. */
-.tv-vignette.is-intro { background: linear-gradient(to right, rgba(4, 6, 9, 0.55) 0, rgba(4, 6, 9, 0.2) 50%, rgba(4, 6, 9, 0) 75%); }
-.tv-intro { animation: fade 0.5s; }
+/* The show (reel.ts): cards over a darker map. */
+@keyframes tv-in { from { opacity: 0; transform: translateY(1.5vh); } }
+.tv-vignette { transition: background 0.6s; }
+.tv-vignette.is-card { background: linear-gradient(to right, rgba(4, 6, 9, 0.78) 0, rgba(4, 6, 9, 0.45) 55%, rgba(4, 6, 9, 0.2) 100%); }
+.tv-progress { position: absolute; left: 0; right: 0; top: 0; height: 0.6vh; background: rgba(255, 255, 255, 0.16); pointer-events: none; }
+.tv-progress b { display: block; height: 100%; background: rgba(255, 255, 255, 0.85); width: var(--p0); animation: tv-prog var(--ms) linear forwards; }
+@keyframes tv-prog { from { width: var(--p0); } to { width: var(--p1); } }
+.tv-clock { position: absolute; right: 5vw; top: 5vh; display: flex; align-items: baseline; gap: 1.4vh; padding: 1vh 2.6vh; border-radius: 1.2vh; background: rgba(7, 9, 13, 0.7); font-size: 3.6vh; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
+.tv-clock span { font-size: 2.4vh; font-weight: 600; opacity: 0.8; }
+.tv-clock.is-big { font-size: 7vh; padding: 1.4vh 3.4vh; }
+.tv-clock.is-big span { font-size: 3.4vh; }
+.tv-card-wrap { position: absolute; inset: 0; pointer-events: none; }
+.tv-card { position: absolute; left: 6vw; top: 14vh; right: 6vw; display: flex; flex-direction: column; align-items: flex-start; gap: 1.6vh; animation: tv-in 0.5s ease-out; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45); }
+.tv-big { font-size: 12vh; font-weight: 800; line-height: 0.95; letter-spacing: -0.01em; }
+.tv-small { font-size: 3.6vh; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.85; }
+.tv-sub { font-size: 5.2vh; font-weight: 700; line-height: 1.1; max-width: 70vw; }
+.tv-faces { display: flex; flex-wrap: wrap; gap: 3vh; margin-top: 5vh; }
+.tv-face { display: flex; flex-direction: column; align-items: center; gap: 1vh; font-size: 2.8vh; font-weight: 700; }
+.tv-face .av { box-shadow: 0 0 0 0.5vh rgba(255, 255, 255, 0.9); }
+.tv-opener .tv-big { font-size: 15vh; }
+.tv-daycard .tv-big { font-size: 16vh; }
+.tv-quote { top: 22vh; }
+.tv-quote-text { font-size: 8vh; font-weight: 700; line-height: 1.1; max-width: 80vw; }
+.tv-quote-who { display: flex; align-items: center; gap: 1.6vh; font-size: 3.6vh; font-weight: 700; opacity: 0.9; }
+.tv-quote-who i { width: 1.2vh; height: 4vh; border-radius: 2px; }
+.tv-person-head { display: flex; align-items: center; gap: 3.4vh; margin-bottom: 1vh; }
+.tv-person-head .av { box-shadow: 0 0 0 0.6vh rgba(255, 255, 255, 0.95); }
+.tv-rows { display: flex; flex-direction: column; gap: 1.6vh; margin-top: 3vh; }
+.tv-row { display: flex; align-items: baseline; gap: 2vh; font-size: 4.4vh; }
+.tv-row i { align-self: stretch; width: 1vh; border-radius: 2px; }
+.tv-row b { font-weight: 800; }
+.tv-row span { font-weight: 600; }
+.tv-row small { font-size: 2.8vh; opacity: 0.75; }
+.tv-photo { position: absolute; inset: 0; background: #07090d; overflow: hidden; pointer-events: none; animation: fade 0.6s; }
+.tv-photo-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: tv-push 5.5s ease-out forwards; will-change: transform; }
+@keyframes tv-push { from { transform: scale(1); } to { transform: scale(1.08); } }
+.tv-mini { position: absolute; right: 4vw; top: 6vh; width: 26vh; height: auto; padding: 1vh; border-radius: 1.6vh; background: rgba(7, 9, 13, 0.72); }
+.tv-photo-cap { position: absolute; left: 5vw; bottom: 8vh; display: flex; align-items: stretch; background: rgba(7, 9, 13, 0.88); }
+.tv-photo-cap i { width: 1vh; }
+.tv-photo-cap div { display: flex; flex-direction: column; padding: 1.6vh 2.8vh; gap: 0.6vh; }
+.tv-photo-cap b { font-size: 4.6vh; font-weight: 700; }
+.tv-photo-cap span { font-size: 3vh; font-weight: 600; opacity: 0.85; }
+/* Live: where everyone is, down the side (who is out first, not a ranking). */
+.tv-order { position: absolute; left: 5vw; top: 15vh; display: flex; flex-direction: column; gap: 0.6vh; pointer-events: none; }
+.tv-order-row { display: flex; align-items: stretch; height: 5.4vh; background: rgba(7, 9, 13, 0.82); font-size: 2.9vh; }
+.tv-order-row i { width: 0.9vh; }
+.tv-order-row b { display: flex; align-items: center; padding: 0 1.8vh; min-width: 14vh; font-weight: 800; }
+.tv-order-row span { display: flex; align-items: center; padding-right: 2vh; font-weight: 600; opacity: 0.85; white-space: nowrap; }
+.tv-order-row.is-off { opacity: 0.6; }
 .hl-days > .hl-label { grid-column: 1 / -1; margin: 0; padding: 0; border: 0; }

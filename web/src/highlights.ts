@@ -1,5 +1,5 @@
 // The day's highlights: once the day is over, the Highlights button plays its
-// best runs (the TV plays every run, day after day: tv.ts). They never start by themselves. Each rider's biggest
+// best runs (the TV has its own show: reel.ts). They never start by themselves. Each rider's biggest
 // drop and fastest run, and runs ridden together (played once, with all of
 // them), up to six, in time order. The replay player plays them at run speed,
 // the camera follows whoever is on the one playing, and the viewer takes over
@@ -82,7 +82,7 @@ function together(a: { id: string; seg: Segment }, b: { id: string; seg: Segment
 /**
  * The shown day's highlights, in time order (none when nobody did a run).
  * With `all`, every run of the day instead of the best few, runs ridden
- * together played once (the TV's highlights).
+ * together played once.
  */
 export function pickHighlights(all = false): Highlight[] {
   type R = { id: string; seg: Segment; group: number };

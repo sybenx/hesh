@@ -40,6 +40,11 @@ export function baseFeature(kind: 'run' | 'lift', osmId: string): GeoJSON.Featur
   return fc?.features.find((f) => String(f.properties?.osm_id ?? '') === osmId) ?? null;
 }
 
+/** Every run of the shown resort, as loaded. */
+export function baseRunFeatures(): GeoJSON.Feature[] {
+  return baseRuns?.features ?? [];
+}
+
 /** Every lift of the shown resort, as loaded. */
 export function baseLiftFeatures(): GeoJSON.Feature[] {
   return baseLifts?.features ?? [];

@@ -265,7 +265,8 @@ export async function showResort(pkg: ResortPackage) {
       map.once('idle', () => {
         if (userMoved || gen !== showing) return;
         if (followingSomeone()) { map.easeTo({ pitch: 55, duration: 700, freezeElevation: true }); map.once('moveend', () => follow.again()); return; }
-        if (held === 'spot') { if (hasTerrain) map.easeTo({ pitch: 55, duration: 700, freezeElevation: true }); }
+        if (cameraOwner) cameraOwner();
+        else if (held === 'spot') { if (hasTerrain) map.easeTo({ pitch: 55, duration: 700, freezeElevation: true }); }
         else fitResort(true);
       });
     };
@@ -298,6 +299,7 @@ export async function showResort(pkg: ResortPackage) {
       saveFacing(pkg.resort.id, pkg.resort.package_version, f);
       // First visit: turn to face up the mountain, unless the viewer moved.
       if (userMoved || (f?.bearing ?? null) === before) return;
+      if (cameraOwner) { map.setBearing(f?.bearing ?? map.getBearing()); cameraOwner(); return; }
       // Following someone: turn to face up the mountain around them instead.
       // Not while the replay plays: the camera never turns mid-run.
       if (followingSomeone()) { if (f && !state.playing) { map.easeTo({ bearing: f.bearing, duration: 700, freezeElevation: true }); map.once('moveend', () => follow.again()); } return; }
@@ -306,6 +308,10 @@ export async function showResort(pkg: ResortPackage) {
   }
   fitResort(gen > 1);
 }
+
+/** The TV's show frames each beat itself: when the 3D heights or the mountain's facing come in late, it frames again instead. */
+let cameraOwner: (() => void) | null = null;
+export function ownCamera(fn: (() => void) | null) { cameraOwner = fn; }
 
 /** Every coordinate of these features (the overview frames them). */
 function pointsOf(features: GeoJSON.Feature[]): [number, number][] {
@@ -378,15 +384,18 @@ export function fitPoints(points: [number, number][], margin = 0) {
  * fitBounds can only frame a north-up box, which at other bearings leaves
  * the content small; this frames the points themselves.
  */
-export function fitRotated(points: [number, number][], bearing: number, o: { maxZoom: number; duration: number; pitch?: number; margin?: number }) {
-  const f = frameRotated(points, bearing, o.maxZoom, undefined, o.margin);
+export function fitRotated(points: [number, number][], bearing: number, o: { maxZoom: number; duration: number; pitch?: number; margin?: number; pad?: Pad }) {
+  const f = frameRotated(points, bearing, o.maxZoom, undefined, o.margin, o.pad);
   if (!f) return;
   map.easeTo({ center: f.center, zoom: f.zoom, bearing, ...(o.pitch != null ? { pitch: o.pitch } : {}), duration: o.duration, freezeElevation: true });
 }
 
 /** Where fitRotated would put the camera, and at what zoom, without moving it. */
-export function frameRotated(points: [number, number][], bearing: number, maxZoom: number, zoomAt?: (fit: number) => number, margin = 0): { center: maplibregl.LngLat; zoom: number } | null {
-  const ui = uiPadding();
+type Pad = { top: number; bottom: number; left: number; right: number };
+
+/** `pad`: the room to leave on each side, in place of the floating UI's (the TV's cards). */
+export function frameRotated(points: [number, number][], bearing: number, maxZoom: number, zoomAt?: (fit: number) => number, margin = 0, padding?: Pad): { center: maplibregl.LngLat; zoom: number } | null {
+  const ui = padding ?? uiPadding();
   const pad = { top: ui.top + margin, bottom: ui.bottom + margin, left: ui.left + margin, right: ui.right + margin };
   const c = map.getContainer();
   const availW = c.clientWidth - pad.left - pad.right, availH = c.clientHeight - pad.top - pad.bottom;

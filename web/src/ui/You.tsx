@@ -21,6 +21,7 @@ import {
   inApp, onTrackerState, type AppInfo, type TrackerUiState,
 } from './entryBridge';
 import { copyText, IcBack, IcBell, IcCamera, IcDownload, IcNext, IcPeople, IcPin, namesList, riderError, Row, shrink, Swatches, Switch } from './entryParts';
+import { LevelPicker } from './TvBits';
 import './entry.css';
 
 // The server's default palette, for a group whose palette did not come with Me.
@@ -263,6 +264,8 @@ export function Settings() {
             <Swatches colors={colors} value={me.color} disabled={busy === 'color'}
               taken={(c) => (taken.has(c) ? taken.get(c)! : null)} onPick={(c) => void change('color', { color: c })} />
           </div>
+
+          {me.level !== undefined && <LevelPicker rider={me} />}
 
           <div class="en-switches">
             {info && info.auto_track !== undefined && (

@@ -150,7 +150,7 @@ export async function lookAtResort(id: string) {
 export function lookAround(id: string) {
   dayReq++;
   state.trip = null;
-  state.tracks.clear(); state.segments.clear(); state.events.clear(); state.media.clear(); state.stats.clear(); state.moments = []; state.momentCard = null;
+  state.tracks.clear(); state.segments.clear(); state.events.clear(); state.media.clear(); state.stats.clear(); state.moments = []; state.notes = []; state.momentCard = null;
   state.tracksRev++;
   update({ date: null, days: [], viewTime: null, selected: null, following: false, followAuto: false, followIds: [], mediaZipUrl: null, phase: state.trips.length ? 'ready' : 'no-trip' });
   void lookAtResort(id);
@@ -200,7 +200,7 @@ export async function afterGroupChange(opts: { removedRider?: string } = {}) {
       state.userPickedTrip = false;
       dayReq++;
       state.trip = null;
-      state.tracks.clear(); state.segments.clear(); state.events.clear(); state.media.clear(); state.stats.clear(); state.moments = []; state.momentCard = null;
+      state.tracks.clear(); state.segments.clear(); state.events.clear(); state.media.clear(); state.stats.clear(); state.moments = []; state.notes = []; state.momentCard = null;
       state.tracksRev++;
       update({ date: null, days: [], viewTime: null });
       const next = pickTrip(state.trips);
@@ -268,6 +268,9 @@ function applyDay(d: Day, full: boolean) {
   // Moments come whole every time (0.9.8); none from an older server.
   if (d.moments) setMoments(d.moments);
   else if (full) setMoments([]);
+  // Notes too (0.9.20).
+  if (d.notes) state.notes = [...d.notes].sort((a, b) => a.t - b.t);
+  else if (full) state.notes = [];
   addMessages(d.messages);
   state.mediaZipUrl = d.media_zip_url;
   if (d.last_seen) {
@@ -290,8 +293,9 @@ export function onDayShown(f: (date: string) => void) {
   dayShown = f;
 }
 
-/** Show a day of the trip. Today opens live; a past day opens at its end. */
-export async function showDay(date: string) {
+/** Show a day of the trip. Today opens live; a past day opens at its end.
+ *  `loaded`: the day as just fetched (the TV's show has it already). */
+export async function showDay(date: string, loaded?: Day) {
   const trip = state.trip;
   if (!trip) return;
   refreshDays();
@@ -305,6 +309,7 @@ export async function showDay(date: string) {
   state.media.clear();
   state.stats.clear();
   state.moments = [];
+  state.notes = [];
   state.momentCard = null;
   state.mediaZipUrl = null;
   state.tracksRev++;
@@ -314,7 +319,7 @@ export async function showDay(date: string) {
   }
   const run = async () => {
     try {
-      const d = await keepTrying(() => api.day(trip.id, date), { label: 'day', stillWanted: () => req === dayReq });
+      const d = loaded ?? await keepTrying(() => api.day(trip.id, date), { label: 'day', stillWanted: () => req === dayReq });
       if (!d || req !== dayReq) return;
       applyDay(d, true);
       refitIfUntouched();

@@ -1,9 +1,10 @@
 // App state: one plain object, change listeners batched per animation frame.
-import type { DayStats, Event, LastSeen, Media, Me, Message, Moment, ResortPackage, ResortSummary, Rider, Segment, Track, Trip } from './api';
+import type { DayStats, Event, LastSeen, Media, Me, Message, Moment, Note, ResortPackage, ResortSummary, Rider, Segment, Track, Trip } from './api';
 import type { StreamStatus } from './stream';
 import type { TrackerUiState } from './nativeApp';
 import type { components } from './generated/api';
 import type { Highlights } from './highlights';
+import type { ReelOn } from './reel';
 
 export type Tunables = components['schemas']['Tunables'];
 
@@ -92,6 +93,8 @@ export interface State {
    * and the TV; `feed` ones are the cards (`momentCard`).
    */
   moments: Moment[];
+  /** the shown day's "did something new" notes (contract 0.9.20), in time order */
+  notes: Note[];
   /** the moment card showing now (a `feed` moment that just happened), if any */
   momentCard: Moment | null;
   messages: Map<string, ChatItem>;
@@ -135,6 +138,8 @@ export interface State {
   playing: boolean;
   /** the day's highlights, playing or just played (highlights.ts) */
   highlights: Highlights | null;
+  /** the TV's show: the beat on screen (reel.ts), null when it isn't playing */
+  reel: ReelOn | null;
   /** recording cards already acknowledged ("Got it", "OK"), by key */
   dismissed: Set<string>;
   /** bumps when tracks change other than by new points at the end (redraw all) */
@@ -177,6 +182,7 @@ export const state: State = {
   media: new Map(),
   mediaZipUrl: null,
   moments: [],
+  notes: [],
   momentCard: null,
   messages: new Map(),
   olderMessages: true,
@@ -204,6 +210,7 @@ export const state: State = {
   hideClosed: (() => { try { return localStorage.getItem('corduroy.hideClosed') === '1'; } catch { return false; } })(),
   playing: false,
   highlights: null,
+  reel: null,
   dismissed: new Set(),
   tracksRev: 0,
   tailRev: 0,

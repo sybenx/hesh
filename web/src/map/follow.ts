@@ -119,6 +119,11 @@ export function autoFollow() {
   const now = performance.now();
   if (state.playing && !wasPlaying) { playStartedAt = now; resetDirector(); }
   wasPlaying = state.playing;
+  // The TV's show frames every beat itself (reel.ts).
+  if (state.reel) {
+    if (state.followAuto || state.following) update({ followAuto: false, following: false, followIds: [] });
+    return;
+  }
   if (state.followAuto && !state.following) {
     // Dragged, the timeline, a run picked: the viewer took over until they let go.
     tookOverAt = now;
@@ -194,7 +199,9 @@ const ROOM_PER_MPS = 20;
 const MIN_ROOM_M = 120;
 const MAX_ROOM_M = 650;
 const MIN_ZOOM = 12;
-const MAX_ZOOM = 16.2;
+const MAX_ZOOM_PHONE = 16.2;
+/** On the TV, never closer than the show's replays: wide enough to see the slope from the couch. */
+const maxZoom = () => (state.tv ? 15.2 : MAX_ZOOM_PHONE);
 /** Zooming in waits for a clear change, so speed wobbles don't pump the map. */
 const ZOOM_IN_SLACK = 0.45;
 const ZOOM_OUT_SLACK = 0.12;
@@ -277,8 +284,8 @@ export function applyFollow(first = false) {
   pts.push(offset(mid, -room, -room), offset(mid, room, room));
 
   const now = map.getZoom();
-  const f = frameRotated(pts, map.getBearing(), MAX_ZOOM, (fit) => {
-    const target = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, fit));
+  const f = frameRotated(pts, map.getBearing(), maxZoom(), (fit) => {
+    const target = Math.max(MIN_ZOOM, Math.min(maxZoom(), fit));
     lastTarget = target;
     const want = Math.max(MIN_ZOOM, Math.min(17, target + zoomNudge));
     // Out at once when they would leave the screen, in only on a clear change.
@@ -345,7 +352,7 @@ function frame(pts: [number, number][], room: number) {
   let lon = 0, lat = 0;
   for (const p of pts) { lon += p[0]; lat += p[1]; }
   const mid = { lon: lon / pts.length, lat: lat / pts.length };
-  fitRotated([...pts, offset(mid, -room, -room), offset(mid, room, room)], map.getBearing(), { maxZoom: MAX_ZOOM, duration: 900, margin: STRETCH_MARGIN_PX });
+  fitRotated([...pts, offset(mid, -room, -room), offset(mid, room, room)], map.getBearing(), { maxZoom: maxZoom(), duration: 900, margin: STRETCH_MARGIN_PX });
 }
 
 function stretchCamera() {
@@ -417,8 +424,8 @@ function shotZoom(rs: ReturnType<typeof riders>): number {
   const room = Math.max(MIN_ROOM_M, Math.min(MAX_ROOM_M, ROOM_M + spd * ROOM_PER_MPS));
   const pts: [number, number][] = [];
   for (const r of rs) pts.push([r.lon, r.lat], offset(r, -room, -room), offset(r, room, room));
-  const f = frameRotated(pts, map.getBearing(), MAX_ZOOM);
-  return f ? Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, f.zoom)) : map.getZoom();
+  const f = frameRotated(pts, map.getBearing(), maxZoom());
+  return f ? Math.max(MIN_ZOOM, Math.min(maxZoom(), f.zoom)) : map.getZoom();
 }
 
 /** Anyone at the very edge of the free area. */

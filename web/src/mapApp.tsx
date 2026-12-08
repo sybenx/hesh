@@ -85,7 +85,7 @@ export function startMap() {
 
   render(<App />, document.getElementById('ui')!);
   // Handy for debugging and the headless checks.
-  (window as unknown as { corduroyStore: unknown }).corduroyStore = { state, update, riderNow };
+  (window as unknown as { corduroyStore: unknown }).corduroyStore = { state, update, riderNow, map };
 
   // Tell the map how much room the floating UI takes, for fitting.
   const root = document.documentElement;

@@ -26,6 +26,7 @@ import { Everyone, stripRange } from './Everyone';
 import { momentMarks } from './MomentCard';
 import { Bookmarks, fromLastSeen, Recording, useTracker } from './You';
 import { inApp } from './entryBridge';
+import { LevelPicker, OnTheTv, SomethingNewButton } from './TvBits';
 import './entry.css';
 
 type RiderDay = components['schemas']['RiderDay'];
@@ -171,6 +172,7 @@ export function DayPage() {
   const r = id ? s.riders.get(id) ?? (kind === 'you' ? s.me!.rider : undefined) : undefined;
   if (id && !r) return null;
   const mine = kind === 'you';
+  const learner = r?.level === 'first_time' || r?.level === 'a_few_times';
   const st = id ? s.stats.get(id) : undefined;
   const runs = !!st && st.run_count > 0;
   const list = id && days?.id === id ? days.list : [];
@@ -204,6 +206,8 @@ export function DayPage() {
             {mine && <button type="button" class="en-icon-btn big yb-gear" aria-label="Settings" onClick={() => update({ panel: 'settings' })}><IconSliders size={20} /></button>}
           </div>
           {t && <Recording t={t} />}
+          {/* A learner's parent, first thing: what no phone can tell. */}
+          {r && learner && runs && <div class="tvb-about"><SomethingNewButton rider={r} /></div>}
           <DayTracks me={id} />
           {runs && <Tiles st={st!} id={id!} />}
           <DayStrip only={id} />
@@ -215,6 +219,13 @@ export function DayPage() {
           {kind === 'numbers' && <SideBySide id={id!} name={r!.name} />}
           {kind !== 'numbers' && <TheGroup here={mine ? 'you' : 'summary'} />}
           {kind === 'summary' && ![...s.stats.values()].some((x) => x.run_count > 0) && <p class="en-text">{s.date === s.today ? 'Nobody has skied yet today.' : 'Nobody skied this day.'}</p>}
+          <OnTheTv />
+          {kind === 'numbers' && r && r.level !== undefined && (
+            <div class="tvb-about">
+              <LevelPicker rider={r} />
+              {!learner && runs && <SomethingNewButton rider={r} />}
+            </div>
+          )}
           {vs && <PhoneVsWatch c={vs} from="you" />}
           {id && <OtherDays days={list} title={`${whose} other days`} />}
           {id && <Bests days={list} title={`${whose} personal bests`} />}
