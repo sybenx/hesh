@@ -52,6 +52,16 @@ const data = (frame: string) => JSON.parse(frame.split('\n').find((l) => l.start
 const eventName = (frame: string) => frame.split('\n').find((l) => l.startsWith('event: '))?.slice(7);
 
 describe('stream', () => {
+  it('sends a rider\'s barometer reading with their ping (0.9.15)', async () => {
+    const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    const now = Date.now();
+    const frames = await readStream(`${base}/api/stream`, (f) => f.some((x) => eventName(x) === 'ping'), async () => {
+      await t.app.inject({ method: 'POST', url: '/api/live', headers: a.auth, payload: { t: now, batt: 76, state: 'paused', pressure: { t: now - 2000, p: 701.5 } } });
+    });
+    const ping = data(frames.find((x) => eventName(x) === 'ping')!).ping;
+    expect(ping).toMatchObject({ rider_id: a.rider.id, state: 'paused', pressure: { t: now - 2000, p: 701.5 } });
+  });
+
   it('logs each map that watched: when, how long, and how many pings it got', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
     await readStream(`${base}/api/stream`, (f) => f.some((x) => eventName(x) === 'ping'), async () => {

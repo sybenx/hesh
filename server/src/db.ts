@@ -413,6 +413,11 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE riders ADD COLUMN moment_alerts INTEGER NOT NULL DEFAULT 0;
   `,
+  // 19: contract 0.9.15. The rider's latest barometer reading ({t, p} JSON),
+  // from a ping's own reading or its fix's, kept across pings without one.
+  `
+  ALTER TABLE last_seen ADD COLUMN pressure TEXT;
+  `,
 ];
 
 /** Opens the database and brings it up to date (`upTo`: stop at that version, for tests). */

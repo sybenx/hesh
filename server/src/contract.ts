@@ -20,6 +20,7 @@ export type ResortSummary = S['ResortSummary'];
 export type Tunables = S['Tunables'];
 export type Point = S['Point'];
 export type LivePing = S['LivePing'];
+export type PressureReading = S['PressureReading'];
 export type EventIn = S['EventIn'];
 export type Event = S['Event'];
 export type LastSeen = S['LastSeen'];
