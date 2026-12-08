@@ -2,7 +2,7 @@
 // places around the resort, from the package's town.pmtiles. Drawn quietly
 // under the mountain, so the base village and the drive back to the lodging
 // read as well as the runs. The aerial photos still cover the ski area; the
-// town's shapes sit under them and its names on top.
+// town's shapes sit under them and its names on top, with the map's other names.
 import type { ExpressionSpecification, Map as MLMap } from 'maplibre-gl';
 
 const SRC = 'town';
@@ -25,7 +25,11 @@ export function addTown(map: MLMap, url: string, minzoom = 11, maxzoom = 15) {
   removeTown(map);
   map.addSource(SRC, { type: 'vector', url: 'pmtiles://' + url, minzoom, maxzoom });
   const under = map.getLayer('imagery') ? 'imagery' : 'boundary-fill';
-  const over = map.getLayer('boundary-glow') ? 'boundary-glow' : undefined;
+  // Names go with the other names, under the runs' and lifts' own (which
+  // win where they meet). In 3D the map paints every flat layer into one
+  // picture per tile; a name layer in the middle of them split that into
+  // two, and cost phones a quarter of their frame rate.
+  const over = firstSymbol(map);
   map.addLayer({
     id: 'town-landuse', type: 'fill', source: SRC, 'source-layer': 'landuse',
     paint: {
@@ -66,7 +70,7 @@ export function addTown(map: MLMap, url: string, minzoom = 11, maxzoom = 15) {
       'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], BUILDINGS_3D_MINZOOM, 0, BUILDINGS_3D_MINZOOM + 0.5, 0.85],
       'fill-extrusion-vertical-gradient': true,
     },
-  }, firstSymbol(map));
+  }, over);
   const halo = { 'text-color': '#4b5260', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.4 };
   map.addLayer({
     id: 'town-road-names', type: 'symbol', source: SRC, 'source-layer': 'roads', minzoom: 14,

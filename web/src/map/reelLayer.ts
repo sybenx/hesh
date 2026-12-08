@@ -28,13 +28,16 @@ function ensure(): boolean {
     }, 'tracks-future');
   }
   if (!map.getSource(LINES)) {
+    // Under every name, not just the runs': in 3D a line among the names
+    // makes the map paint the ground twice.
+    const names = map.getStyle().layers.find((l) => l.type === 'symbol')?.id ?? 'runs-label';
     map.addSource(LINES, { type: 'geojson', lineMetrics: true, data: { type: 'FeatureCollection', features: [] } });
     for (let i = 0; i < MAX_RIDERS; i++) {
       map.addLayer({
         id: `${LINES}-${i}`, type: 'line', source: LINES, filter: ['==', ['get', 'k'], i],
         layout: { 'line-join': 'round', 'line-cap': 'round', visibility: 'none' },
         paint: { 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3, 14, 5, 17, 8], 'line-opacity': 0.95, 'line-color': '#fff' },
-      }, 'runs-label');
+      }, names);
     }
   }
   return true;
