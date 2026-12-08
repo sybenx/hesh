@@ -270,7 +270,7 @@ export function riderDays(db: DB, store: Store, rider: RiderRow, reader: Reader,
   return { rider_id: rider.id, days };
 }
 
-/** A stored segment row as the contract has it: a run's trails and stops (0.9.15) only where stored. */
+/** A stored segment row as the contract has it: a run's trails and stops (0.9.16) only where stored. */
 function segmentOf(r: Omit<Segment, 'trails' | 'stops'> & { trails: string | null; stops: string | null }): Segment {
   const { trails, stops, ...rest } = r;
   const s: Segment = rest;

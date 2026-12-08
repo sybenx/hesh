@@ -496,7 +496,7 @@ export const P = {
   BOWL_R: 150,
   BOWL_MIN_SHARE: 0.5,
   /**
-   * The trails a run went down (contract 0.9.15): each must hold this share
+   * The trails a run went down (contract 0.9.16): each must hold this share
    * of the run, weighed by drop plus TRAIL_DIST_WEIGHT times distance (the
    * skiing, not the catwalk out). On 2026-12-07 a watch and a phone down
    * the same run both came out Ski School Ledges, then Bear Tree; by
@@ -511,7 +511,7 @@ export const P = {
 
   // ---------------------------------------------------------------- stops in runs
   /**
-   * Stops partway down a run (contract 0.9.15): stopped below STOP_V_IN,
+   * Stops partway down a run (contract 0.9.16): stopped below STOP_V_IN,
    * moving again from STOP_V_OUT (a watch reads 0.1-0.5 m/s standing and
    * 1-1.5 setting off), counted from STOP_MIN_S. Fixes with no reported
    * speed are judged by their movement over STOP_POS_HALF_S either side.

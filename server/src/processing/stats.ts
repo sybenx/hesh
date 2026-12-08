@@ -165,7 +165,7 @@ export function topSpeed(fixes: Fix[], i0: number, i1: number): number {
 }
 
 /**
- * Stops partway down a run (contract 0.9.15), from the merged fixes [i0, i1]:
+ * Stops partway down a run (contract 0.9.16), from the merged fixes [i0, i1]:
  * the rider is stopped from a fix slower than STOP_V_IN until the next one
  * at STOP_V_OUT or faster (the gap keeps a creeping rider stopped and one
  * slow fix in a turn from counting). Speed is the reported speed, else the

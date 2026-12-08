@@ -1,6 +1,6 @@
 // A beginner's slow runs, from a real phone track (Vail, 2026-12-07): about
 // 35 m down in 10 minutes each, a few meters at a time, with positions that
-// wander more than the rider moves. Before 0.9.15 the day had no runs.
+// wander more than the rider moves. Before 0.9.16 the day had no runs.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { processRiderDay, type ProcEvent, type ProcPoint, type ResortFeatures } from '../../src/processing/index.js';

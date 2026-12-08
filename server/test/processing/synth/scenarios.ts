@@ -360,7 +360,7 @@ export function scenarios(k = 0): Scenario[] {
     r.ski(PISTES.ridgeRoad.pts, { endStop: false, turnA: 1, turnL: 40 });
     r.ski(PISTES.connector.pts, { endStop: false });
     r.ski(BD_LOWER, {});
-    // Named for the trails it went down, in order (0.9.15), not the flat cat track between them.
+    // Named for the trails it went down, in order (0.9.16), not the flat cat track between them.
     r.expectName('Juniper, then Big Dipper');
     r.stand(60);
     out.push(finish('cat-track', 'One run down two named pistes joined by a 1.6 km flat cat track; named for both, in order.', r));

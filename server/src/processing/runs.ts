@@ -29,7 +29,7 @@ export interface TravelInput {
   hops: number[];
   /** Per grid cell: 1 on the ski area, 0 off it, -1 unknown. Null: no boundary to judge by. */
   onArea: Int8Array | null;
-  /** Per grid cell: 1 inside a building (a lodge), where moving about is no walk (contract 0.9.15). Null: no buildings known. */
+  /** Per grid cell: 1 inside a building (a lodge), where moving about is no walk (contract 0.9.16). Null: no buildings known. */
   indoors?: Uint8Array | null;
 }
 
