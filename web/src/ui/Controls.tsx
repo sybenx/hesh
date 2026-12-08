@@ -1,17 +1,19 @@
 // Map buttons down the right edge: the map menu (Map look), and the compass
-// only while the map is turned; Follow me for a rider; Bookmark under it
-// while your dot is live on the map. Chat
-// lives in the bottom card, Follow riders in the timeline (Timeline.tsx),
-// Show every run in the map menu.
+// only while the map is turned; then Follow me (or Show everyone), Keep
+// skiers in view and Chat with how many messages are new, always in the same
+// place; Bookmark under them while your dot is live on the map. Show every
+// run is in the map menu. Nothing here goes in the bottom card: that is the
+// timeline and the rider strip (BottomCard.tsx).
 import { useEffect, useState } from 'preact/hooks';
 import { addBookmark } from '../bookmarks';
 import { showingLive } from '../derive';
 import { fitPoints, fitResort, hasTerrain, map } from '../map/map';
-import { follow } from '../map/follow';
+import { follow, setAutoCamera } from '../map/follow';
 import { riderNow } from '../replay';
 import { isLive, state, update } from '../store';
+import { unreadCount } from './Chat';
 import { useStore } from './common';
-import { IconBookmark, IconCompass, IconFollow, IconMountain } from './icons';
+import { IconBookmark, IconChat, IconCompass, IconFollow, IconMountain, IconPeople } from './icons';
 
 /** Everyone in view (or the whole mountain when nobody is out). */
 export function showEveryone() {
@@ -70,6 +72,13 @@ export function Controls() {
   const meId = s.me?.rider.id;
   const mePos = meId ? riderNow(meId).pos : null;
   const followingMe = !!meId && s.following && s.followIds.length === 1 && s.followIds[0] === meId;
+  const live = isLive() && s.date === s.today;
+  // One rider followed by choice (the chip at the top names them, its X ends it):
+  // Keep skiers in view waits till then. Live, a rider has Follow me; Keep
+  // skiers in view is for people watching (and stays while it's on).
+  const chosen = s.following && !s.followAuto && s.followIds.length > 0;
+  const keepInView = showFollowRiders(s.autoCamera) && !!s.pkg && !(s.highlights && !s.highlights.done) && !chosen && !(live && s.me && !s.autoCamera);
+  const unread = unreadCount();
   return (
     <>
       <div class={`controls${s.panel === 'chat' ? ' is-hidden' : ''}`}>
@@ -83,16 +92,23 @@ export function Controls() {
             </button>
           )}
         </div>
-        {meId && (
-          <div class="ctl-group glass">
-            {mePos ? (
-              <button class={`ctl${followingMe ? ' on' : ''}`} aria-label="Follow me" aria-pressed={followingMe}
-                onClick={() => (followingMe ? update({ following: false, followIds: [] }) : follow([meId!]))}><IconFollow /></button>
-            ) : (
-              <button class="ctl" aria-label="Show everyone" onClick={showEveryone}><IconFollow /></button>
-            )}
-          </div>
-        )}
+        <div class="ctl-group glass">
+          {meId && (mePos ? (
+            <button class={`ctl${followingMe ? ' on' : ''}`} aria-label="Follow me" aria-pressed={followingMe}
+              onClick={() => (followingMe ? update({ following: false, followIds: [] }) : follow([meId!]))}><IconFollow /></button>
+          ) : (
+            <button class="ctl" aria-label="Show everyone" onClick={showEveryone}><IconFollow /></button>
+          ))}
+          {keepInView && (
+            <button class={`ctl${s.autoCamera ? ' on' : ''}`} aria-label="Keep skiers in view" aria-pressed={s.autoCamera}
+              onClick={() => setAutoCamera(!s.autoCamera)}><IconPeople /></button>
+          )}
+          <button class="ctl" aria-label={unread ? `Chat, ${unread} new` : 'Chat'}
+            onClick={() => update({ panel: 'chat', selected: null })}>
+            <IconChat />
+            {unread > 0 && <span class="badge">{unread > 9 ? '9+' : unread}</span>}
+          </button>
+        </div>
         <BookmarkButton />
       </div>
     </>
