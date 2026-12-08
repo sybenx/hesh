@@ -380,3 +380,14 @@ button.en-group-who { background: none; border: 0; padding: 0; font: inherit; co
 .yb-play svg { width: 12px; height: 12px; }
 .yb-save { flex: none; height: 46px; justify-content: center; text-decoration: none; color: var(--text); }
 .en-settings-title { margin: 4px 0 6px; }
+
+/* ------------------------------------------------------------ Group settings */
+.gs-list { list-style: none; margin: 0; padding: 0; }
+.gs-list > li + li { border-top: 1px solid var(--line); }
+.gs-list .en-row { min-height: 52px; }
+.gs-chev { transition: transform 0.15s; }
+.gs-chev.on { transform: rotate(180deg); }
+.gs-actions { margin: 0 0 10px 48px; flex-wrap: wrap; }
+.gs-actions.flat { margin-left: 0; }
+.gs-hidden { color: var(--muted); }
+.en-chip-btn.tone-danger { color: var(--red); }
