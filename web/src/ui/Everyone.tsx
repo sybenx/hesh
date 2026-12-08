@@ -1,51 +1,49 @@
-// Everyone's day side by side: one thin row per rider along the day, their
-// runs as blocks in their own color, so blocks that line up are runs ridden
-// together. A faint line while they were up on the mountain, a gap when they
-// stopped for a while (lunch). Tapping a block plays that run; under the
-// timeline, sliding along the rows moves through the day, a light band
-// marks what the slider covers, and a face picks that rider. Shown under the timeline while looking back, and on
-// the day summary (only your row there).
-import { useRef } from 'preact/hooks';
-import type { Segment } from '../api';
+// Everyone's whole day side by side: one row per rider, each showing their
+// day the way the timeline does everywhere (dayline.ts): runs as blocks in
+// their color, lifts as a gray bar, walks and hops dotted gray, short stops
+// a thin line, breaks a gap. Photos, messages, bookmarks and moments sit
+// above the row. The rows are an overview, not something to drag: a run at
+// this scale is a few pixels. A tap on a row (or a face) opens that rider's
+// day at the spot tapped; a mark opens what it marks. Under the timeline
+// while looking back, and on the day summary (only your row there).
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { JSX } from 'preact';
+import { piecesOf, runsOf, type Piece } from '../dayline';
 import { state } from '../store';
 import { dtf } from '../time';
 import { Avatar } from './common';
-import { fmt } from './format';
-import { playRun } from './Timeline';
+import { IconChat } from './icons';
+import { openRun } from './Timeline';
 
-/** A small mark on a rider's row at a time (moments, once the server sends them). */
+/** A mark above a rider's row at a time: a photo, a message, a bookmark or a moment. */
 export interface StripMark {
   key: string;
   riderId: string;
   t: number;
   /** what a screen reader says for it */
   label: string;
-  /** a bookmark shows as a small flag; moments as a dot */
-  kind?: 'moment' | 'bookmark';
+  /** moments when unset */
+  kind?: 'moment' | 'bookmark' | 'photo' | 'chat';
+  /** a photo's small picture */
+  img?: string | null;
+  /** jump there and open it */
+  open?: () => void;
 }
 
-/** Stops shorter than this keep the line going (a lift line, a breather); longer ones show as a gap. */
-const BREAK_MS = 12 * 60_000;
-/** A tap this close to a block (in px) plays it: blocks can be thin. */
-const TAP_SLOP_PX = 14;
-/** A finger that slides this far (px) along the rows moves the time instead of tapping. */
-const SLIDE_PX = 8;
+/** A tap this close to a run (px) lands on it: blocks can be thin at this scale. */
+const TAP_SLOP_PX = 10;
+/** Marks of one kind closer than this (px) on a row show as one. */
+const MARK_GAP_PX = 9;
+/** "Break" is written in a break this wide (px) or wider. */
+const BREAK_LABEL_PX = 40;
 
-interface Row {
-  id: string;
-  runs: Segment[];
-  /** when they were up on the mountain, stops shorter than BREAK_MS bridged */
-  out: [number, number][];
-}
-
-/** The riders who did anything but stand around on the shown day: me first, then the group's order. */
+/** The riders who were out on the shown day (runs or not): me first, then the group's order. */
 export function stripRiders(only?: string | null): string[] {
   const me = state.me?.rider.id ?? null;
   const ids: string[] = [];
   for (const id of state.riders.keys()) {
     if (only && id !== only) continue;
-    const segs = state.segments.get(id);
-    if (segs?.some((g) => g.type === 'run')) ids.push(id);
+    if (piecesOf(id).length || (state.tracks.get(id)?.t.length ?? 0) > 1) ids.push(id);
   }
   return ids.sort((a, b) => (a === me ? -1 : b === me ? 1 : 0));
 }
@@ -55,28 +53,16 @@ export function stripRiders(only?: string | null): string[] {
 export function stripRange(only?: string | null): [number, number] | null {
   let lo = Infinity, hi = -Infinity;
   for (const id of stripRiders(only)) {
-    for (const g of state.segments.get(id) ?? []) {
-      if (g.type === 'idle') continue;
-      lo = Math.min(lo, g.start);
-      hi = Math.max(hi, g.end);
-    }
+    const list = piecesOf(id);
+    if (!list.length) continue;
+    lo = Math.min(lo, list[0].start);
+    hi = Math.max(hi, list[list.length - 1].end);
   }
   if (!(hi > lo)) return null;
   const half = 30 * 60_000;
   lo = Math.floor(lo / half) * half;
   hi = Math.max(Math.ceil(hi / half) * half, lo + 2 * half);
   return [lo, hi];
-}
-
-function rowOf(id: string): Row {
-  const segs = (state.segments.get(id) ?? []).filter((g) => g.type !== 'idle').sort((a, b) => a.start - b.start);
-  const out: [number, number][] = [];
-  for (const g of segs) {
-    const last = out[out.length - 1];
-    if (last && g.start - last[1] < BREAK_MS) last[1] = Math.max(last[1], g.end);
-    else out.push([g.start, g.end]);
-  }
-  return { id, runs: segs.filter((g) => g.type === 'run'), out };
 }
 
 /** Whole hours between lo and hi in the resort's zone, every two when the day is long. */
@@ -104,114 +90,163 @@ function hourTicks(lo: number, hi: number): { t: number; label: string }[] {
   return out;
 }
 
-const runLabel = (name: string, g: Segment) => `${name}, ${g.name ?? 'a run'} at ${fmt.clock(g.start)}`;
+/** "11 runs", "1 run", "No runs". */
+export function runCount(n: number): string {
+  return n === 0 ? 'No runs' : n === 1 ? '1 run' : `${n} runs`;
+}
+
+/**
+ * A day's stretches drawn along a line (the rows, the timeline's band and its
+ * overview strip all use this). `left` and `width` place a stretch; `px` is
+ * its width on screen, for what fits inside: a run's number, "Break".
+ */
+export function Pieces({ list, left, width, px, numbers = false, breakPx = BREAK_LABEL_PX }: {
+  list: Piece[];
+  left: (t: number) => string;
+  width: (a: number, b: number) => string;
+  px: (a: number, b: number) => number;
+  numbers?: boolean;
+  breakPx?: number;
+}) {
+  return (
+    <>
+      {list.map((p) => {
+        const style = { left: left(p.start), width: width(p.start, p.end) };
+        if (p.kind === 'run') {
+          const w = px(p.start, p.end);
+          return <span key={p.start} class="dp dp-run" style={style}>{numbers && w >= 14 ? p.n : null}</span>;
+        }
+        if (p.kind === 'break') return px(p.start, p.end) >= breakPx ? <span key={p.start} class="dp dp-break" style={style}>Break</span> : null;
+        return <span key={p.start} class={`dp dp-${p.kind === 'hop' ? 'walk' : p.kind}`} style={style} />;
+      })}
+    </>
+  );
+}
+
+/** A mark's look: a photo's picture, a speech bubble, a flag or a star. */
+export function MarkFace({ m }: { m: StripMark }) {
+  if (m.kind === 'photo' && m.img) return <img src={m.img} alt="" loading="lazy" draggable={false} />;
+  if (m.kind === 'chat') return <IconChat size={11} />;
+  if (m.kind === 'bookmark') return <svg width="10" height="11" viewBox="0 0 24 26" aria-hidden="true"><path d="M5 2h14v21l-7-5-7 5z" fill="currentColor" /></svg>;
+  // A moment (a big air, a fastest run): a small star.
+  return <svg width="10" height="10" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z" fill="currentColor" /></svg>;
+}
+
+/** Marks of one kind closer together than `gap` (ms) show as the first of them. */
+export function thinMarks(marks: StripMark[], gap: number): StripMark[] {
+  const last = new Map<string, number>();
+  const out: StripMark[] = [];
+  for (const m of [...marks].sort((a, b) => a.t - b.t)) {
+    const k = m.riderId + (m.kind ?? 'moment');
+    const at = last.get(k);
+    if (at !== undefined && m.t - at < gap) continue;
+    last.set(k, m.t);
+    out.push(m);
+  }
+  return out;
+}
+
+/** Keeps the width (px) of an element. */
+function useWidth(ref: { current: HTMLElement | null }): number {
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setW(el.clientWidth));
+    ro.observe(el);
+    setW(el.clientWidth);
+    return () => ro.disconnect();
+  }, [ref.current]);
+  return w;
+}
 
 /**
  * The rows. `lo`/`hi` are the day's span (the timeline's), `T` the time shown
- * (null when live). `only` keeps one rider's row. `marks` sit above the
- * blocks; nothing passes any yet. `win` is what the timeline's slider covers;
- * `onScrub` moves the time when a finger slides along the rows.
+ * (null when live). `only` keeps one rider's row. `win` is the stretch the
+ * timeline's band shows, lightly shaded. `onPick(id, t)` is a tap on a row
+ * (t null for the face); without it, a tap on a run opens that run.
  */
-export function Everyone({ lo, hi, T, only, marks = [], onPlay, win = null, onScrub, focus = null, onPick }: {
-  lo: number; hi: number; T: number | null; only?: string | null; marks?: StripMark[]; onPlay?: () => void;
-  win?: [number, number] | null; onScrub?: (t: number) => void;
-  /** the one rider the slider follows: only their run under the time is ringed */
-  focus?: string | null;
-  /** tapping a face picks that rider */
-  onPick?: (id: string) => void;
+export function Everyone({ lo, hi, T, only, marks = [], win = null, onPick }: {
+  lo: number; hi: number; T: number | null; only?: string | null; marks?: StripMark[];
+  win?: [number, number] | null;
+  onPick?: (id: string, t: number | null, run: Piece | null) => void;
 }) {
-  const slid = useRef<{ x: number; on: boolean; moved: boolean } | null>(null);
   const ids = stripRiders(only);
-  if (!ids.length || !(hi > lo)) return null;
-  const rows = ids.map(rowOf);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const tw = useWidth(trackRef);
   const me = state.me?.rider.id ?? null;
-  const x = (t: number) => Math.min(1, Math.max(0, (t - lo) / (hi - lo)));
+  const span = hi - lo;
+  const x = (t: number) => Math.min(1, Math.max(0, (t - lo) / span));
   const pct = (t: number) => `${(x(t) * 100).toFixed(3)}%`;
   const wid = (a: number, b: number) => `${(Math.max(0, x(b) - x(a)) * 100).toFixed(3)}%`;
-  const showT = T !== null && T >= lo && T <= hi;
+  const px = (a: number, b: number) => Math.max(0, x(b) - x(a)) * tw;
+  const marksKey = marks.map((m) => m.key).join();
+  const segsKey = ids.map((id) => state.segments.get(id));
 
-  const play = (id: string, g: Segment) => {
-    // The end of a slide along the rows is not a tap.
-    if (slid.current?.moved) { slid.current = null; return; }
-    onPlay?.();
-    playRun(id, g);
-  };
-  const timeAt = (el: HTMLElement, x: number) => {
-    const r = el.querySelector('.ev-track')!.getBoundingClientRect();
-    return lo + Math.min(1, Math.max(0, (x - r.left) / r.width)) * (hi - lo);
-  };
-  const slide = onScrub && {
-    onPointerDown: (e: PointerEvent) => { slid.current = { x: e.clientX, on: true, moved: false }; },
-    onPointerMove: (e: PointerEvent) => {
-      const g = slid.current;
-      if (!g?.on || (!g.moved && Math.abs(e.clientX - g.x) < SLIDE_PX)) return;
-      if (!g.moved) {
-        g.moved = true;
-        try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* lost pointer */ }
-      }
-      onScrub(timeAt(e.currentTarget as HTMLElement, e.clientX));
-    },
-    onPointerUp: () => { if (slid.current) slid.current.on = false; },
-    onPointerCancel: () => { if (slid.current) slid.current.on = false; },
-  };
-
-  /** A tap anywhere on a row plays the block under it, or the nearest one close by. */
-  const tapRow = (row: Row, e: MouseEvent) => {
-    if (slid.current?.moved) { slid.current = null; return; }
-    const el = e.currentTarget as HTMLElement;
-    const r = el.getBoundingClientRect();
-    const t = lo + ((e.clientX - r.left) / r.width) * (hi - lo);
-    const slop = (TAP_SLOP_PX / r.width) * (hi - lo);
-    let best: Segment | null = null, bestD = Infinity;
-    for (const g of row.runs) {
+  /** A tap on a row's track: the run under the finger (or close by), else the spot. */
+  const tapRow = (id: string, e: MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const t = lo + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * span;
+    const slop = (TAP_SLOP_PX / r.width) * span;
+    let best: Piece | null = null, bestD = Infinity;
+    for (const g of runsOf(id)) {
       const d = t < g.start ? g.start - t : t > g.end ? t - g.end : 0;
       if (d < bestD) { bestD = d; best = g; }
     }
-    if (best && bestD <= slop) play(row.id, best);
+    const run = best && bestD <= slop ? best : null;
+    if (onPick) onPick(id, t, run);
+    else if (run) openRun(id, run);
   };
 
-  return (
-    <div class="ev" role="group" aria-label={only ? 'Your runs' : "Everyone's runs"}>
-      <div class={`ev-rows${onScrub ? ' can-slide' : ''}`} {...slide}>
-        {(showT || win) && (
-          <div class="ev-overlay" aria-hidden="true">
-            {win && <span class="ev-win" style={{ left: pct(win[0]), width: wid(win[0], win[1]) }} />}
-            {showT && <span class="ev-now" style={{ left: pct(T!) }} />}
+  const rows = useMemo(() => {
+    const gap = (MARK_GAP_PX / Math.max(1, tw)) * span;
+    const shown = thinMarks(marks.filter((m) => m.t >= lo && m.t <= hi), gap);
+    return ids.map((id) => {
+      const r = state.riders.get(id)!;
+      const name = id === me ? 'You' : r.name;
+      const n = runsOf(id).length;
+      const who = (
+        <>
+          <Avatar r={r} size={18} />
+          <span class="ev-name"><b>{name}</b><small>{runCount(n)}</small></span>
+        </>
+      );
+      return (
+        <div class="ev-row" key={id} style={{ '--c': r.color } as never}>
+          {onPick
+            ? <button type="button" class="ev-who" aria-label={`${name}, ${runCount(n)}`} onClick={() => onPick(id, null, null)}>{who}</button>
+            : <div class="ev-who">{who}</div>}
+          <div class="ev-track" ref={id === ids[0] ? trackRef : undefined} onClick={(e) => tapRow(id, e)}
+            role={onPick ? 'button' : undefined} aria-label={onPick ? `${name}'s day` : undefined}>
+            <Pieces list={piecesOf(id)} left={pct} width={wid} px={px} />
+            {shown.filter((m) => m.riderId === id).map((m) => (
+              <button key={m.key} type="button" class={`ev-mark is-${m.kind ?? 'moment'}`} style={{ left: pct(m.t) }} aria-label={m.label}
+                onClick={(e) => { e.stopPropagation(); m.open?.(); }}>
+                <MarkFace m={m} />
+              </button>
+            ))}
           </div>
-        )}
-        {rows.map((row) => {
-          const r = state.riders.get(row.id)!;
-          const name = row.id === me ? 'You' : r.name;
-          return (
-            <div class="ev-row" key={row.id}>
-              {onPick ? (
-                <button type="button" class={`ev-who${state.selected === row.id ? ' is-picked' : ''}`} aria-pressed={state.selected === row.id}
-                  onClick={() => { if (slid.current?.moved) { slid.current = null; return; } onPick(row.id); }}>
-                  <Avatar r={r} size={20} /><span>{name}</span>
-                </button>
-              ) : <div class="ev-who"><Avatar r={r} size={20} /><span>{name}</span></div>}
-              <div class="ev-track" style={{ '--c': r.color } as never} onClick={(e) => tapRow(row, e)}>
-                {row.out.map(([a, b]) => <span key={a} class="ev-out" style={{ left: pct(a), width: wid(a, b) }} />)}
-                {row.runs.map((g) => {
-                  const on = showT && (!focus || row.id === focus) && g.start <= T! && T! <= g.end;
-                  return (
-                    <button key={g.start} type="button" class={`ev-run${on ? ' is-on' : ''}`} style={{ left: pct(g.start), width: wid(g.start, g.end) }}
-                      aria-label={runLabel(name, g)}
-                      onClick={(e) => { e.stopPropagation(); play(row.id, g); }} />
-                  );
-                })}
-                {/* Moments and bookmarks: small marks above the blocks. */}
-                {marks.filter((m) => m.riderId === row.id && m.t >= lo && m.t <= hi).map((m) => (
-                  m.kind === 'bookmark'
-                    ? <span key={m.key} class="ev-flag" style={{ left: pct(m.t) }} role="img" aria-label={m.label}>
-                      <svg width="11" height="12" viewBox="0 0 24 26" aria-hidden="true"><path d="M5 2h14v21l-7-5-7 5z" fill="currentColor" /></svg>
-                    </span>
-                    : <span key={m.key} class="ev-mark" style={{ left: pct(m.t) }} role="img" aria-label={m.label} />
-                ))}
-              </div>
-            </div>
-          );
-        })}
+        </div>
+      );
+    });
+  }, [...segsKey, lo, hi, tw, marksKey, me, !!onPick, ids.join()]);
+
+  if (!ids.length || !(hi > lo)) return null;
+  const showT = T !== null && T >= lo && T <= hi;
+  let overlay: JSX.Element | null = null;
+  if (showT || win) {
+    overlay = (
+      <div class="ev-overlay" aria-hidden="true">
+        {win && <span class="ev-win" style={{ left: pct(win[0]), width: wid(win[0], win[1]) }} />}
+        {showT && <span class="ev-now" style={{ left: pct(T!) }} />}
+      </div>
+    );
+  }
+  return (
+    <div class="ev" role="group" aria-label={only ? 'Your day' : "Everyone's day"}>
+      <div class="ev-rows">
+        {overlay}
+        {rows}
       </div>
       <div class="ev-ticks" aria-hidden="true">
         {hourTicks(lo, hi).map((k) => <span key={k.t} style={{ left: pct(k.t) }}>{k.label}</span>)}

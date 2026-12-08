@@ -1269,7 +1269,7 @@ export interface components {
          *     `piste:difficulty`), `piste:grooming`. Absent keys are omitted.
          *
          *     `lifts`: lifts.geojson, a FeatureCollection of LineString. Properties:
-         *     `osm_id`, `name`, `aerialway`, `ref` (0.9.15: the lift's number on
+         *     `osm_id`, `name`, `aerialway`, `ref` (0.9.16: the lift's number on
          *     the resort's own map, OSM `ref`, e.g. "12"; packages built earlier
          *     have none).
          *
@@ -1299,7 +1299,15 @@ export interface components {
          *     - `roads`: LineString. `class` (`motorway`, `primary`, `secondary`,
          *       `tertiary`, `street`, `service`, `path`), `name`, `bridge`/`tunnel`
          *       (true when so).
-         *     - `buildings`: Polygon. No properties.
+         *     - `buildings`: Polygon. `height` (0.9.15): meters from the ground
+         *       to the roof, from OSM `height`, else `building:levels` (3 m a
+         *       level, plus `roof:levels`), else an estimate from the footprint
+         *       (a shed, a house, a lodge); a roof with no walls (`building=roof`)
+         *       is 4 m. `min_height` (0.9.15): meters from the ground to the
+         *       bottom of a raised part (OSM `min_height`, else
+         *       `building:min_level`); absent when it starts at the ground.
+         *       Packages built before 0.9.15 have no properties; the map then
+         *       draws every building 8 m tall.
          *     - `water`: Polygon and LineString (lakes, rivers, creeks). `name`.
          *     - `landuse`: Polygon. `class` (`park`, `grass`, `residential`,
          *       `commercial`, `parking`).
@@ -1777,6 +1785,22 @@ export interface components {
              * @default 1800
              */
             away_hide_after_s: number;
+            /**
+             * @description Map side (0.9.15). How "higher or lower than you" inside a
+             *     building is worked out: from two people's `LastSeen.pressure`,
+             *     only when both readings are at most this old. Two readings a
+             *     few minutes apart cancel the weather (it moves the air pressure
+             *     about as much as 1 m of height an hour on a calm day, up to 10 m
+             *     an hour when a storm comes in); an older reading says nothing
+             *     about which floor someone is on now. A phone sitting still
+             *     indoors reads its barometer at each paused check, at most
+             *     `paused_check_max_s` plus `gps_window_s` apart, so this stays a
+             *     little above that sum. The server also leaves out a
+             *     `LastSeen.pressure` older than this. Phones send
+             *     `LivePing.pressure` only when it is younger than this.
+             * @default 420
+             */
+            height_recent_s: number;
             /** @default 10 */
             battery_stop_pct: number;
             /**
@@ -1902,7 +1926,7 @@ export interface components {
             /** @default 8388608 */
             max_chunk_bytes: number;
             /**
-             * @description Web map (0.9.15). Run and lift status shared longer ago than this
+             * @description Web map (0.9.16). Run and lift status shared longer ago than this
              *     (or on an earlier day) says when it is from, "as of 11:42 AM" or
              *     "as of yesterday", beside the open counts and on a run's card.
              * @default 5400
@@ -1930,6 +1954,16 @@ export interface components {
             /** @description Horizontal accuracy, meters. */
             acc?: number;
         };
+        /**
+         * @description One barometer reading (0.9.15), on its own: a phone indoors reads
+         *     its barometer at each paused check even when GPS finds no fix.
+         */
+        PressureReading: {
+            /** @description When the barometer read it. */
+            t: components["schemas"]["TimeMs"];
+            /** @description Barometric pressure, hPa. */
+            p: number;
+        };
         LivePing: {
             t: components["schemas"]["TimeMs"];
             /** @description Battery percent. */
@@ -1949,6 +1983,16 @@ export interface components {
              */
             fix?: components["schemas"]["Point"];
             far?: components["schemas"]["FarReport"];
+            /**
+             * @description The phone's latest barometer reading (0.9.15), only while
+             *     `riding` or `paused`, only when it is younger than
+             *     `height_recent_s`, and only from a phone with a barometer. Sent
+             *     with or without `fix`: indoors there is often no fix, and this is
+             *     how the map can still tell someone is two floors up. Phones read
+             *     the barometer whenever GPS is on, paused checks included. A fix's
+             *     own `p` still counts; this adds the readings between fixes.
+             */
+            pressure?: components["schemas"]["PressureReading"];
             /**
              * @description True on the ping that ends away or Waiting because the phone is
              *     back at its lodging (0.9.5, see Tunables, Lodging). Never with
@@ -2325,6 +2369,17 @@ export interface components {
             /** @description Last position inside the boundary. Absent if none today. */
             fix?: components["schemas"]["Point"];
             /**
+             * @description The rider's latest barometer reading (0.9.15): the newer of a
+             *     ping's `pressure` and its fix's `p` (with the fix's `t`), kept
+             *     across pings that carry neither. Present only while it is at most
+             *     `height_recent_s` old when sent, and only while `riding` or
+             *     `paused`. The map compares two riders' readings to say how much
+             *     higher or lower someone is than you inside a building ("23 ft
+             *     above you"), and to draw them at that height in 3D. Phones that
+             *     send no barometer readings never have it.
+             */
+            pressure?: components["schemas"]["PressureReading"];
+            /**
              * @description Where the rider is after leaving the ski area (0.9.5): the latest
              *     `LivePing.away`, younger than `away_hide_after_s`. Sent only to
              *     readers whose token is from this group; never to anyone else.
@@ -2640,7 +2695,7 @@ export interface components {
          *     are ignored when matching). An entry with no `osm_ids` is shown in
          *     lists but not on the map.
          *
-         *     Lifts the names leave unmatched are matched by number (0.9.15): "#12"
+         *     Lifts the names leave unmatched are matched by number (0.9.16): "#12"
          *     on the page is the map lift whose `ref` is 12, when exactly one is.
          *     After that, a lift left alone on both sides in one area of the page
          *     (the page's `area`, placed on the map by its nearest matched lift)
@@ -2686,7 +2741,7 @@ export interface components {
                 osm_ids: string[];
             }[];
             /**
-             * @description 0.9.15. Map runs and lifts that no entry names (bowls, glades,
+             * @description 0.9.16. Map runs and lifts that no entry names (bowls, glades,
              *     unnamed connectors, lifts the page leaves out) but that lie in a
              *     part of the mountain the page says is shut: every matched run and
              *     lift within about 100 m of them is closed, and so is everything

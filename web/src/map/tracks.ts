@@ -193,7 +193,7 @@ function applyFilters(T: number) {
  *  line, your own a little stronger.
  *  - Live: each person's current run (their latest run and anything since).
  *  - Someone tapped: their whole day; everyone else faded.
- *  - Rewatching: the run (or lift) being played.
+ *  - Rewatching: the stretch at the time shown (a run, or the lift being ridden).
  *  - Whole day on: everything.
  *  A run done more than once is strong only on its latest lap, so it draws once. */
 function paintStrength(T: number) {
@@ -207,7 +207,11 @@ function paintStrength(T: number) {
       ? (sel ? ['all', rider, once] : ['all', ['==', ['get', 'recent'], 1], once])
       : ['all', rider, ['<=', ['get', 'seg0'], T], ['>', ['get', 'seg1'], T]]) as ExpressionSpecification;
   band('tracks-casing', strong, true);
-  map.setPaintProperty('tracks', 'line-opacity', ['case', strong, 0.5, 0.15] as ExpressionSpecification);
+  // Lifts are only drawn by this layer: the one being ridden is the strong line.
+  map.setPaintProperty('tracks', 'line-opacity', ['case', strong, 0.95, 0.15] as ExpressionSpecification);
+  const lift: unknown[] = ['interpolate', ['linear'], ['zoom']];
+  ZOOMS.forEach((z, i) => lift.push(z, ['case', ['!=', ['get', 'kind'], 'lift'], 0, strong, LIFT_STRONG[i], LIFT_THIN[i]]));
+  map.setPaintProperty('tracks', 'line-width', lift as ExpressionSpecification);
   for (const id of ['tracks-walk', 'tracks-hop']) map.setPaintProperty(id, 'line-opacity', ['case', strong, 0.85, 0.25] as ExpressionSpecification);
 }
 
@@ -216,6 +220,9 @@ const ZOOMS = [11, 13, 15, 17];
 const BAND = [3, 5, 10, 16];
 const THIN = [1, 1.3, 2, 3];
 const FADED = 0.3;
+/** A lift line: the one being ridden, and the rest of the day's. */
+const LIFT_STRONG = [2.5, 3.5, 5, 7];
+const LIFT_THIN = [1, 1.3, 2.2, 3.2];
 const FADED_MINE = 0.55;
 
 /** Band or thin line per piece. `kinds`: lifts, walks and hops have their own layers. */

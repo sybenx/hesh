@@ -1,21 +1,21 @@
 // A rider's day card (Rider): what they are doing now, speed, height and
 // battery, the day's numbers, and the day's runs. Follow and Message.
-// Looking back, a tapped rider's card starts folded (RiderPeek: face, name and
-// what they are doing) above the timeline, so the slider stays in reach; a tap
-// opens the whole card, its chevron folds it again.
+// Looking back, a tapped rider's day shows on the timeline (Timeline.tsx);
+// their name there opens this whole card, its chevron folds it again.
 import { useState } from 'preact/hooks';
 import type { Segment } from '../api';
+import { runsOf, runTitle } from '../dayline';
 import { highestOf, onFootAt, onFootWord, placeOf, showingLive } from '../derive';
 import { follow } from '../map/follow';
 import { riderNow } from '../replay';
-import { state, update, viewT } from '../store';
+import { changed, state, update, viewT } from '../store';
 import { dayName } from '../time';
 import { Avatar, useStore } from './common';
 import { fmt, statusLine } from './format';
 import { IconBattery, IconChat, IconChevron, IconClose, IconFollow, IconPause, IconPlay } from './icons';
 import { togglePlay } from './Timeline';
 import { DiffMark } from './TrailCard';
-import { namedRuns, numbersLabel, openNumbers } from './Numbers';
+import { numbersLabel, openNumbers } from './Numbers';
 
 /** Watch one run: replay from its start, following them. */
 function showSegment(riderId: string, seg: Segment) {
@@ -24,7 +24,7 @@ function showSegment(riderId: string, seg: Segment) {
 
 /**
  * The day's runs, walks and hops, newest first, a run down the same one
- * again with its lap ("Kestrel, lap 2"). Lifts and standing around aren't
+ * again with its lap ("Run 7 · Kestrel, lap 2"). Lifts and standing around aren't
  * what anyone looks back at. `more`: the one link to the rest (the day
  * page), in place of showing all of them here.
  */
@@ -33,8 +33,9 @@ function DayList({ riderId, until, more }: { riderId: string; until: number | nu
   // Looking back, only what they had done by the time shown.
   const segs = (state.segments.get(riderId) ?? []).filter((x) => (x.type === 'run' || x.type === 'walk' || x.type === 'hop') && (until === null || x.start <= until));
   if (!segs.length) return null;
-  const laps = new Map(namedRuns(segs).map(({ seg, name }) => [seg.start, name]));
   const shown = open ? segs : segs.slice(-4);
+  // Runs carry their number in the day, as on the timeline.
+  const run = new Map(runsOf(riderId).map((p) => [p.seg, p]));
   return (
     <div class="segs">
       <div class="segs-head">
@@ -48,7 +49,7 @@ function DayList({ riderId, until, more }: { riderId: string; until: number | nu
             <button class="seg" onClick={() => showSegment(riderId, g)}>
               <span class="seg-time">{fmt.clock(g.start)}</span>
               <DiffMark d={g.type === 'run' ? g.difficulty : null} />
-              <span class="seg-name">{g.type === 'walk' ? 'Walked' : g.type === 'hop' ? 'Hopped across the flats' : laps.get(g.start) ?? 'Unnamed run'}</span>
+              <span class="seg-name">{g.type === 'walk' ? 'Walked' : g.type === 'hop' ? 'Hopped across the flats' : run.has(g) ? runTitle(run.get(g)!) : 'Unnamed run'}</span>
               <span class="seg-num">{g.type === 'run' ? `${fmt.height(g.vertical_m)} drop` : fmt.distance(g.distance_m)}</span>
             </button>
           </li>
@@ -87,29 +88,24 @@ export function closeRider() {
   update(followed ? { selected: null, following: false, followIds: [] } : { selected: null });
 }
 
-/** A tapped rider's card, folded, over the timeline while looking back. */
-export function RiderPeek({ onOpen }: { onOpen: () => void }) {
-  const s = useStore();
-  const id = s.selected;
-  const r = id ? s.riders.get(id) : undefined;
-  if (!r || !id) return null;
-  const now = riderNow(id);
-  return (
-    <section class={`card glass sheet peek is-${now.look}`} aria-label={r.name}>
-      <div class="sheet-head">
-        <button type="button" class="peek-open" aria-expanded={false} onClick={onOpen}>
-          <Avatar r={r} size={36} look={now.look === 'riding' ? undefined : now.look} />
-          <span class="sheet-title">
-            <b class="peek-name">{r.name}</b>
-            <span class={`status is-${now.look}`}>{statusOf(id, now, false)}</span>
-          </span>
-          <span class="peek-chev" aria-hidden="true"><IconChevron dir="up" size={18} /></span>
-        </button>
-        <button class="icon-btn" aria-label="Close" onClick={closeRider}><IconClose size={18} /></button>
-      </div>
-    </section>
-  );
+/** Looking back, a rider's whole card (this one) is open over the timeline,
+ *  rather than their day on the timeline. */
+let cardFor: string | null = null;
+
+/** Open a rider's whole card from their day on the timeline. */
+export function openRiderCard(id: string) {
+  cardFor = id;
+  changed();
 }
+
+/** Fold the whole card back to their day on the timeline. */
+export function foldRiderCard() {
+  cardFor = null;
+  changed();
+}
+
+/** The rider whose whole card is open over the timeline. */
+export const riderCardOpen = () => (cardFor !== null && cardFor === state.selected ? cardFor : null);
 
 /** `onFold`: looking back, a chevron folds the card back over the timeline. */
 export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {

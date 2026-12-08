@@ -13,7 +13,7 @@ import { fmt, shownMedia } from './format';
 import { bookmarkPlace, bookmarkPos, bookmarksOf, replayBookmark } from '../bookmarks';
 import { segmentAt } from '../derive';
 import { trackAt } from '../replay';
-import { namedRuns } from './Numbers';
+import { runName, runsOf } from '../dayline';
 import { IconPlay } from './icons';
 import { resortName } from './RecordCards';
 import {
@@ -385,7 +385,10 @@ function withWhom(e: Event): string[] {
 /** The bookmark's place, with the lap on a run done more than once ("Elk Traverse, lap 2"). */
 function placeWithLap(e: Event): string | null {
   const g = segmentAt(e.rider_id, e.t, 30_000);
-  if (g && g.type === 'run' && g.name) return namedRuns(state.segments.get(e.rider_id) ?? []).find((x) => x.seg.start === g.start)?.name ?? g.name;
+  if (g && g.type === 'run' && g.name) {
+    const p = runsOf(e.rider_id).find((x) => x.seg?.start === g.start);
+    return (p && runName(p)) ?? g.name;
+  }
   return bookmarkPlace(e);
 }
 
