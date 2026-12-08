@@ -102,13 +102,12 @@ export function Elevation({ id, color }: { id: string; color: string }) {
   return (
     <div class="en-group-card nb-card">
       <h3 class="en-label">Elevation</h3>
+      <p class="nb-elev-range"><span>Highest <b>{fmt.height(highestOf(id) ?? g.hi)}</b></span><span>Lowest <b>{fmt.height(g.lo)}</b></span></p>
       <div class="nb-elev">
         <svg viewBox={`0 0 ${g.W} ${g.H}`} preserveAspectRatio="none" aria-hidden="true">
           <path d={g.area} fill={color} opacity=".14" />
           <path d={g.line} fill="none" stroke={color} stroke-width="2.2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
         </svg>
-        <span class="nb-elev-hi">Highest {fmt.height(highestOf(id) ?? g.hi)}</span>
-        <span class="nb-elev-lo">Lowest {fmt.height(g.lo)}</span>
       </div>
       <div class="nb-elev-t"><span>{fmt.clock(g.t0)}</span><span>{fmt.clock(g.t1)}</span></div>
     </div>

@@ -338,9 +338,8 @@ button.en-row:active, a.en-row:active { opacity: 0.7; }
 .nb-card ol li { display: block; padding: 0; }
 .nb-elev { position: relative; height: 110px; }
 .nb-elev svg { display: block; width: 100%; height: 100%; }
-.nb-elev-hi, .nb-elev-lo { position: absolute; left: 0; font-size: var(--fs-caption); font-weight: 600; color: var(--muted); background: var(--surface-solid); padding: 0 4px 0 0; }
-.nb-elev-hi { top: 0; }
-.nb-elev-lo { bottom: 0; }
+.nb-elev-range { display: flex; gap: 16px; margin: 2px 0 6px; font-size: var(--fs-caption); color: var(--muted); }
+.nb-elev-range b { color: var(--text); font-weight: 650; }
 .nb-elev-t { display: flex; justify-content: space-between; font-size: var(--fs-caption); color: var(--muted); }
 .nb-runs, .nb-days { list-style: none; margin: 0; padding: 0; }
 .nb-runs li + li, .nb-days li + li { border-top: 1px solid var(--line); }

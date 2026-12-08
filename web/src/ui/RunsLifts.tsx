@@ -2,6 +2,7 @@
 // shared, lifts or runs, from the map menu or a run's card.
 import { useState } from 'preact/hooks';
 import { openStatusPage } from '../live';
+import { baseFeature } from '../map/status';
 import { DIFFICULTY_COLOR } from '../map/style';
 import { state, update } from '../store';
 import { useEscape, useStore } from './common';
@@ -82,6 +83,22 @@ function matches(item: { name: string; area?: string }, words: string[]): boolea
   return words.every((w) => hay.includes(w));
 }
 
+/**
+ * The map's own name for an entry of the resort's list that stands for one
+ * run or lift on the map by itself ("Kestrel" for "Kestrel - Upper"), so the
+ * list and the map say the same. Entries sharing one (a run in two parts)
+ * keep the resort's names, which tell them apart.
+ */
+function asOnTheMap<T extends { name: string; osm_ids: string[] }>(list: T[], kind: 'run' | 'lift'): T[] {
+  const uses = new Map<string, number>();
+  for (const x of list) for (const id of x.osm_ids) uses.set(id, (uses.get(id) ?? 0) + 1);
+  return list.map((x) => {
+    if (x.osm_ids.length !== 1 || uses.get(x.osm_ids[0]) !== 1) return x;
+    const n = baseFeature(kind, x.osm_ids[0])?.properties?.name;
+    return typeof n === 'string' && n.trim() ? { ...x, name: n } : x;
+  });
+}
+
 export function statusUrl(): string | null {
   const id = state.pkg?.resort.id;
   return state.pkg?.resort.status_url ?? state.resorts.find((r) => r.id === id)?.status_url ?? state.trip?.resort.status_url ?? null;
@@ -144,8 +161,8 @@ export function RunsLifts() {
     return open || byName(a, b);
   };
   const words = plain(query).split(' ').filter(Boolean);
-  const lifts = st.lifts.filter((l) => matches(l, words));
-  const runs = st.runs.filter((r) => matches(r, words));
+  const lifts = asOnTheMap(st.lifts, 'lift').filter((l) => matches(l, words));
+  const runs = asOnTheMap(st.runs, 'run').filter((r) => matches(r, words));
   const liftGroups = grouped(lifts.sort(liftOrder), sort === 'area', 'Other lifts');
   const runGroups = grouped(runs.sort(runOrder), sort === 'area', 'Other runs');
   const none = (tab === 'lifts' ? lifts : runs).length === 0;

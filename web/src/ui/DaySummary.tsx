@@ -75,7 +75,8 @@ function Tiles({ st }: { st: DayStats }) {
     [String(st.run_count), st.run_count === 1 ? 'Run' : 'Runs'],
     [fmt.height(st.vertical_m), 'Downhill'],
     [fmt.speed(st.top_speed_mps), 'Top speed'],
-    [st.biggest_air_ms ? `${(st.biggest_air_ms / 1000).toFixed(1)} s` : '–', 'Biggest air'],
+    // Only with an air to show.
+    ...(st.biggest_air_ms ? [[`${(st.biggest_air_ms / 1000).toFixed(1)} s`, 'Biggest air'] as [string, string]] : []),
     [fmt.height(highestOf(st.rider_id)), 'Highest'],
     [fmt.snowTime(st.on_snow_ms), 'On the snow'],
   ];
