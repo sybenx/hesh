@@ -131,11 +131,11 @@ const pkgFiles = {
 
 // ---------------------------------------------------------------- riders
 const RIDERS = [
-  { id: 'a0000000-0000-4000-8000-000000000001', name: 'Maya', color: '#e5484d', avatar_url: null, media_public: true, organizer: true },
-  { id: 'a0000000-0000-4000-8000-000000000002', name: 'Theo', color: '#3e63dd', avatar_url: '/dev/avatars/theo.svg', media_public: true, organizer: false },
-  { id: 'a0000000-0000-4000-8000-000000000003', name: 'Jun', color: '#30a46c', avatar_url: null, media_public: false, organizer: false },
-  { id: 'a0000000-0000-4000-8000-000000000004', name: 'Ava', color: '#f76b15', avatar_url: null, media_public: true, organizer: false },
-  { id: 'a0000000-0000-4000-8000-000000000005', name: 'Leo', color: '#8e4ec6', avatar_url: null, media_public: true, organizer: false },
+  { id: 'a0000000-0000-4000-8000-000000000001', name: 'Maya', color: '#e5484d', avatar_url: null, media_public: true, organizer: true, level: 'lots' },
+  { id: 'a0000000-0000-4000-8000-000000000002', name: 'Theo', color: '#3e63dd', avatar_url: '/dev/avatars/theo.svg', media_public: true, organizer: false, level: 'lots' },
+  { id: 'a0000000-0000-4000-8000-000000000003', name: 'Jun', color: '#30a46c', avatar_url: null, media_public: false, organizer: false, level: null },
+  { id: 'a0000000-0000-4000-8000-000000000004', name: 'Ava', color: '#f76b15', avatar_url: null, media_public: true, organizer: false, level: 'a_few_times' },
+  { id: 'a0000000-0000-4000-8000-000000000005', name: 'Leo', color: '#8e4ec6', avatar_url: null, media_public: true, organizer: false, level: 'first_time' },
 ];
 
 function polyLen(c) {
@@ -290,6 +290,7 @@ function tripOut(t) {
   return {
     id: t.id, group_id: GROUP_ID, resort: resortById(t.resort_id), start_date: t.days[0], end_date: t.days[t.days.length - 1],
     days: t.days, status: t.days.includes(today) ? 'current' : 'past',
+    tv_hidden: TV_HIDDEN.get(t.id) ?? [],
   };
 }
 /** The simulated trip (the one with tracks). */
@@ -443,6 +444,9 @@ const riderFor = (req) => {
   return m ? TOKENS.get(m[1]) ?? null : null;
 };
 const MESSAGES = [];
+// Contract 0.9.20: "did something new" notes, and what the TV leaves out, per trip.
+const NOTES = [];
+const TV_HIDDEN = new Map();
 function seedMessages() {
   const today = localDate(START);
   const y = addDays(today, -1);
@@ -578,6 +582,7 @@ function day(date, since, req) {
     ...(isToday ? { last_seen: simulated().map((r) => lastSeen(r.id, now)) } : {}),
     processed_until: now - 15 * 60_000,
     moments: MOMENTS.filter((m) => inDay(m.t)),
+    notes: NOTES.filter((n) => inDay(n.t)).sort((a, b) => a.t - b.t),
     // The whole day's zip, also on a top-up (the contract: the day's originals, not just the new ones).
     media_zip_url: visibleMedia(req).some((m) => inDay(m.taken_at)) ? `/api/trips/${TRIP_ID}/days/${date}/media.zip${visibleMedia(req).some((m) => !m.public) ? '?sig=dev' : ''}` : null,
   };
@@ -738,6 +743,7 @@ const server = createServer(async (req, res) => {
       if (b.name !== undefined) me.name = String(b.name).trim();
       if (b.color !== undefined) me.color = b.color;
       if (b.media_public !== undefined) me.media_public = !!b.media_public;
+      if (b.level !== undefined) me.level = b.level;
       for (const c of clients) send(c, 'rider', { rider: me });
       return json(res, 200, me);
     }
@@ -833,10 +839,21 @@ const server = createServer(async (req, res) => {
       const target = RIDERS.find((r) => r.id === rdm[1]);
       if (!target) return err(res, 404, 'not_found', 'no such rider');
       const self = target.id === who;
+      if (req.method === 'PATCH') {
+        // How much someone has skied: anyone in the group can say (0.9.20).
+        const b = (await readBody(req)) || {};
+        if (b.level !== undefined && b.organizer === undefined) {
+          target.level = b.level;
+          for (const c of clients) send(c, 'rider', { rider: target });
+          return json(res, 200, target);
+        }
+        req.mockBody = b;
+      }
       if (!isOrganizer(who) && !(self && req.method === 'DELETE')) return err(res, 403, 'forbidden', 'organizers only');
       const organizers = RIDERS.filter((r) => r.organizer);
       if (req.method === 'PATCH') {
-        const b = (await readBody(req)) || {};
+        const b = req.mockBody || {};
+        if (b.level !== undefined) target.level = b.level;
         if (!b.organizer && target.organizer && organizers.length === 1) return err(res, 422, 'last_organizer', 'The group needs an organizer.');
         target.organizer = !!b.organizer;
         for (const c of clients) send(c, 'rider', { rider: target });
@@ -847,6 +864,36 @@ const server = createServer(async (req, res) => {
       for (const [tok, rid] of TOKENS) if (rid === target.id) TOKENS.delete(tok);
       for (let i = MESSAGES.length - 1; i >= 0; i--) if (MESSAGES[i].rider_id === target.id) MESSAGES.splice(i, 1);
       for (let i = MEDIA.length - 1; i >= 0; i--) if (MEDIA[i].rider_id === target.id) MEDIA.splice(i, 1);
+      res.writeHead(204); return res.end();
+    }
+    const tvh = p.match(/^\/api\/trips\/([^/]+)\/tv-hidden$/);
+    if (tvh && req.method === 'PUT') {
+      if (!riderFor(req)) return err(res, 401, 'unauthorized', 'no token');
+      const t = TRIPS.find((x) => x.id === tvh[1]);
+      if (!t) return err(res, 404, 'not_found', 'no such trip');
+      const b = (await readBody(req)) || {};
+      if (!Array.isArray(b.keys)) return err(res, 422, 'invalid', 'keys');
+      TV_HIDDEN.set(t.id, b.keys.map(String));
+      for (const c of clients) send(c, 'day_updated', { trip_id: t.id, date: t.days[t.days.length - 1], rider_id: riderFor(req) });
+      return json(res, 200, tripOut(t));
+    }
+    if (p === '/api/notes' && req.method === 'POST') {
+      const who = riderFor(req);
+      if (!who) return err(res, 401, 'unauthorized', 'no token');
+      const b = (await readBody(req)) || {};
+      if (!RIDERS.some((r) => r.id === b.rider_id)) return err(res, 404, 'not_found', 'no such rider');
+      const text = String(b.text ?? '').trim();
+      if (!text || text.length > 80) return err(res, 422, 'invalid', 'text');
+      let n = NOTES.find((x) => x.id === b.id);
+      if (!n) { n = { id: b.id, rider_id: b.rider_id, author_id: who, t: Number(b.t), text }; NOTES.push(n); }
+      for (const c of clients) send(c, 'day_updated', { trip_id: TRIP_ID, date: localDate(n.t), rider_id: n.rider_id });
+      return json(res, 200, n);
+    }
+    const ndm = p.match(/^\/api\/notes\/([^/]+)$/);
+    if (ndm && req.method === 'DELETE') {
+      const i = NOTES.findIndex((x) => x.id === ndm[1]);
+      if (i < 0) return err(res, 404, 'not_found', 'no such note');
+      NOTES.splice(i, 1);
       res.writeHead(204); return res.end();
     }
     const tdm = p.match(/^\/api\/trips\/([^/]+)$/);
@@ -973,7 +1020,7 @@ const server = createServer(async (req, res) => {
         if (!body.name || !body.color) return err(res, 422, 'invalid', 'name and color');
         if (RIDERS.some((r) => r.name.toLowerCase() === body.name.trim().toLowerCase())) return err(res, 409, 'name_taken', 'name taken');
         if (RIDERS.some((r) => r.color === body.color)) return err(res, 409, 'color_taken', 'color taken');
-        rider = { id: randomUUID(), name: body.name.trim(), color: body.color, avatar_url: null, media_public: true, organizer: false };
+        rider = { id: randomUUID(), name: body.name.trim(), color: body.color, avatar_url: null, media_public: true, organizer: false, level: null };
         RIDERS.push(rider);
         for (const c of clients) send(c, 'rider', { rider });
       }
