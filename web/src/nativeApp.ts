@@ -47,6 +47,10 @@ export interface TrackerUiState {
   ski_area: { id: string; name: string } | null;
   /** Recording will start by itself on reaching a mountain: auto start on, allowed, and not quieted by a STOP today (0.8.6). Null from an app that does not say. */
   auto_track: boolean | null;
+  /** Hesh may not show notifications on this phone, so a stop reaches the rider only on the map. False from an app that does not say. */
+  alerts_off: boolean;
+  /** The phone limits Hesh in the background (battery optimization, restricted, no background refresh). False from an app that does not say. */
+  limited: boolean;
 }
 
 /** The app's own details, for its rows in You. */
@@ -132,6 +136,8 @@ export function parseTrackerState(json: unknown): TrackerUiState | null {
     setup_needed: o.setup_needed === true,
     ski_area: skiArea(o.ski_area),
     auto_track: typeof o.auto_track === 'boolean' ? o.auto_track : null,
+    alerts_off: o.alerts_off === true,
+    limited: o.limited === true,
   };
 }
 

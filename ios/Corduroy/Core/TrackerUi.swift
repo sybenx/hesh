@@ -30,6 +30,10 @@ enum TrackerUi {
         var skiArea: (id: String, name: String)?
         /// Recording will start by itself on reaching a mountain (0.8.6).
         var autoTrack = false
+        /// Hesh may not show notifications, so a stop or a problem reaches the rider only on the map.
+        var alertsOff = false
+        /// The phone limits Hesh in the background (Background App Refresh off).
+        var limited = false
     }
 
     private struct Shown {
@@ -61,6 +65,8 @@ enum TrackerUi {
             "setup_needed": i.setupNeeded,
             "ski_area": i.skiArea.map { ["id": $0.id, "name": $0.name] as Any } ?? NSNull(),
             "auto_track": i.autoTrack,
+            "alerts_off": i.alertsOff,
+            "limited": i.limited,
         ]
     }
 
