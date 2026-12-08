@@ -994,7 +994,8 @@ export interface paths {
          *        of UTF-8 JSON, the header: `format` (`hesh-motion`), `version`
          *        (1), `id`, `recording` (a UUID shared by the files of one
          *        stretch of Riding), `seq` (0, 1, 2... within it), `t0` (UTC ms
-         *        every record's time counts from), `platform`, `app`, `device`
+         *        when the file began; every record's time counts from it),
+         *        `platform`, `app`, `device`
          *        (the phone model), `resort_id`, `records` (the byte size of
          *        each record kind including its kind byte, keyed by kind as a
          *        string, so a reader can skip kinds it does not know), and
@@ -1003,20 +1004,23 @@ export interface paths {
          *        sensor (`name`, `vendor`, `range`, `resolution`), or null when
          *        not recorded.
          *     2. Records to the end of the stream, each a u8 kind and then:
-         *        - kind 1, accelerometer (11 bytes): u32 `dt`, i16 `x`, `y`,
+         *        - kind 1, accelerometer (11 bytes): i32 `dt`, i16 `x`, `y`,
          *          `z`. Times `accel.scale`: m/s², gravity included, in the
          *          phone's axes (x to the right, y up the screen, z out of the
          *          screen; a phone lying face up reads z = +9.81). iPhone values
          *          are converted to this.
-         *        - kind 2, gyroscope (11 bytes): u32 `dt`, i16 `x`, `y`, `z`.
+         *        - kind 2, gyroscope (11 bytes): i32 `dt`, i16 `x`, `y`, `z`.
          *          Times `gyro.scale`: rad/s, counter-clockwise positive about
          *          each axis.
-         *        - kind 3, barometer (9 bytes): u32 `dt`, f32 hPa.
+         *        - kind 3, barometer (9 bytes): i32 `dt`, f32 hPa.
          *
-         *        `dt` is in tenths of a millisecond since `t0`: a record's UTC
-         *        time is `t0 + dt / 10` ms, the same clock as track points. The
-         *        i16 values stop at ±32767, which `scale` puts at the sensor's
-         *        own range.
+         *        `dt` is in tenths of a millisecond from `t0`: a record's UTC
+         *        time is `t0 + dt / 10` ms, the same clock as track points. It
+         *        may be a little below 0: phones get sensor readings in batches,
+         *        so a file can begin with readings taken just before it opened.
+         *        Records of one kind are in time order; different kinds may
+         *        interleave a few seconds out of order. The i16 values stop at
+         *        ±32767, which `scale` puts at the sensor's own range.
          */
         post: operations["createMotionFile"];
         delete?: never;
