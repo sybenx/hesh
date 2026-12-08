@@ -1,14 +1,18 @@
 // The day's timeline, at the bottom while looking back at a day: someone's
 // whole day (runs, lifts, walks and breaks, dayline.ts), not only the runs.
 //
-// - Everyone: Play, the clock, Back to live; a band that slides under a fixed
-//   playhead at the riders' own pace (drag it to move through the day, the
-//   camera following whoever is on a run); under it one row per rider with
-//   their whole day, an overview to tap, never to drag (a run at that scale is
-//   a few pixels). A tap on a row opens that rider.
-// - One person (the rider tapped, state.selected): their whole day in a thin
-//   strip, a bigger band with their runs numbered, and a line saying what
-//   they're doing at the time shown ("Run 7 · Whiskey Jack, lap 2").
+// Two sliders, each with a knob:
+// - the whole day, with the day's photos, messages, bookmarks and moments
+//   over it (a tap opens one);
+// - under it, one stretch at a time (a run, a lift ride, a walk, a stop or a
+//   break), so a finger's width is seconds. Pushing on past either end moves
+//   to the next or previous stretch; the arrows jump run to run.
+// Everyone: the day slider sits over one row per rider with their whole day
+// (lined up with it), an overview to tap (a run there opens that rider at
+// that run), and the stretch slider comes under the rows. One person
+// (the rider tapped, state.selected): their day drawn in the top slider, and
+// a line saying what they're doing at the time shown ("Run 7 · Whiskey Jack,
+// lap 2", "Waiting for Avanti · 5 min").
 //
 // Play goes through the whole day: runs at RUN_RATE, lifts and walks faster,
 // breaks squeezed to a moment (the speeds are in dayline.ts). Live, the
@@ -16,18 +20,17 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Segment } from '../api';
 import { bookmarksOf } from '../bookmarks';
-import { everyonePieces, pieceAt, piecesOf, playAdvance, playFrom, resetPlay, runsOf, runStarts, runTitle, RUN_RATE, UNSORTED_MS, type Piece } from '../dayline';
+import { everyonePieces, pieceAt, piecesOf, playAdvance, playFrom, resetPlay, runsOf, runTitle, RUN_RATE, stretchAt, stretchesOf, UNSORTED_MS, type Piece, type PieceKind, type Stretch } from '../dayline';
 import { finishHighlights, highlightStep, highlightsReady, playHighlights } from '../highlights';
 import { goLive } from '../live';
-import { follow, noteScrub, setAutoCamera } from '../map/follow';
-import { fitPoints } from '../map/map';
+import { follow, noteScrub, reframeStretch, setAutoCamera } from '../map/follow';
 import { cachePackage, pkgKey } from '../offline';
-import { dayRange, idxAt, riderNow, ridingNowCount } from '../replay';
+import { dayRange, riderNow, ridingNowCount } from '../replay';
 import { isLive, serverNow, state, update, viewT } from '../store';
 import { dayName } from '../time';
 import { Avatar, useStore } from './common';
 import { showFollowRiders } from './Controls';
-import { Everyone, MarkFace, Pieces, runCount, stripRiders, thinMarks, type StripMark } from './Everyone';
+import { Everyone, MarkFace, Pieces, runCount, stripRiders, useWidth, type StripMark } from './Everyone';
 import { fmt, statusLine } from './format';
 import { IconChevron, IconClose, IconDownload, IconPause, IconPlay } from './icons';
 import { momentText } from './MomentCard';
@@ -36,17 +39,12 @@ import { DiffMark } from './TrailCard';
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 
-/** The band's scale: this many px per minute of the day, so a five-minute run is a thumb wide. */
-const PX_PER_MIN = 12;
-const K = PX_PER_MIN / 60_000;
-/** A finger moving less than this (px) is a tap. */
-const TAP_PX = 6;
-/** A drag faster than this (px per ms) stops at the next run's start, so a run can't be skipped... */
-const FAST_DRAG = 0.5;
-/** ...and goes on past it once the finger has moved on this far (px). */
-const SNAP_HOLD_PX = 60;
-/** Let go this close to now (ms) on today: back to live. */
+/** Pushing on past an end of the lower slider this far (px) moves to the next or previous stretch. */
+const PUSH_PX = 36;
+/** Let go of a slider this close to now (ms) on today: back to live. */
 const LIVE_SNAP_MS = 5_000;
+/** Marks on the day's slider closer than this (px) show as the first of them. */
+const MARK_GAP_PX = 20;
 
 /** Today or a trip day someone can go live from. */
 function canGoLive() {
@@ -67,32 +65,30 @@ export function setViewTime(t: number, keepFollow = false) {
   if (sel && !onSel) follow([sel]);
 }
 
-/** Dragging everyone's band: the time moves, and the camera goes with whoever is on a run. */
+/** Dragging everyone's sliders: the time moves, and the camera goes with whoever is on a run. */
 function scrubTo(t: number) {
   const [lo, hi] = dayRange();
   noteScrub();
   update({ viewTime: Math.round(clamp(t, lo, hi)) });
 }
 
-/** The rider's track over a stretch, for framing it on the map. */
-function trackPoints(id: string, a: number, b: number): [number, number][] {
-  const tr = state.tracks.get(id);
-  if (!tr) return [];
-  const out: [number, number][] = [];
-  const i0 = Math.max(0, idxAt(tr.t, a));
-  const i1 = Math.min(tr.t.length - 1, idxAt(tr.t, b) + 1);
-  const step = Math.max(1, Math.floor((i1 - i0) / 200));
-  for (let i = i0; i <= i1; i += step) out.push([tr.lon[i], tr.lat[i]]);
-  if (i1 >= i0) out.push([tr.lon[i1], tr.lat[i1]]);
-  return out;
+/** Let go of a slider at the very end of today: back to live. */
+function letGo() {
+  const end = dayRange()[1];
+  if (state.date === state.today && state.viewTime !== null && state.viewTime >= end - LIVE_SNAP_MS) setViewTime(end);
 }
 
 /** Open a rider's day at one stretch (a run, a lift, a walk): paused at its
- *  start, the map framing it; dragging or Play then follows them. */
+ *  start, the map framing the whole stretch and holding still while the time
+ *  moves through it (map/follow.ts). */
 export function showStretch(id: string, p: Piece) {
   update({ selected: id, viewTime: p.start, playing: false, panel: null, trail: null, following: false, followIds: [], followAuto: false, highlights: null });
   // Once the card has settled at its new height.
-  requestAnimationFrame(() => requestAnimationFrame(() => fitPoints(trackPoints(id, p.start, p.end))));
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (state.selected !== id) return;
+    reframeStretch();
+    follow([id]);
+  }));
 }
 
 /** A run tapped on a row or in a list: that rider's day, at that run. */
@@ -176,141 +172,165 @@ function dayMarks(lo: number, hi: number): StripMark[] {
   return out;
 }
 
-// ---------------------------------------------------------------- the band
+// ---------------------------------------------------------------- the two sliders
 
-interface Lane { id: string; color: string; list: Piece[] }
+/** Marks closer together than `gap` (ms), whoever's they are, show as the first of them. */
+function spaced(marks: StripMark[], gap: number): StripMark[] {
+  const out: StripMark[] = [];
+  let at = -Infinity;
+  for (const m of [...marks].sort((a, b) => a.t - b.t)) {
+    if (m.t - at < gap) continue;
+    at = m.t;
+    out.push(m);
+  }
+  return out;
+}
 
 /**
- * The band: the day sliding under a fixed playhead at PX_PER_MIN. Dragging
- * moves the time at the riders' own pace; a fast drag stops at each run's
- * start. `one`: one rider's band (tall, numbered runs, marks above), else a
- * thin lane per rider.
+ * The whole day as a slider with a knob, the day's marks over it. `list`:
+ * one rider's day drawn in the track (else a plain bar filled up to the
+ * knob); `win`: the lower slider's stretch, outlined. `rows`: everyone's rows
+ * are right under it, so it lines up with their day, past the names.
  */
-function Band({ lanes, lo, hi, T, today, one, marks, snaps, note, onMove, onTap, onWidth }: {
-  lanes: Lane[]; lo: number; hi: number; T: number; today: boolean; one: boolean;
-  marks: StripMark[]; snaps: number[]; note: string | null;
-  onMove: (t: number) => void;
-  onTap: (t: number, laneId: string | null) => void;
-  onWidth?: (px: number) => void;
+function DayBar({ lo, hi, T, marks, list, win, onSet, rows = false }: {
+  lo: number; hi: number; T: number; marks: StripMark[]; list: Piece[] | null; rows?: boolean;
+  win: [number, number] | null; onSet: (t: number) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const g = useRef({ on: false, x0: 0, x: 0, ts: 0, moved: false, hold: null as null | { dir: number; acc: number } });
+  const w = useWidth(ref);
   const [drag, setDrag] = useState(false);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || !onWidth) return;
-    const ro = new ResizeObserver(() => onWidth(el.clientWidth));
-    ro.observe(el);
-    onWidth(el.clientWidth);
-    return () => ro.disconnect();
-  }, []);
-
-  const left = (t: number) => `${((t - lo) * K).toFixed(1)}px`;
-  const width = (a: number, b: number) => `${(Math.max(0, b - a) * K).toFixed(1)}px`;
-  const px = (a: number, b: number) => (b - a) * K;
+  const x = (t: number) => clamp((t - lo) / Math.max(1, hi - lo), 0, 1);
+  const pct = (t: number) => `${(x(t) * 100).toFixed(3)}%`;
   const marksKey = marks.map((m) => m.key).join();
-  const inner = useMemo(() => (
-    <>
-      {lanes.map((l) => (
-        <div key={l.id} class="band-lane" style={{ '--c': l.color } as never}>
-          <Pieces list={l.list} left={left} width={width} px={px} numbers={one} breakPx={one ? 44 : Infinity} />
-        </div>
-      ))}
-      {one && (
-        <div class="band-marks">
-          {thinMarks(marks, 14 / K).map((m) => (
-            <button key={m.key} type="button" class={`band-mark is-${m.kind ?? 'moment'}`} style={{ left: left(m.t) }} aria-label={m.label}
-              onClick={(e) => { e.stopPropagation(); m.open?.(); }}>
-              <MarkFace m={m} />
-            </button>
-          ))}
-        </div>
-      )}
-      {today && <span class="band-now" style={{ left: left(hi) }}><i />Now</span>}
-    </>
-  ), [...lanes.map((l) => l.list), lanes.length, lo, hi, one, today, marksKey]);
+  const top = useMemo(() => {
+    const gap = (MARK_GAP_PX / Math.max(1, w)) * (hi - lo);
+    return (
+      <div class="day-marks">
+        {spaced(marks.filter((m) => m.t >= lo && m.t <= hi), gap).map((m) => (
+          <button key={m.key} type="button" class={`day-mark is-${m.kind ?? 'moment'}`} style={{ left: pct(m.t) }} aria-label={m.label}
+            onClick={() => m.open?.()}>
+            <MarkFace m={m} />
+          </button>
+        ))}
+      </div>
+    );
+  }, [marksKey, lo, hi, w]);
+  const day = useMemo(() => list && (
+    <Pieces list={list} left={pct} width={(a, b) => `${((x(b) - x(a)) * 100).toFixed(3)}%`} px={() => 0} breakPx={Infinity} />
+  ), [list, lo, hi]);
 
-  const down = (e: PointerEvent) => {
-    if ((e.target as Element).closest('.band-mark')) return;
-    g.current = { on: true, x0: e.clientX, x: e.clientX, ts: e.timeStamp, moved: false, hold: null };
-  };
-  const move = (e: PointerEvent) => {
-    const d = g.current;
-    if (!d.on) return;
-    if (!d.moved) {
-      if (Math.abs(e.clientX - d.x0) < TAP_PX) return;
-      d.moved = true;
-      setDrag(true);
-      try { ref.current!.setPointerCapture(e.pointerId); } catch { /* lost pointer */ }
-      if (state.playing) update({ playing: false });
-    }
-    const dx = e.clientX - d.x;
-    const dtm = Math.max(1, e.timeStamp - d.ts);
-    d.x = e.clientX;
-    d.ts = e.timeStamp;
-    if (!dx) return;
-    // The finger drags the day: moving it right goes back in time.
-    const dir = dx < 0 ? 1 : -1;
-    let travel = Math.abs(dx);
-    if (d.hold) {
-      if (d.hold.dir !== dir) d.hold = null;
-      else {
-        d.hold.acc += travel;
-        if (d.hold.acc < SNAP_HOLD_PX) return;
-        travel = d.hold.acc - SNAP_HOLD_PX;
-        d.hold = null;
-      }
-    }
-    const cur = viewT();
-    let next = cur + (dir * travel) / K;
-    if (Math.abs(dx) / dtm >= FAST_DRAG) {
-      // Passing a run's start quickly: stop there.
-      let s: number | undefined;
-      if (dir > 0) s = snaps.find((x) => x > cur && x <= next);
-      else for (let i = snaps.length - 1; i >= 0; i--) if (snaps[i] < cur && snaps[i] >= next) { s = snaps[i]; break; }
-      if (s !== undefined) { next = s; d.hold = { dir, acc: 0 }; }
-    }
-    onMove(next);
-  };
-  const up = (e: PointerEvent) => {
-    const d = g.current;
-    if (!d.on) return;
-    d.on = false;
-    setDrag(false);
-    if (d.moved) {
-      const end = dayRange()[1];
-      if (today && viewT() >= end - LIVE_SNAP_MS) setViewTime(end);
-      return;
-    }
-    if ((e.target as Element).closest('.band-mark')) return;
+  const at = (cx: number) => {
     const r = ref.current!.getBoundingClientRect();
-    const t = T + (e.clientX - (r.left + r.width / 2)) / K;
-    let lane: string | null = null;
-    const ls = ref.current!.querySelectorAll('.band-lane');
-    ls.forEach((el, i) => { const b = el.getBoundingClientRect(); if (e.clientY >= b.top - 3 && e.clientY <= b.bottom + 3) lane = lanes[i]?.id ?? null; });
-    onTap(t, lane);
+    onSet(lo + clamp((cx - r.left) / r.width, 0, 1) * (hi - lo));
   };
+  const down = (e: PointerEvent) => {
+    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* lost pointer */ }
+    if (state.playing) update({ playing: false });
+    setDrag(true);
+    at(e.clientX);
+  };
+  const up = () => { if (!drag) return; setDrag(false); letGo(); };
   const key = (e: KeyboardEvent) => {
     const step = (e.shiftKey ? 10 : 1) * 60_000;
-    if (e.key === 'ArrowLeft') onMove(T - step);
-    else if (e.key === 'ArrowRight') onMove(T + step);
-    else if (e.key === 'Home') onMove(lo);
-    else if (e.key === 'End') onMove(hi);
+    if (e.key === 'ArrowLeft') onSet(T - step);
+    else if (e.key === 'ArrowRight') onSet(T + step);
+    else if (e.key === 'Home') onSet(lo);
+    else if (e.key === 'End') onSet(hi);
     else return;
     e.preventDefault();
   };
-
+  const f = x(T);
   return (
-    <div class={`band${one ? ' is-one' : ' is-all'}${drag ? ' is-drag' : ''}`} ref={ref} role="slider" tabIndex={0}
-      aria-label="Time of day" aria-valuemin={lo} aria-valuemax={hi} aria-valuenow={T} aria-valuetext={fmt.clock(T)}
-      style={one ? undefined : ({ '--lanes': lanes.length } as never)}
-      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { g.current.on = false; setDrag(false); }} onKeyDown={key}>
-      <div class="band-in" style={{ width: `${((hi - lo) * K).toFixed(0)}px`, transform: `translate3d(${(-(T - lo) * K).toFixed(1)}px,0,0)` }}>
-        {inner}
+    <div class={`day-bar${rows ? ' over-rows' : ''}`}>
+      {top}
+      <div class={`slider day-slider${drag ? ' is-drag' : ''}`} ref={ref} role="slider" tabIndex={0}
+        aria-label="The whole day" aria-valuemin={lo} aria-valuemax={hi} aria-valuenow={T} aria-valuetext={fmt.clock(T)}
+        onPointerDown={down} onPointerMove={(e) => { if (drag) at(e.clientX); }} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
+        {list
+          ? <div class="slider-track has-day">{day}</div>
+          : <div class="slider-track"><div class="slider-fill" style={{ width: `${(f * 100).toFixed(2)}%` }} /></div>}
+        {win && <span class="day-win" style={{ left: pct(win[0]), width: `${((x(win[1]) - x(win[0])) * 100).toFixed(3)}%` }} />}
+        <div class="slider-thumb" style={{ left: `${(f * 100).toFixed(2)}%` }}><span class="slider-bubble">{fmt.clock(T)}</span></div>
       </div>
-      <i class="band-head" aria-hidden="true" />
-      {note && <span class="band-note">{note}</span>}
+    </div>
+  );
+}
+
+/** The stretch the lower slider covers at T: the one at T, else the time before the first or after the last. */
+interface Win { a: number; b: number; kind: PieceKind | null }
+
+function winAt(list: Stretch[], T: number, lo: number, hi: number): Win {
+  const st = stretchAt(list, T);
+  if (st) return { a: Math.max(lo, st.start), b: Math.min(hi, st.end), kind: st.kind };
+  if (!list.length) return { a: lo, b: hi, kind: null };
+  if (T < list[0].start) return { a: lo, b: Math.max(lo + 1000, list[0].start), kind: null };
+  return { a: list[list.length - 1].end, b: Math.max(hi, list[list.length - 1].end + 1000), kind: null };
+}
+
+/**
+ * One stretch as a slider with a knob, the arrows either side jumping run to
+ * run. Within the stretch the knob moves by how far the finger slid, so
+ * pushing on past an end turns to the next or previous stretch.
+ */
+function StretchBar({ win, T, at, onSet, mine, prev, next, onPrev, onNext, center, endWord }: {
+  win: Win; T: number; at: (t: number) => Win; onSet: (t: number) => void; mine: boolean;
+  prev: boolean; next: boolean; onPrev: () => void; onNext: () => void;
+  center: string | null; endWord: string | null;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const g = useRef({ on: false, x: 0, push: 0 });
+  const [drag, setDrag] = useState(false);
+  const f = win.b > win.a ? clamp((T - win.a) / (win.b - win.a), 0, 1) : 1;
+
+  const slide = (cx: number) => {
+    const d = g.current;
+    const r = ref.current!.getBoundingClientRect();
+    const now = viewT();
+    const w = at(now);
+    const dx = cx - d.x;
+    d.x = cx;
+    const t = now + (dx * (w.b - w.a)) / r.width;
+    if (t < w.b && t >= w.a) { d.push = 0; onSet(t); return; }
+    d.push += dx;
+    if (d.push > PUSH_PX) { d.push = 0; onSet(w.b); }
+    else if (d.push < -PUSH_PX) { d.push = 0; onSet(w.a - 1000); }
+    else onSet(clamp(t, w.a, w.b - 1000));
+  };
+  const down = (e: PointerEvent) => {
+    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* lost pointer */ }
+    if (state.playing) update({ playing: false });
+    g.current = { on: true, x: e.clientX, push: 0 };
+    setDrag(true);
+    const r = ref.current!.getBoundingClientRect();
+    onSet(win.a + clamp((e.clientX - r.left) / r.width, 0, 0.999) * (win.b - win.a));
+  };
+  const up = () => { if (!g.current.on) return; g.current.on = false; setDrag(false); letGo(); };
+  const key = (e: KeyboardEvent) => {
+    const step = e.shiftKey ? 30_000 : 5_000;
+    if (e.key === 'ArrowLeft') onSet(T - step);
+    else if (e.key === 'ArrowRight') onSet(T + step);
+    else if (e.key === 'Home') onSet(win.a);
+    else if (e.key === 'End') onSet(win.b - 1000);
+    else return;
+    e.preventDefault();
+  };
+  return (
+    <div class="tl-stretch">
+      <div class="tl-bar">
+        <button type="button" class="round tl-step" aria-label="Previous run" disabled={!prev} onClick={onPrev}><IconChevron dir="left" /></button>
+        <div class={`slider stretch-slider${drag ? ' is-drag' : ''}${mine ? ' is-mine' : ''}`} ref={ref} role="slider" tabIndex={0}
+          aria-label="This part of the day" aria-valuemin={win.a} aria-valuemax={win.b} aria-valuenow={T} aria-valuetext={fmt.clockSec(T)}
+          onPointerDown={down} onPointerMove={(e) => { if (g.current.on) slide(e.clientX); }} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
+          <div class="slider-track"><div class="slider-fill" style={{ width: `${(f * 100).toFixed(2)}%` }} /></div>
+          <div class="slider-thumb" style={{ left: `${(f * 100).toFixed(2)}%` }}><span class="slider-bubble">{fmt.clockSec(T)}</span></div>
+        </div>
+        <button type="button" class="round tl-step" aria-label="Next run" disabled={!next} onClick={onNext}><IconChevron dir="right" /></button>
+      </div>
+      <div class="tl-stretch-ends">
+        <span>{fmt.clock(win.a)}</span>
+        {center && <b>{center}</b>}
+        <span>{endWord ?? fmt.clock(win.b)}</span>
+      </div>
     </div>
   );
 }
@@ -340,19 +360,53 @@ function captionOf(id: string, T: number): { title: string; sub: string | null; 
     case 'walk': return { title: `Walking · ${dur}`, sub: null, diff: undefined };
     case 'hop': return { title: `Hopping across the flats · ${dur}`, sub: null, diff: undefined };
     case 'wait': {
-      // A short wait right before a lift is its line.
-      const q = list[list.indexOf(p) + 1];
-      const lift = q && q.kind === 'lift' && q.start <= p.end ? q.seg?.name : null;
-      return { title: lift ? `Waiting for ${lift} · ${dur}` : `Waiting · ${dur}`, sub: null, diff: undefined };
+      const lift = liftAfter(id, p);
+      return { title: lift ? `Waiting for ${lift} · ${dur}` : `Stopped · ${dur}`, sub: null, diff: undefined };
     }
     default: return { title: `Break · ${dur}`, sub: null, diff: undefined };
   }
 }
 
-/** Nobody out on the slopes at T: "Nobody skiing · 48 min" over the band. */
-function everyoneNote(T: number): string | null {
-  const p = pieceAt(everyonePieces(), T);
-  return p && p.kind === 'break' ? `Nobody skiing · ${fmt.duration(p.end - p.start)}` : null;
+/** A short stop right before a lift is its line: that lift's name, else null. */
+function liftAfter(id: string, p: Piece): string | null {
+  const list = piecesOf(id);
+  const q = list[list.indexOf(p) + 1];
+  return q && q.kind === 'lift' && q.start <= p.end ? q.seg?.name ?? null : null;
+}
+
+/** "Ben", "Ben and Theo", "3 people" (three names don't fit between the stretch's two times). */
+function names(ids: string[]): string {
+  const me = state.me?.rider.id;
+  const n = ids.map((id) => (id === me ? 'You' : state.riders.get(id)?.name ?? 'Someone'));
+  if (n.length > 2) return `${n.length} people`;
+  return n.join(' and ');
+}
+
+/** Everyone at T, under the lower slider: "Ben · Run 3 · South Look Ma", "Ben and DUNK skiing", "Nobody skiing · 48 min". */
+function everyoneLine(T: number, win: Win): string | null {
+  if (win.kind === null) return null;
+  if (win.kind === 'break') return `Nobody skiing · ${fmt.duration(win.b - win.a)}`;
+  const kind = pieceAt(everyonePieces(), T)?.kind ?? win.kind;
+  const who: { id: string; p: Piece }[] = [];
+  for (const id of stripRiders()) {
+    const p = pieceAt(piecesOf(id), T);
+    if (p && (p.kind === kind || (kind === 'walk' && p.kind === 'hop'))) who.push({ id, p });
+  }
+  if (!who.length) return null;
+  const ids = who.map((w) => w.id);
+  switch (kind) {
+    case 'run': return who.length === 1 ? `${names(ids)} · ${runTitle(who[0].p)}` : `${names(ids)} skiing`;
+    case 'lift': {
+      const lift = who[0].p.seg?.name;
+      return lift && who.every((w) => w.p.seg?.name === lift) ? `${names(ids)} on ${lift}` : `${names(ids)} on lifts`;
+    }
+    case 'walk': case 'hop': return `${names(ids)} walking`;
+    case 'wait': {
+      const lift = liftAfter(who[0].id, who[0].p);
+      return lift && who.every((w) => liftAfter(w.id, w.p) === lift) ? `${names(ids)} waiting for ${lift}` : `${names(ids)} stopped`;
+    }
+    default: return null;
+  }
 }
 
 // ---------------------------------------------------------------- the two views
@@ -375,34 +429,20 @@ function pickRow(id: string, t: number | null, run: Piece | null) {
 }
 
 /** One rider's whole day, tapped open from everyone's. */
-function OnePerson({ id, lo, hi, T, today }: { id: string; lo: number; hi: number; T: number; today: boolean }) {
+function OnePerson({ id, lo, hi, hiNow, T, today }: { id: string; lo: number; hi: number; hiNow: number; T: number; today: boolean }) {
   const s = state;
   const r = s.riders.get(id)!;
   const me = s.me?.rider.id;
-  const [bandPx, setBandPx] = useState(300);
   const list = piecesOf(id);
   const runs = runsOf(id);
-  const half = bandPx / 2 / K;
+  const stretches = stretchesOf(id);
+  const at = (t: number) => winAt(stretches, t, lo, hiNow);
+  const win = at(T);
   const prev = [...runs].reverse().find((p) => p.start < T - 2000) ?? null;
   const next = runs.find((p) => p.start > T + 500) ?? null;
   const cap = captionOf(id, T);
   const marks = dayMarks(lo, hi).filter((m) => m.riderId === id);
-  const lanes = useMemo(() => [{ id, color: r.color, list }], [id, r.color, list]);
-  const snaps = useMemo(() => runStarts(id), [list]);
-  const go = (p: Piece | null) => p && showStretch(id, p);
-  const x = (t: number) => clamp((t - lo) / (hi - lo), 0, 1);
-  const overview = useMemo(() => (
-    <Pieces list={list} left={(t) => `${(x(t) * 100).toFixed(3)}%`} width={(a, b) => `${((x(b) - x(a)) * 100).toFixed(3)}%`} px={() => 0} breakPx={Infinity} />
-  ), [list, lo, hi]);
-  const tapStrip = (e: MouseEvent) => {
-    const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setViewTime(lo + clamp((e.clientX - b.left) / b.width, 0, 1) * (hi - lo), true);
-  };
-  const tapBand = (t: number) => {
-    const p = pieceAt(list, t);
-    if (p && p.kind !== 'wait' && p.kind !== 'break') showStretch(id, p);
-    else setViewTime(t, true);
-  };
+  const put = (t: number) => setViewTime(clamp(t, lo, today ? hiNow - 1000 : hi), true);
   return (
     <div class="tl tl-one" style={{ '--c': r.color } as never}>
       <div class="one-head">
@@ -413,16 +453,10 @@ function OnePerson({ id, lo, hi, T, today }: { id: string; lo: number; hi: numbe
         <span class="one-clock">{fmt.clock(T)}</span>
         <button type="button" class="icon-btn" aria-label="Back to everyone" onClick={closeRider}><IconClose size={18} /></button>
       </div>
-      <div class="ov" role="button" aria-label={`${r.name}'s whole day`} onClick={tapStrip}>
-        {overview}
-        <span class="ov-win" style={{ left: `${(x(T - half) * 100).toFixed(2)}%`, width: `${((x(T + half) - x(T - half)) * 100).toFixed(2)}%` }} />
-      </div>
-      <div class="one-bar">
-        <button type="button" class="round tl-step" aria-label="Previous run" disabled={!prev} onClick={() => go(prev)}><IconChevron dir="left" /></button>
-        <Band lanes={lanes} lo={lo} hi={hi} T={T} today={today} one marks={marks} snaps={snaps} note={null}
-          onMove={(t) => setViewTime(clamp(t, lo, today ? hi - 1000 : hi), true)} onTap={tapBand} onWidth={setBandPx} />
-        <button type="button" class="round tl-step" aria-label="Next run" disabled={!next} onClick={() => go(next)}><IconChevron dir="right" /></button>
-      </div>
+      <DayBar lo={lo} hi={hi} T={T} marks={marks} list={list} win={win.kind ? [win.a, win.b] : null} onSet={put} />
+      <StretchBar win={win} T={T} at={at} onSet={put} mine
+        prev={!!prev} next={!!next} onPrev={() => prev && showStretch(id, prev)} onNext={() => next && showStretch(id, next)}
+        center={null} endWord={today && win.b >= hiNow ? 'Now' : null} />
       <div class="one-cap">
         <button class="round dark" aria-label={s.playing ? 'Pause the replay' : 'Play the replay'} aria-pressed={s.playing} onClick={togglePlay}>
           {s.playing ? <IconPause /> : <IconPlay />}
@@ -444,12 +478,9 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
   const hi = today ? Math.max(lo + 60_000, Math.ceil(hiNow / 60_000) * 60_000) : hiNow;
   const live = isLive() && today;
   const T = live ? hiNow : clamp(viewT(), lo, hiNow);
-  const [bandPx, setBandPx] = useState(300);
   const ids = rows ? stripRiders() : [];
-  const lanes = useMemo(() => ids.map((id) => ({ id, color: s.riders.get(id)?.color ?? '#8a929e', list: piecesOf(id) })), [ids.join(), ...ids.map((id) => s.segments.get(id))]);
-  const snaps = useMemo(() => runStarts(null), [...ids.map((id) => s.segments.get(id))]);
   const one = !live && rows && s.selected && s.riders.has(s.selected) ? s.selected : null;
-  if (one) return <OnePerson id={one} lo={lo} hi={hi} T={T} today={today} />;
+  if (one) return <OnePerson id={one} lo={lo} hi={hi} hiNow={hiNow} T={T} today={today} />;
 
   // With no signal the live end is the last word anyone sent.
   const quiet = live && (!s.online || s.stream === 'retrying');
@@ -466,7 +497,15 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
   const chosen = s.following && !s.followAuto && s.followIds.length > 0;
   // Live, a rider has Follow me on the map; Follow the action is for people watching.
   const followBtn = showFollowRiders(s.autoCamera) && !!s.pkg && !(s.highlights && !s.highlights.done) && !chosen && !(live && s.me && !s.autoCamera);
-  const half = bandPx / 2 / K;
+  const back = strip && !live;
+  const stretches = back ? stretchesOf(null) : [];
+  const at = (t: number) => winAt(stretches, t, lo, hiNow);
+  const win = back ? at(T) : null;
+  const runStretches = stretches.filter((x) => x.kind === 'run');
+  const prev = [...runStretches].reverse().find((x) => x.start < T - 2000) ?? null;
+  const next = runStretches.find((x) => x.start > T + 500) ?? null;
+  const put = (t: number) => scrubTo(clamp(t, lo, today ? hiNow - 1000 : hi));
+  const jump = (x: Stretch | null) => { if (!x) return; update({ playing: false }); scrubTo(x.start); };
   return (
     <div class={`tl${strip ? ' has-rows' : ''}`}>
       <div class="tl-head">
@@ -494,18 +533,15 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
           {followBtn && <FollowRiders on={s.autoCamera} />}
         </div>
       )}
-      {strip && !live && (
-        <Band lanes={lanes} lo={lo} hi={hi} T={T} today={today} one={false} marks={[]} snaps={snaps} note={everyoneNote(T)}
-          onMove={(t) => scrubTo(clamp(t, lo, today ? hiNow - 1000 : hi))}
-          onTap={(t, lane) => {
-            const run = lane ? pieceAt(runsOf(lane), t) : null;
-            if (lane && run) showStretch(lane, run);
-            else scrubTo(t);
-          }}
-          onWidth={setBandPx} />
-      )}
-      {strip && !live && (
-        <Everyone lo={lo} hi={hi} T={T} marks={dayMarks(lo, hi)} win={[T - half, T + half]} onPick={pickRow} />
+      {back && win && (
+        <>
+          {/* The whole day over everyone's rows (lined up with them), then the stretch the rows outline. */}
+          <DayBar lo={lo} hi={hi} T={T} marks={dayMarks(lo, hi)} list={null} win={null} onSet={put} rows />
+          <Everyone lo={lo} hi={hi} T={T} win={win.kind ? [win.a, win.b] : null} onPick={pickRow} />
+          <StretchBar win={win} T={T} at={at} onSet={put} mine={false}
+            prev={!!prev} next={!!next} onPrev={() => jump(prev)} onNext={() => jump(next)}
+            center={everyoneLine(T, win)} endWord={today && win.b >= hiNow ? 'Now' : null} />
+        </>
       )}
     </div>
   );

@@ -9,12 +9,18 @@
 //
 // The zoom goes with speed: close in when they are slow or standing, wider
 // when they are flying, with room ahead of them in the way they are going.
+//
+// Looking back (playing or dragging the timeline, not the highlights or
+// Follow the action), the camera holds still instead: it frames the whole
+// stretch the timeline's lower slider is on (a run, a lift ride, a walk) once,
+// and the dot moves across the map; the next stretch gets framed in turn.
 import maplibregl from 'maplibre-gl';
+import { piecesOf, stretchAt, stretchesOf } from '../dayline';
 import { showingLive } from '../derive';
 import { idxAt, riderNow } from '../replay';
 import { isLive, state, update, viewT } from '../store';
 import { pickShot, resetDirector } from './director';
-import { atResort, fitResort, focusOn, follow as mapFollow, frameRotated, lookUphillFrom, map, uiPadding, viewerMoved, viewerTouchedAt } from './map';
+import { atResort, fitResort, fitRotated, focusOn, follow as mapFollow, frameRotated, lookUphillFrom, map, uiPadding, viewerMoved, viewerTouchedAt } from './map';
 
 /** Follow these riders: the map keeps them in view as they move. */
 export function follow(ids: string[]) {
@@ -209,7 +215,7 @@ function restart() {
 
 /** Pinching while the map follows keeps the viewer's zoom, nudged from ours. */
 export function watchFollowZoom() {
-  mapFollow.again = () => { last = ''; applyFollow(true); };
+  mapFollow.again = () => { last = ''; framed = ''; applyFollow(true); };
   map.on('zoomend', (e) => {
     if (!(e as { originalEvent?: Event }).originalEvent || !state.following || lastTarget === null) return;
     zoomNudge = Math.max(-3, Math.min(3, map.getZoom() - lastTarget));
@@ -237,6 +243,7 @@ function offset(p: { lon: number; lat: number }, east: number, north: number): [
 /** Keep the followed riders in view. Called on every change; moves only when they moved. */
 export function applyFollow(first = false) {
   if (!map || !state.following || !state.followIds.length) return;
+  if (stretchCameraOn()) { stretchCamera(); return; }
   if (state.playing) { replayCamera(first); return; }
   cam = null;
   const pts: [number, number][] = [];
@@ -282,9 +289,92 @@ export function applyFollow(first = false) {
   map.easeTo({ center: f.center, zoom: f.zoom, duration: first ? 800 : 900, freezeElevation: true });
 }
 
+// ---------------------------------------------------------------- the stretch camera
+//
+// Looking back, the camera frames one whole stretch and holds still while
+// the time moves through it (Aaron's brother: "zoom in to hold the entire
+// run, and hold still while you track through the whole run").
+
+/** Room around a framed stretch, so a short one isn't framed nose-close (m each way from its middle). */
+const STRETCH_ROOM_M = 150;
+/** Room around riders standing still, when they have to be brought back into view. */
+const STAND_ROOM_M = 250;
+/** Extra margin around the framed stretch (px): room for the dot and its name at either end. */
+const STRETCH_MARGIN_PX = 44;
+
+/** The stretch framed last (who and when), and when (performance.now ms). */
+let framed = '';
+let framedAt = -Infinity;
+
+/** The next stretch is framed even if it's the one framed last (a run picked on the timeline). */
+export function reframeStretch() { framed = ''; }
+
+/** Looking back, not the highlights and not Follow the action picking shots. */
+function stretchCameraOn(): boolean {
+  if (showingLive()) return false;
+  if (state.highlights && !state.highlights.done) return false;
+  if (state.followAuto && (state.autoCamera || state.tv)) return false;
+  return true;
+}
+
+/** Riders' track points between a and b (thinned). */
+function trackBetween(ids: string[], a: number, b: number): [number, number][] {
+  const out: [number, number][] = [];
+  for (const id of ids) {
+    const tr = state.tracks.get(id);
+    if (!tr || !tr.t.length) continue;
+    const i0 = Math.max(0, idxAt(tr.t, a)), i1 = Math.min(tr.t.length - 1, idxAt(tr.t, b) + 1);
+    const step = Math.max(1, Math.floor((i1 - i0) / 150));
+    for (let i = i0; i <= i1; i += step) out.push([tr.lon[i], tr.lat[i]]);
+  }
+  return out;
+}
+
+/** Every one of these points inside the free part of the map (not under the cards). */
+function allInView(pts: [number, number][]): boolean {
+  const pad = uiPadding();
+  const c = map.getContainer();
+  return pts.every(([lon, lat]) => {
+    const p = map.project([lon, lat]);
+    return p.x >= pad.left + 12 && p.x <= c.clientWidth - pad.right - 12 && p.y >= pad.top + 12 && p.y <= c.clientHeight - pad.bottom - 12;
+  });
+}
+
+function frame(pts: [number, number][], room: number) {
+  if (!pts.length) return;
+  let lon = 0, lat = 0;
+  for (const p of pts) { lon += p[0]; lat += p[1]; }
+  const mid = { lon: lon / pts.length, lat: lat / pts.length };
+  fitRotated([...pts, offset(mid, -room, -room), offset(mid, room, room)], map.getBearing(), { maxZoom: MAX_ZOOM, duration: 900, margin: STRETCH_MARGIN_PX });
+}
+
+function stretchCamera() {
+  const T = viewT();
+  // One rider's day open: their stretches. Else everyone's, framing whoever was out on it.
+  const one = state.selected && state.followIds.includes(state.selected) ? state.selected : null;
+  const st = stretchAt(stretchesOf(one), T);
+  if (!st) return;
+  const key = `${one ?? 'all'}|${st.start}`;
+  if (key === framed) return;
+  // The viewer moved the map: theirs for the rest of this stretch, and the next waits until they've let go.
+  const hands = viewerTouchedAt();
+  if (hands > framedAt && performance.now() - hands < LET_GO_REPLAY_MS) return;
+  framed = key;
+  framedAt = performance.now();
+  const ids = one ? [one] : [...state.riders.keys()].filter((id) => piecesOf(id).some((p) => p.kind !== 'wait' && p.kind !== 'break' && p.start < st.end && p.end > st.start));
+  if (st.kind === 'wait' || st.kind === 'break' || !ids.length) {
+    // Standing still: hold, unless they're out of view.
+    const here: [number, number][] = [];
+    for (const id of one ? [one] : state.followIds) { const n = riderNow(id); if (n.pos) here.push([n.pos.lon, n.pos.lat]); }
+    if (here.length && !allInView(here)) frame(here, STAND_ROOM_M);
+    return;
+  }
+  frame(trackBetween(ids, st.start, st.end), STRETCH_ROOM_M);
+}
+
 // ---------------------------------------------------------------- the replay camera
 //
-// Playing (the day's highlights, or Play): a calm camera, like a steady
+// Playing the day's highlights, or Follow the action picking shots: a calm camera, like a steady
 // follow shot. It glides after a point a little ahead of the riders, eased
 // over about a second, so the riders sit still on screen while the mountain
 // slides by. One zoom for a whole run (out only if someone would leave the

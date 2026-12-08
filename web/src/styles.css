@@ -862,7 +862,7 @@ html.page #ui { position: static; pointer-events: auto; }
 .ev-rows { position: relative; display: flex; flex-direction: column; }
 .ev-overlay { position: absolute; left: var(--ev-label); right: 0; top: 0; bottom: 0; pointer-events: none; z-index: 2; }
 .ev-now { position: absolute; top: 0; bottom: -2px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); }
-/* The stretch the band above shows. */
+/* The stretch the lower slider covers. */
 .ev-win { position: absolute; top: 0; bottom: 0; min-width: 6px; border: 1.5px solid rgba(20, 26, 36, 0.55); border-radius: 5px; box-sizing: border-box; }
 .ev-row { display: flex; align-items: stretch; height: 32px; }
 .ev-who { flex: none; width: var(--ev-label); display: flex; align-items: center; gap: 5px; min-width: 0; padding: 0 4px 0 0; box-sizing: border-box; text-align: left; }
@@ -883,39 +883,41 @@ button.ev-who:active { background: var(--press); }
 .ev-ticks { position: relative; height: 14px; margin: 2px 0 0 var(--ev-label); font-size: var(--fs-caption); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ev-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 
-/* The band: the day sliding under a fixed playhead (drag it). */
-.band { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; cursor: grab; outline: none; border-radius: 10px; background: rgba(20, 26, 36, 0.04); }
-/* The day slides in and out under soft edges rather than being cut off. */
-.band::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 2; border-radius: inherit; background: linear-gradient(to right, rgba(246, 247, 249, 0.95), rgba(246, 247, 249, 0) 16px, rgba(246, 247, 249, 0) calc(100% - 16px), rgba(246, 247, 249, 0.95)); }
-.band.is-drag { cursor: grabbing; }
-.band:focus-visible { box-shadow: 0 0 0 2px rgba(35, 104, 225, 0.5); }
-.band-in { position: absolute; top: 0; bottom: 0; left: 50%; will-change: transform; }
-.band-head { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text); pointer-events: none; z-index: 3; }
-.band-head::before { content: ''; position: absolute; top: 0; left: -4px; border: 5px solid transparent; border-top: 6px solid var(--text); border-bottom: 0; }
-.band-note { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4; padding: 2px 8px; border-radius: 999px; background: #fff; color: var(--text); font-size: var(--fs-caption); font-weight: 650; white-space: nowrap; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); pointer-events: none; }
-.band-now { position: absolute; top: 50%; transform: translateY(-50%); margin-left: 4px; display: flex; align-items: center; gap: 4px; font-size: var(--fs-caption); font-weight: 700; color: var(--red); white-space: nowrap; }
-.band-now i { width: 8px; height: 8px; margin-left: -8px; border-radius: 50%; background: var(--red); animation: blink 2s ease-in-out infinite; }
-/* Everyone: a thin lane per rider. */
-.band.is-all { margin: 8px 0 0; height: calc(var(--lanes, 2) * 10px + 14px); }
-.band.is-all .band-in { display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 7px 0; box-sizing: border-box; }
-.band-lane { position: relative; height: 7px; flex: none; }
-.band.is-all .dp-run { height: 7px; margin-top: -3.5px; border-radius: 2px; }
-.band.is-all .dp-lift { height: 3px; margin-top: -1.5px; }
-.band.is-all .dp-walk { height: 3px; margin-top: -1.5px; background-size: 4px 3px; }
-.band.is-all .dp-wait { height: 1px; margin-top: -0.5px; }
-/* One person: marks above, then the runs, numbered. */
-.band.is-one { height: 62px; }
-.band.is-one .band-lane { position: absolute; left: 0; right: 0; top: 18px; height: 44px; }
-.band.is-one .dp-run { height: 28px; margin-top: -14px; border-radius: 5px; color: #fff; font-size: 12px; font-weight: 700; line-height: 28px; text-align: center; overflow: hidden; text-shadow: 0 0 2px rgba(0, 0, 0, 0.35); }
-.band.is-one .dp-lift { height: 8px; margin-top: -4px; border-radius: 4px; }
-.band.is-one .dp-walk { height: 6px; margin-top: -3px; background-size: 7px 6px; background-image: radial-gradient(circle, #9aa3ae 2px, transparent 2.4px); }
-.band.is-one .dp-break { font-size: var(--fs-caption); }
-.band-marks { position: absolute; left: 0; right: 0; top: 1px; height: 18px; }
-.band-mark { position: absolute; top: 0; width: 18px; height: 18px; margin-left: -9px; padding: 0; display: grid; place-items: center; border-radius: 50%; color: var(--text); background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); }
-.band-mark::before { content: ''; position: absolute; inset: -6px -4px; }
-.band-mark.is-photo { background: #c9ced6; box-shadow: 0 0 0 1.5px #fff, 0 1px 3px rgba(0, 0, 0, 0.25); }
-.band-mark img { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; }
-.band-mark svg { width: 11px; height: 11px; }
+/* Everyone's rows without marks (they're over the day slider): a little shorter. */
+.ev.is-bare .ev-row { height: 27px; }
+.ev.is-bare .ev-track .dp { top: 14px; }
+
+/* The two sliders: the whole day, then one stretch of it. */
+.day-bar { position: relative; margin: 2px 0 0; }
+/* Over everyone's rows: lined up with their day, past the names (.ev's --ev-label). */
+.day-bar.over-rows { margin-left: 64px; }
+.day-bar.over-rows + .ev { margin-top: 0; }
+.day-marks { position: relative; height: 20px; margin: 0 0 -6px; }
+.day-mark { position: absolute; top: 0; width: 18px; height: 18px; margin-left: -9px; padding: 0; display: grid; place-items: center; border-radius: 50%; color: var(--text); background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); z-index: 1; }
+/* A finger-sized target around the small mark. */
+.day-mark::before { content: ''; position: absolute; inset: -6px -3px -2px; }
+.day-mark.is-photo { background: #c9ced6; box-shadow: 0 0 0 1.5px #fff, 0 1px 3px rgba(0, 0, 0, 0.25); }
+.day-mark img { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; }
+.day-mark svg { width: 11px; height: 11px; }
+.day-slider::before { bottom: -4px; }
+/* One rider's day drawn in the track, in place of the fill. */
+.slider-track.has-day { top: 16.5px; height: 10px; overflow: visible; background: none; }
+.slider-track.has-day::before { content: ''; position: absolute; left: 0; right: 0; top: 4px; height: 2px; border-radius: 1px; background: rgba(20, 26, 36, 0.1); }
+.slider-track.has-day .dp-run { height: 10px; margin-top: -5px; border-radius: 2px; background: var(--c); }
+.slider-track.has-day .dp-lift { height: 4px; margin-top: -2px; }
+.slider-track.has-day .dp-walk { height: 3px; margin-top: -1.5px; background-size: 4px 3px; }
+/* The stretch the lower slider covers. */
+.day-win { position: absolute; top: 12px; height: 19px; min-width: 6px; border: 1.5px solid var(--text); border-radius: 5px; box-sizing: border-box; pointer-events: none; }
+.tl-bar { display: flex; align-items: center; gap: 6px; }
+.tl-bar .slider { flex: 1; min-width: 0; }
+.tl-bar .round { width: 32px; height: 32px; margin-top: 4px; }
+.tl-step:disabled { opacity: 0.35; }
+.stretch-slider .slider-track { background: rgba(20, 26, 36, 0.13); }
+.stretch-slider.is-mine .slider-fill { background: var(--c); }
+.tl-stretch-ends { display: flex; align-items: baseline; gap: 8px; margin: -4px 38px 2px; font-size: var(--fs-caption); color: var(--muted); font-variant-numeric: tabular-nums; }
+.tl-stretch-ends span { flex: none; }
+.tl-stretch-ends span:last-child { margin-left: auto; }
+.tl-stretch-ends b { flex: 1; min-width: 0; text-align: center; font-weight: 650; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* One person. */
 .tl-one { padding: 8px 12px 6px; }
@@ -927,16 +929,6 @@ button.ev-who:active { background: var(--press); }
 .one-name small { font-size: var(--fs-caption); color: var(--muted); }
 .one-clock { flex: none; font-size: var(--fs-title); font-weight: 700; font-variant-numeric: tabular-nums; }
 .one-head .icon-btn { align-self: center; }
-/* Their whole day, thin, with the part the band shows bracketed. */
-.ov { position: relative; height: 8px; margin: 6px 0 6px; cursor: pointer; }
-.ov::before { content: ''; position: absolute; inset: -8px 0; }
-.ov .dp-run { height: 8px; margin-top: -4px; border-radius: 2px; background: var(--c); }
-.ov .dp-lift { height: 4px; margin-top: -2px; }
-.ov .dp-walk { height: 3px; margin-top: -1.5px; background-size: 4px 3px; }
-.ov-win { position: absolute; top: -4px; bottom: -4px; min-width: 6px; border: 1.5px solid var(--text); border-radius: 4px; box-sizing: border-box; pointer-events: none; }
-.one-bar { display: flex; align-items: center; gap: 6px; }
-.one-bar .round { width: 32px; height: 32px; margin-top: 18px; }
-.tl-step:disabled { opacity: 0.35; }
 .one-cap { display: flex; align-items: center; gap: 10px; margin-top: 6px; min-height: 40px; }
 .one-what { min-width: 0; display: flex; flex-direction: column; }
 .one-what b { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 650; min-width: 0; }

@@ -96,26 +96,22 @@ export function runCount(n: number): string {
 }
 
 /**
- * A day's stretches drawn along a line (the rows, the timeline's band and its
- * overview strip all use this). `left` and `width` place a stretch; `px` is
- * its width on screen, for what fits inside: a run's number, "Break".
+ * A day's stretches drawn along a line (the rows and one rider's day slider
+ * use this). `left` and `width` place a stretch; `px` is
+ * its width on screen, for whether "Break" fits inside.
  */
-export function Pieces({ list, left, width, px, numbers = false, breakPx = BREAK_LABEL_PX }: {
+export function Pieces({ list, left, width, px, breakPx = BREAK_LABEL_PX }: {
   list: Piece[];
   left: (t: number) => string;
   width: (a: number, b: number) => string;
   px: (a: number, b: number) => number;
-  numbers?: boolean;
   breakPx?: number;
 }) {
   return (
     <>
       {list.map((p) => {
         const style = { left: left(p.start), width: width(p.start, p.end) };
-        if (p.kind === 'run') {
-          const w = px(p.start, p.end);
-          return <span key={p.start} class="dp dp-run" style={style}>{numbers && w >= 14 ? p.n : null}</span>;
-        }
+        if (p.kind === 'run') return <span key={p.start} class="dp dp-run" style={style} />;
         if (p.kind === 'break') return px(p.start, p.end) >= breakPx ? <span key={p.start} class="dp dp-break" style={style}>Break</span> : null;
         return <span key={p.start} class={`dp dp-${p.kind === 'hop' ? 'walk' : p.kind}`} style={style} />;
       })}
@@ -147,7 +143,7 @@ export function thinMarks(marks: StripMark[], gap: number): StripMark[] {
 }
 
 /** Keeps the width (px) of an element. */
-function useWidth(ref: { current: HTMLElement | null }): number {
+export function useWidth(ref: { current: HTMLElement | null }): number {
   const [w, setW] = useState(0);
   useEffect(() => {
     const el = ref.current;
@@ -163,7 +159,7 @@ function useWidth(ref: { current: HTMLElement | null }): number {
 /**
  * The rows. `lo`/`hi` are the day's span (the timeline's), `T` the time shown
  * (null when live). `only` keeps one rider's row. `win` is the stretch the
- * timeline's band shows, lightly shaded. `onPick(id, t)` is a tap on a row
+ * lower slider covers, outlined. `onPick(id, t)` is a tap on a row
  * (t null for the face); without it, a tap on a run opens that run.
  */
 export function Everyone({ lo, hi, T, only, marks = [], win = null, onPick }: {
@@ -243,7 +239,7 @@ export function Everyone({ lo, hi, T, only, marks = [], win = null, onPick }: {
     );
   }
   return (
-    <div class="ev" role="group" aria-label={only ? 'Your day' : "Everyone's day"}>
+    <div class={`ev${marks.length ? '' : ' is-bare'}`} role="group" aria-label={only ? 'Your day' : "Everyone's day"}>
       <div class="ev-rows">
         {overlay}
         {rows}
