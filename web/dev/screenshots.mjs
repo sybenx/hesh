@@ -509,7 +509,7 @@ try {
       await page.waitForTimeout(600);
 
       // Garmin days: added, already added, nothing at a mountain, not a watch file.
-      await you.locator('.en-row', { hasText: 'Add a Garmin watch day' }).click();
+      await you.locator('.en-row', { hasText: 'Add a day from your Garmin watch' }).click();
       const g = page.locator('.en-sheet[aria-label="Add a Garmin watch day"]');
       await g.waitFor();
       const dayReload = page.waitForRequest((r) => /\/days\/\d{4}-\d{2}-\d{2}$/.test(new URL(r.url()).pathname) && !r.url().includes('since='), { timeout: 10_000 }).then(() => true, () => false);
