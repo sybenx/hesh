@@ -24,6 +24,8 @@ export class Processor {
   private closed = false;
   /** Finds the day's moments after each rider-day is processed (contract 0.9.8). */
   moments: Moments | null = null;
+  /** Called after a rider's day is processed and stored. */
+  onProcessed: ((key: DayKey) => void) | null = null;
 
   constructor(
     private db: DB,
@@ -178,6 +180,7 @@ export class Processor {
       // Before day_updated, so a map fetching the day gets the new moments with it.
       this.moments?.refresh(key.tripId, key.day);
       this.hub.broadcast(key.groupId, { type: 'day_updated', trip_id: key.tripId, date: key.day, rider_id: key.riderId });
+      this.onProcessed?.(key);
       return true;
     } catch (err) {
       // A processing fault must never block ingest: the raw track still serves.

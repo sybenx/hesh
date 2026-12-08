@@ -5,6 +5,7 @@ import { haversine } from './geo.js';
 import type { S } from './contract.js';
 import type { ResortFeatures } from './processing/index.js';
 import { findLinks } from './status-links.js';
+import { localDate } from './time.js';
 import { Shapes } from './status-shapes.js';
 
 export type ResortStatusIn = S['ResortStatusIn'];
@@ -117,7 +118,8 @@ function named(fc: GeoJSON.FeatureCollection | undefined): Named[] {
 type Matched = Pick<ResortStatus, 'lifts' | 'runs' | 'area_closed' | 'links'>;
 
 /** Status entries with the map features they name, and what the map shows closed besides. */
-export function matchStatus(input: ResortStatusIn, features: ResortFeatures | null): Matched {
+/** `tracks`: riders' runs at the resort that day ([lon, lat] points), for the links (0.9.21). */
+export function matchStatus(input: ResortStatusIn, features: ResortFeatures | null, tracks: number[][][] = []): Matched {
   const lifts = new NameMatcher(named(features?.lifts));
   const runs = new NameMatcher(named(features?.runs));
   const out: Matched = {
@@ -132,12 +134,12 @@ export function matchStatus(input: ResortStatusIn, features: ResortFeatures | nu
   const shapes = new Shapes([features.runs, features.lifts]);
   loneOfAKind(out.lifts, features.lifts, shapes);
   out.area_closed = areaClosed(out, features, shapes);
-  out.links = links(out, features);
+  out.links = links(out, features, tracks);
   return out;
 }
 
 /** Short closed stretches between open runs (0.9.21), read the way every client reads the status. */
-function links(m: Matched, features: ResortFeatures): NonNullable<ResortStatus['links']> {
+function links(m: Matched, features: ResortFeatures, tracks: number[][][]): NonNullable<ResortStatus['links']> {
   const open = new Set<string>();
   const closed = new Set<string>();
   for (const r of m.runs) for (const id of r.osm_ids) (r.open ? open : closed).add(id);
@@ -151,7 +153,7 @@ function links(m: Matched, features: ResortFeatures): NonNullable<ResortStatus['
     if (!running.has(String(f.properties?.osm_id)) || f.geometry?.type !== 'LineString') continue;
     bottoms.push(f.geometry.coordinates[0]);
   }
-  return findLinks(features.runs, open, closed, bottoms);
+  return findLinks(features.runs, open, closed, bottoms, tracks);
 }
 
 // ------------------------------------------------------------ lifts by number
@@ -467,36 +469,84 @@ function splitParts(runs: Array<{ name: string; osm_ids: string[] }>, fc: GeoJSO
   }
 }
 
+/** The resort a status belongs to, as the store needs it: its id and time zone. */
+export interface StatusResort { id: string; timezone: string }
+
 export class StatusStore {
-  /** The stored status matched again to the map as it is now, per resort. */
-  private matched = new Map<string, { body: string; features: ResortFeatures; status: ResortStatus }>();
+  /** The stored status matched again to the map and the day's tracks as they are now, per resort. */
+  private matched = new Map<string, { body: string; features: ResortFeatures; tracks: string; status: ResortStatus }>();
 
   constructor(private db: DB) {}
 
+  /** What changes when the day's runs at the resort do (new, longer or reprocessed). */
+  private tracksKey(resortId: string, day: string): string {
+    const r = this.db.prepare(
+      `SELECT COUNT(*) AS n, MAX(s."end") AS e, SUM(s.start % 1000003) AS h FROM segments s JOIN trips tr ON tr.id = s.trip_id
+       WHERE tr.resort_id = ? AND s.day = ? AND s.type = 'run'`,
+    ).get(resortId, day) as { n: number; e: number | null; h: number | null };
+    return `${day} ${r.n} ${r.e ?? 0} ${r.h ?? 0}`;
+  }
+
+  /** Riders' runs at the resort on a day, each as its own line of [lon, lat]. */
+  private tracks(resortId: string, day: string): number[][][] {
+    const rows = this.db.prepare(
+      `SELECT s.rider_id AS r, s.trip_id AS tr, s.start AS st, p.lon AS lon, p.lat AS lat
+       FROM segments s JOIN trips tr ON tr.id = s.trip_id
+       JOIN points p ON p.trip_id = s.trip_id AND p.day = s.day AND p.rider_id = s.rider_id AND p.t >= s.start AND p.t <= s."end"
+       WHERE tr.resort_id = ? AND s.day = ? AND s.type = 'run' AND p.merged = 1
+       ORDER BY s.rider_id, s.trip_id, s.start, p.t`,
+    ).all(resortId, day) as Array<{ r: string; tr: string; st: number; lon: number; lat: number }>;
+    const out: number[][][] = [];
+    let at = '';
+    for (const p of rows) {
+      const k = `${p.r} ${p.tr} ${p.st}`;
+      if (k !== at) { out.push([]); at = k; }
+      out[out.length - 1].push([p.lon, p.lat]);
+    }
+    return out;
+  }
+
   /**
    * The newest status. Given the resort's map, its names are matched to that
-   * map again (kept until the status or the map changes), so a new map
-   * package or a better matcher reaches a status shared before it.
+   * map again (kept until the status, the map or the day's tracks change), so
+   * a new map package or a better matcher reaches a status shared before it.
    */
-  get(resortId: string, features?: ResortFeatures | null): ResortStatus | null {
+  get(resort: string | StatusResort, features?: ResortFeatures | null): ResortStatus | null {
+    const resortId = typeof resort === 'string' ? resort : resort.id;
     const row = this.db.prepare('SELECT body FROM resort_status WHERE resort_id = ?').get(resortId) as { body: string } | undefined;
     if (!row) return null;
     if (!features) return JSON.parse(row.body) as ResortStatus;
-    const hit = this.matched.get(resortId);
-    if (hit && hit.body === row.body && hit.features === features) return hit.status;
     const stored = JSON.parse(row.body) as ResortStatus;
+    const day = typeof resort === 'string' ? null : localDate(stored.source_time, resort.timezone);
+    const tracksKey = day ? this.tracksKey(resortId, day) : '';
+    const hit = this.matched.get(resortId);
+    if (hit && hit.body === row.body && hit.features === features && hit.tracks === tracksKey) return hit.status;
     const input: ResortStatusIn = {
       source_time: stored.source_time,
       lifts: stored.lifts.map(({ osm_ids: _, ...l }) => l),
       runs: stored.runs.map(({ osm_ids: _, ...r }) => r) as ResortStatusIn['runs'], // as shared
     };
-    const status: ResortStatus = { ...stored, ...matchStatus(input, features) };
-    this.matched.set(resortId, { body: row.body, features, status });
+    const status: ResortStatus = { ...stored, ...matchStatus(input, features, day ? this.tracks(resortId, day) : []) };
+    this.matched.set(resortId, { body: row.body, features, tracks: tracksKey, status });
     return status;
   }
 
+  /**
+   * After a rider's day at the resort is processed: whether the links of the
+   * status shown now changed with the new tracks (an open map should fetch it
+   * again).
+   */
+  linksChanged(resort: StatusResort, features: ResortFeatures | null, day: string): boolean {
+    if (!features) return false;
+    const before = this.matched.get(resort.id)?.status;
+    const now = this.get(resort, features);
+    if (!now || localDate(now.source_time, resort.timezone) !== day) return false;
+    return JSON.stringify(before?.links ?? []) !== JSON.stringify(now.links ?? []);
+  }
+
   /** Keeps the newest by source_time. Returns the status now kept and whether it changed. */
-  put(resortId: string, input: ResortStatusIn, sharedBy: string | null, features: ResortFeatures | null, now = Date.now()): { status: ResortStatus; stored: boolean } {
+  put(resort: string | StatusResort, input: ResortStatusIn, sharedBy: string | null, features: ResortFeatures | null, now = Date.now()): { status: ResortStatus; stored: boolean } {
+    const resortId = typeof resort === 'string' ? resort : resort.id;
     const current = this.get(resortId);
     if (current && current.source_time >= input.source_time) return { status: current, stored: false };
     const status: ResortStatus = { resort_id: resortId, source_time: input.source_time, received_at: now, shared_by: sharedBy, ...matchStatus(input, features) };
@@ -504,6 +554,7 @@ export class StatusStore {
       `INSERT INTO resort_status (resort_id, source_time, received_at, body) VALUES (?, ?, ?, ?)
        ON CONFLICT(resort_id) DO UPDATE SET source_time = excluded.source_time, received_at = excluded.received_at, body = excluded.body`,
     ).run(resortId, input.source_time, now, JSON.stringify(status));
-    return { status, stored: true };
+    // Answer with the day's tracks too, as a fetch would.
+    return { status: (typeof resort !== 'string' && this.get(resort, features)) || status, stored: true };
   }
 }

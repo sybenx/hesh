@@ -3,7 +3,8 @@
 // closes a run as a whole, but the bit of it between two open runs is often
 // skied (Coyote Crossing into Ski School Ledges at Vail, over the end of
 // Practice Parkway), and without it the map shows an open run that stops
-// dead in closed terrain.
+// dead in closed terrain. Where riders have skied across the gap that day,
+// the link is the way they went; until then it is the likeliest way.
 
 /** Meters per degree of latitude. */
 const M_PER_DEG = 111_320;
@@ -15,6 +16,11 @@ const LIFT_M = 60;
 export const LINK_MAX_M = 300;
 /** What changing from one closed run to another counts as, in metres of the run you are on. */
 const SWITCH_M = 150;
+/** How close a rider's track must pass to a closed run to count as on it. */
+const TRACK_M = 20;
+/** How much of a piece of closed run a track must follow (or this many metres) to count as skied. */
+const TRACK_SHARE = 0.5;
+const TRACK_SPAN_M = 25;
 
 export interface Link { osm_id: string; coordinates: number[][] }
 
@@ -24,9 +30,10 @@ interface Line { id: string; coords: number[][]; xs: number[]; ys: number[]; box
  * `open` and `closed` are run osm_ids as every client reads the status
  * (open if any entry naming it is open; area_closed ones are closed); runs
  * in neither have no status and are left alone. `liftBottoms` are the first
- * points of the lifts that run ([lon, lat]).
+ * points of the lifts that run ([lon, lat]). `tracks` are riders' runs
+ * that day ([lon, lat] points in time order), each run on its own.
  */
-export function findLinks(runs: GeoJSON.FeatureCollection, open: Set<string>, closed: Set<string>, liftBottoms: number[][]): Link[] {
+export function findLinks(runs: GeoJSON.FeatureCollection, open: Set<string>, closed: Set<string>, liftBottoms: number[][], tracks: number[][][] = []): Link[] {
   let lat0 = 0, n = 0;
   for (const f of runs.features) if (f.geometry?.type === 'LineString' && f.geometry.coordinates.length) { lat0 += f.geometry.coordinates[0][1]; n++; }
   if (!n) return [];
@@ -88,19 +95,91 @@ export function findLinks(runs: GeoJSON.FeatureCollection, open: Set<string>, cl
     return out;
   };
 
+  const skied = skiedPieces(closedLines, tracks, X, Y);
+  const key = (li: number, pi: number) => li * 100_000 + pi;
+  const line_ = (at: number) => Math.floor(at / 100_000);
+  const point = (at: number) => at % 100_000;
   const found = new Map<string, Link>();
+  /** Keep the pieces of closed run (line, point to point + 1) as stretches. */
+  const keep = (pieces: Array<[number, number]>) => {
+    const byLine = new Map<number, number[]>();
+    for (const [li, pi] of pieces) (byLine.get(li) ?? byLine.set(li, []).get(li)!).push(pi);
+    for (const [li, pis] of byLine) {
+      const l = closedLines[li];
+      const sorted = [...new Set(pis)].sort((a, b) => a - b);
+      let from = sorted[0];
+      for (let i = 0; i < sorted.length; i++) {
+        if (i + 1 < sorted.length && sorted[i + 1] === sorted[i] + 1) continue;
+        const to = sorted[i] + 1;
+        // One closed run can hold more than one link; the same stretch is kept once.
+        found.set(`${l.id} ${from} ${to}`, { osm_id: l.id, coordinates: l.coords.slice(from, to + 1) });
+        if (i + 1 < sorted.length) from = sorted[i + 1];
+      }
+    }
+  };
+
   for (const run of openLines) {
     const last = run.xs.length - 1;
     const ex = run.xs[last], ey = run.ys[last];
     if (arrives(ex, ey, run.id)) continue; // its bottom already meets something open
-    // Shortest way down the closed runs (the way they are drawn) until
-    // something open is reached. Riders stay on the run they are on rather
-    // than cut across onto another one, so changing runs counts extra.
-    const key = (li: number, pi: number) => li * 100_000 + pi;
+    const starts = pointsNear(ex, ey);
+    const onTracks = skied.size ? viaTracks(run.id, starts) : null;
+    if (onTracks) keep(onTracks);
+    else { const guess = likeliest(run.id, starts); if (guess) keep(guess); }
+  }
+  return [...found.values()];
+
+  /**
+   * Every piece of closed run that riders skied on some way from this open
+   * run's bottom to something open, or null when nobody went across.
+   */
+  function viaTracks(runId: string, starts: Array<[number, number]>): Array<[number, number]> | null {
+    const dist = new Map<number, number>();
+    const into = new Map<number, number[]>(); // node -> the nodes it was reached from
+    const queue: Array<[number, number]> = [];
+    for (const [li, pi] of starts) { dist.set(key(li, pi), 0); queue.push([0, key(li, pi)]); }
+    const arrived: number[] = [];
+    while (queue.length) {
+      queue.sort((a, b) => a[0] - b[0]);
+      const [d, at] = queue.shift()!;
+      if (d > (dist.get(at) ?? Infinity)) continue;
+      const li = line_(at), pi = point(at), l = closedLines[li];
+      if (d > 0 && arrives(l.xs[pi], l.ys[pi], runId)) { arrived.push(at); continue; }
+      const next: Array<[number, number]> = [];
+      if (pi + 1 < l.xs.length && skied.has(key(li, pi))) next.push([d + Math.hypot(l.xs[pi + 1] - l.xs[pi], l.ys[pi + 1] - l.ys[pi]), key(li, pi + 1)]);
+      for (const [lj, pj] of pointsNear(l.xs[pi], l.ys[pi])) if (lj !== li) next.push([d, key(lj, pj)]);
+      for (const [nd, to] of next) {
+        if (nd > LINK_MAX_M) continue;
+        (into.get(to) ?? into.set(to, []).get(to)!).push(at);
+        if (nd < (dist.get(to) ?? Infinity)) { dist.set(to, nd); queue.push([nd, to]); }
+      }
+    }
+    if (!arrived.length) return null;
+    // Back from where they arrived: the pieces on some way there.
+    const pieces: Array<[number, number]> = [];
+    const seen = new Set<number>(arrived);
+    const stack = [...arrived];
+    while (stack.length) {
+      const at = stack.pop()!;
+      for (const from of into.get(at) ?? []) {
+        if (line_(from) === line_(at) && point(at) === point(from) + 1) pieces.push([line_(from), point(from)]);
+        if (!seen.has(from)) { seen.add(from); stack.push(from); }
+      }
+    }
+    return pieces.length ? pieces : null;
+  }
+
+  /**
+   * Nobody has gone across yet: the shortest way down the closed runs (the
+   * way they are drawn) until something open is reached. Riders stay on the
+   * run they are on rather than cut across onto another one, so changing
+   * runs counts extra.
+   */
+  function likeliest(runId: string, starts: Array<[number, number]>): Array<[number, number]> | null {
     const cost = new Map<number, number>();
     const prev = new Map<number, number>();
     const queue: Array<[number, number, number, number]> = []; // [cost, meters, line, point]
-    for (const [li, pi] of pointsNear(ex, ey)) { cost.set(key(li, pi), 0); queue.push([0, 0, li, pi]); }
+    for (const [li, pi] of starts) { cost.set(key(li, pi), 0); queue.push([0, 0, li, pi]); }
     let goal: number | null = null;
     while (queue.length) {
       queue.sort((a, b) => a[0] - b[0]);
@@ -108,7 +187,7 @@ export function findLinks(runs: GeoJSON.FeatureCollection, open: Set<string>, cl
       const here = key(li, pi);
       if (c > (cost.get(here) ?? Infinity)) continue;
       const l = closedLines[li];
-      if (d > 0 && arrives(l.xs[pi], l.ys[pi], run.id)) { goal = here; break; }
+      if (d > 0 && arrives(l.xs[pi], l.ys[pi], runId)) { goal = here; break; }
       const next: Array<[number, number, number, number]> = [];
       if (pi + 1 < l.xs.length) {
         const step = Math.hypot(l.xs[pi + 1] - l.xs[pi], l.ys[pi + 1] - l.ys[pi]);
@@ -121,26 +200,64 @@ export function findLinks(runs: GeoJSON.FeatureCollection, open: Set<string>, cl
         if (nc < (cost.get(k2) ?? Infinity)) { cost.set(k2, nc); prev.set(k2, here); queue.push([nc, nd, lj, pj]); }
       }
     }
-    if (goal === null) continue;
+    if (goal === null) return null;
     // Go on to the point closest to what it reached, so the link meets it.
-    for (let li = Math.floor(goal / 100_000), pi = goal % 100_000, l = closedLines[li]; pi + 1 < l.xs.length;) {
-      if (arrival(l.xs[pi + 1], l.ys[pi + 1], run.id) >= arrival(l.xs[pi], l.ys[pi], run.id)) break;
+    for (let li = line_(goal), pi = point(goal), l = closedLines[li]; pi + 1 < l.xs.length;) {
+      if (arrival(l.xs[pi + 1], l.ys[pi + 1], runId) >= arrival(l.xs[pi], l.ys[pi], runId)) break;
       prev.set(key(li, pi + 1), key(li, pi));
       goal = key(li, ++pi);
     }
-    // The path back to the start, as stretches of each closed run it used.
-    const steps: Array<[number, number]> = [];
-    for (let at: number | undefined = goal; at !== undefined; at = prev.get(at)) steps.unshift([Math.floor(at / 100_000), at % 100_000]);
-    let i = 0;
-    while (i < steps.length) {
-      let j = i;
-      while (j + 1 < steps.length && steps[j + 1][0] === steps[i][0]) j++;
-      const l = closedLines[steps[i][0]];
-      const from = steps[i][1], to = steps[j][1];
-      // One closed run can hold more than one link; the same stretch is kept once.
-      if (to > from) found.set(`${l.id} ${from} ${to}`, { osm_id: l.id, coordinates: l.coords.slice(from, to + 1) });
-      i = j + 1;
+    const pieces: Array<[number, number]> = [];
+    for (let at = goal, from = prev.get(at); from !== undefined; at = from, from = prev.get(at)) {
+      if (line_(from) === line_(at) && point(at) === point(from) + 1) pieces.push([line_(from), point(from)]);
+    }
+    return pieces.length ? pieces : null;
+  }
+}
+
+/**
+ * The pieces of closed run (key line * 100000 + point, for the piece from
+ * that point to the next) that some rider's track followed: it passed within
+ * TRACK_M and covered at least half of the piece (or TRACK_SPAN_M of it), so
+ * crossing a run on the way past does not count.
+ */
+export function skiedPieces(lines: Line[], tracks: number[][][], X: (c: number[]) => number, Y: (c: number[]) => number): Set<number> {
+  const out = new Set<number>();
+  if (!tracks.length) return out;
+  const CELL = 100;
+  const grid = new Map<string, Array<[number, number]>>();
+  lines.forEach((l, li) => {
+    for (let pi = 0; pi + 1 < l.xs.length; pi++) {
+      const x0 = Math.floor((Math.min(l.xs[pi], l.xs[pi + 1]) - TRACK_M) / CELL), x1 = Math.floor((Math.max(l.xs[pi], l.xs[pi + 1]) + TRACK_M) / CELL);
+      const y0 = Math.floor((Math.min(l.ys[pi], l.ys[pi + 1]) - TRACK_M) / CELL), y1 = Math.floor((Math.max(l.ys[pi], l.ys[pi + 1]) + TRACK_M) / CELL);
+      for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) {
+        const k = `${cx},${cy}`;
+        (grid.get(k) ?? grid.set(k, []).get(k)!).push([li, pi]);
+      }
+    }
+  });
+  for (const track of tracks) {
+    // Per piece: the stretch of it (0..1 along it) this track ran beside.
+    const span = new Map<number, [number, number]>();
+    for (const c of track) {
+      const x = X(c), y = Y(c);
+      for (const [li, pi] of grid.get(`${Math.floor(x / CELL)},${Math.floor(y / CELL)}`) ?? []) {
+        const l = lines[li];
+        const ax = l.xs[pi], ay = l.ys[pi], dx = l.xs[pi + 1] - ax, dy = l.ys[pi + 1] - ay;
+        const len2 = dx * dx + dy * dy;
+        if (!len2) continue;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2));
+        if (Math.hypot(ax + t * dx - x, ay + t * dy - y) > TRACK_M) continue;
+        const k = li * 100_000 + pi;
+        const s = span.get(k);
+        if (s) { s[0] = Math.min(s[0], t); s[1] = Math.max(s[1], t); } else span.set(k, [t, t]);
+      }
+    }
+    for (const [k, [a, b]] of span) {
+      const l = lines[Math.floor(k / 100_000)], pi = k % 100_000;
+      const len = Math.hypot(l.xs[pi + 1] - l.xs[pi], l.ys[pi + 1] - l.ys[pi]);
+      if ((b - a) * len >= Math.min(TRACK_SPAN_M, len * TRACK_SHARE)) out.add(k);
     }
   }
-  return [...found.values()];
+  return out;
 }
