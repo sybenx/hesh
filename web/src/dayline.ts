@@ -164,14 +164,15 @@ export function ridesByKind(rides: Piece[]): [LiftKind, number][] {
 
 /**
  * The short line under a name in a rider's row, for a day with rides and no
- * runs: "5 gondolas", "1 chair", "3 lifts", or "5 rides" when they mix. The
+ * runs: "5 gondolas", "1 chair", or "5 rides" when they mix or ride a tow. The
  * row's name column is narrow on a phone; the day page's tiles spell it out.
  */
 export function liftRideCount(rides: Piece[]): string {
   const kinds = ridesByKind(rides);
   const n = rides.length;
-  if (kinds.length !== 1) return `${n} ${n === 1 ? 'ride' : 'rides'}`;
-  const word = { gondola: 'gondola', chair: 'chair', lift: 'lift' }[kinds[0][0]];
+  // A rope tow or surface lift says "rides": "3 lifts" would read as chairlifts.
+  if (kinds.length !== 1 || kinds[0][0] === 'lift') return `${n} ${n === 1 ? 'ride' : 'rides'}`;
+  const word = kinds[0][0] === 'gondola' ? 'gondola' : 'chair';
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
