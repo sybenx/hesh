@@ -112,7 +112,8 @@ export function togglePlay() {
   if (state.playing) { update({ playing: false }); return; }
   const today = state.date === state.today;
   resetPlay();
-  update({ playing: true, viewTime: playFrom(state.viewTime, state.selected, today) });
+  const [lo, hi] = dayRange();
+  update({ playing: true, viewTime: playFrom(state.viewTime, state.selected, today, lo, hi) });
 }
 
 /** The replay clock. Mounted once by App, so opening a rider's card doesn't stop it. */

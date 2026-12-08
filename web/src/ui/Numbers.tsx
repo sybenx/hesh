@@ -5,7 +5,7 @@
 // through a shared link never get there.
 import { useMemo } from 'preact/hooks';
 import { type DayStats } from '../api';
-import { runsOf, runTitle, type Piece } from '../dayline';
+import { ridesByKind, runsOf, runTitle, type Piece } from '../dayline';
 import type { components } from '../generated/api';
 import { highestOf } from '../derive';
 import { openTrip } from '../live';
@@ -70,6 +70,14 @@ export function Tiles({ st, id }: { st: DayStats; id: string }) {
   ];
   // Only with an air to show.
   if (st.biggest_air_ms) tiles.push([fmt.air(st.biggest_air_ms), 'Biggest air']);
+  return <div class="en-tiles two">{tiles.map(([v, l]) => <div class="en-tile" key={l}><b>{v}</b><small>{l}</small></div>)}</div>;
+}
+
+/** A day of lift rides and no runs (riding the gondola with the kids): a tile for each kind of lift, and how high. */
+export function RideTiles({ id, rides }: { id: string; rides: Piece[] }) {
+  const label = { gondola: 'Gondola', chair: 'Chairlift', lift: 'Lift' };
+  const tiles: [string, string][] = ridesByKind(rides).map(([k, n]) => [String(n), `${label[k]} ${n === 1 ? 'ride' : 'rides'}`]);
+  tiles.push([fmt.height(highestOf(id)), 'Highest']);
   return <div class="en-tiles two">{tiles.map(([v, l]) => <div class="en-tile" key={l}><b>{v}</b><small>{l}</small></div>)}</div>;
 }
 

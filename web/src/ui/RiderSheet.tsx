@@ -4,7 +4,7 @@
 // their name there opens this whole card, its chevron folds it again.
 import { useState } from 'preact/hooks';
 import type { Segment } from '../api';
-import { runName, runsOf } from '../dayline';
+import { liftsOf, runName, runsOf } from '../dayline';
 import { highestOf, onFootAt, onFootWord, placeOf, showingLive } from '../derive';
 import { follow } from '../map/follow';
 import { riderNow } from '../replay';
@@ -166,7 +166,7 @@ export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
             <IconFollow size={18} /> {following ? 'Following' : 'Follow'}
           </button>
         )}
-        {(st?.run_count ?? 0) > 0 && (
+        {((st?.run_count ?? 0) > 0 || liftsOf(id).length > 0) && (
           <button class={`btn${s.playing ? ' primary' : ''}`} aria-pressed={s.playing} onClick={togglePlay}>
             {s.playing ? <IconPause /> : <IconPlay />} {s.playing ? 'Pause' : 'Replay'}
           </button>

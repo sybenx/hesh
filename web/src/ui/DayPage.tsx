@@ -20,12 +20,13 @@ import { IcBack, IcChevronDown, IcDownload, IcShare, shareText, watchLink } from
 import { IconSliders } from './icons';
 import { compareFor, rankingFor } from './compareData';
 import { bestBits } from './bestBits';
-import { Bests, Elevation, numbersBack, numbersWhose, OtherDays, openNumbers, Runs, SideBySide, Tiles, Watch } from './Numbers';
+import { Bests, Elevation, numbersBack, numbersWhose, OtherDays, openNumbers, RideTiles, Runs, SideBySide, Tiles, Watch } from './Numbers';
 import { PhoneVsWatch } from './Compare';
 import { Everyone, stripRange } from './Everyone';
 import { momentMarks } from './MomentCard';
 import { Bookmarks, fromLastSeen, Recording, useTracker } from './You';
 import { inApp } from './entryBridge';
+import { liftsOf } from '../dayline';
 import { LevelPicker, OnTheTv, SomethingNewButton } from './TvBits';
 import './entry.css';
 
@@ -175,6 +176,8 @@ export function DayPage() {
   const learner = r?.level === 'first_time' || r?.level === 'a_few_times';
   const st = id ? s.stats.get(id) : undefined;
   const runs = !!st && st.run_count > 0;
+  // Lift rides and no runs (the gondola with the kids): the rides get the tiles and the chart.
+  const rides = id && !runs ? liftsOf(id) : [];
   const list = id && days?.id === id ? days.list : [];
   const vs = mine ? compareFor(id) : null;
   const today = s.trip ? localDate(serverNow(), s.trip.resort.timezone) : s.today;
@@ -210,12 +213,13 @@ export function DayPage() {
           {r && learner && runs && <div class="tvb-about"><SomethingNewButton rider={r} /></div>}
           <DayTracks me={id} />
           {runs && <Tiles st={st!} id={id!} />}
+          {rides.length > 0 && <RideTiles id={id!} rides={rides} />}
           <DayStrip only={id} />
-          {runs && <Elevation id={id!} color={r!.color} />}
+          {(runs || rides.length > 0) && <Elevation id={id!} color={r!.color} />}
           {mine && <Bookmarks id={id!} />}
           {(mine || kind === 'summary') && <SavePhotos />}
           {runs && <Runs id={id!} />}
-          {id && !runs && s.trip && s.date && <p class="en-text">{mine ? 'No runs this day.' : `${r!.name} has no runs this day.`}</p>}
+          {id && !runs && !rides.length && s.trip && s.date && <p class="en-text">{mine ? 'No runs this day.' : `${r!.name} has no runs this day.`}</p>}
           {kind === 'numbers' && <SideBySide id={id!} name={r!.name} />}
           {kind !== 'numbers' && <TheGroup here={mine ? 'you' : 'summary'} />}
           {kind === 'summary' && ![...s.stats.values()].some((x) => x.run_count > 0) && <p class="en-text">{s.date === s.today ? 'Nobody has skied yet today.' : 'Nobody skied this day.'}</p>}
