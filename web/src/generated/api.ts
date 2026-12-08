@@ -953,6 +953,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/motion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Declare one raw motion file and learn how much of it the server has (0.9.15).
+         * @description Raw motion: while Riding, phones save the accelerometer, gyroscope
+         *     and barometer to files (see Raw motion under `Tunables`), kept so
+         *     the data can be studied later (wrecks, landings, turns). Nothing is
+         *     shown in the apps or the map.
+         *
+         *     Step 1 of an upload, as for media. Idempotent on `id`: calling it
+         *     again returns how many bytes the server already has, which is how a
+         *     phone resumes. A repeat with a different `bytes` or `sha256`
+         *     returns `409` `spec_conflict`. Step 2: `PATCH /api/motion/{id}` in
+         *     chunks of at most `max_chunk_bytes`.
+         *
+         *     The server keeps each complete file as it came, in its data folder
+         *     (never the database):
+         *     `motion/<rider name>/<device id>/<date>/<start>_<id8>.hmot.gz`,
+         *     where `<date>` is the local date of `start` in the timezone of
+         *     `resort_id` (UTC when it is absent or unknown), `<start>` is `start`
+         *     in UTC (`20261207T160500Z`) and `<id8>` the first 8 characters of
+         *     `id`. Files are readable by every user on the host. A `README.md`
+         *     in `motion/` describes the format.
+         *
+         *     **File format (`.hmot.gz`, version 1).** gzip: one or more gzip
+         *     members back to back (phones close a member every 30 seconds or
+         *     so, so a file cut short still reads up to there); `zcat` and
+         *     Python's `gzip` read them as one stream. Decompressed, all numbers
+         *     little-endian:
+         *
+         *     1. The 8 ASCII bytes `HESHMOT1`, a u32 length `n`, then `n` bytes
+         *        of UTF-8 JSON, the header: `format` (`hesh-motion`), `version`
+         *        (1), `id`, `recording` (a UUID shared by the files of one
+         *        stretch of Riding), `seq` (0, 1, 2... within it), `t0` (UTC ms
+         *        every record's time counts from), `platform`, `app`, `device`
+         *        (the phone model), `resort_id`, `records` (the byte size of
+         *        each record kind including its kind byte, keyed by kind as a
+         *        string, so a reader can skip kinds it does not know), and
+         *        `accel`, `gyro`, `baro`: each an object with `hz` (the rate
+         *        kept), `scale`, `unit`, and what the phone says about the
+         *        sensor (`name`, `vendor`, `range`, `resolution`), or null when
+         *        not recorded.
+         *     2. Records to the end of the stream, each a u8 kind and then:
+         *        - kind 1, accelerometer (11 bytes): u32 `dt`, i16 `x`, `y`,
+         *          `z`. Times `accel.scale`: m/s², gravity included, in the
+         *          phone's axes (x to the right, y up the screen, z out of the
+         *          screen; a phone lying face up reads z = +9.81). iPhone values
+         *          are converted to this.
+         *        - kind 2, gyroscope (11 bytes): u32 `dt`, i16 `x`, `y`, `z`.
+         *          Times `gyro.scale`: rad/s, counter-clockwise positive about
+         *          each axis.
+         *        - kind 3, barometer (9 bytes): u32 `dt`, f32 hPa.
+         *
+         *        `dt` is in tenths of a millisecond since `t0`: a record's UTC
+         *        time is `t0 + dt / 10` ms, the same clock as track points. The
+         *        i16 values stop at ±32767, which `scale` puts at the sensor's
+         *        own range.
+         */
+        post: operations["createMotionFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/motion/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Append one chunk of a motion file (0.9.15).
+         * @description As for media: `Upload-Offset` must equal the bytes the server
+         *     already has, else `409` with the right offset in the same header.
+         *     Chunks are at most `max_chunk_bytes`. The chunk that reaches the
+         *     declared size completes the file; it is checked against `sha256`.
+         */
+        patch: operations["uploadMotionChunk"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -993,6 +1090,36 @@ export interface components {
             worst_ms: number;
             /** @description Times the page was blocked for 50 ms or more. */
             long_tasks: number;
+        };
+        /** @description One raw motion file (0.9.15). See `POST /api/motion`. */
+        MotionFileCreate: {
+            id: components["schemas"]["Id"];
+            start: components["schemas"]["TimeMs"];
+            /** @description When the file's last record was taken, if known. */
+            end?: components["schemas"]["TimeMs"];
+            /**
+             * Format: int64
+             * @description Size of the file on the phone (gzip).
+             */
+            bytes: number;
+            /** @description Checked when the last chunk lands. */
+            sha256: string;
+            /** @description The session resort while it was recorded; its timezone picks the date folder. */
+            resort_id?: components["schemas"]["Id"];
+        };
+        MotionUpload: {
+            id: components["schemas"]["Id"];
+            /**
+             * Format: int64
+             * @description Bytes received so far.
+             */
+            offset: number;
+            /**
+             * Format: int64
+             * @description Declared size.
+             */
+            bytes: number;
+            complete: boolean;
         };
         /** Format: uuid */
         Id: string;
@@ -1580,6 +1707,24 @@ export interface components {
          *       two). Only full-size photos and videos wait for wifi; the rider's
          *       one cell toggle ("Upload photos and videos over cell") lets them go
          *       over cell too.
+         *     - **Raw motion (0.9.15):** while Riding, and not while `low_power`,
+         *       the phone saves its accelerometer (`motion_accel_hz`), gyroscope
+         *       (`motion_gyro_hz`, where it has one) and barometer
+         *       (`motion_baro_hz`, where it has one) to files of at most
+         *       `motion_chunk_s` seconds each, in the format described under
+         *       `POST /api/motion`. A rate of 0 leaves that sensor out; all three
+         *       at 0 records nothing. A phone whose config has no
+         *       `motion_accel_hz` (a server older than 0.9.15, which has nowhere
+         *       to keep the files) records nothing. The phone sends the files as
+         *       it sends full-size photos and videos: on wifi, or on cell when
+         *       the rider's cell toggle is on, and only once track points, events
+         *       and photo previews are sent, never ahead of them. With
+         *       `motion_upload` 0 it keeps them. It keeps at most
+         *       `motion_phone_max_mb` of unsent files, dropping the oldest first,
+         *       and records nothing new while the phone has less free space than
+         *       that. A file is deleted from the phone once the server has all of
+         *       it, or when the server refuses it for good. Nothing is shown on
+         *       screen.
          */
         Tunables: {
             /**
@@ -1899,6 +2044,36 @@ export interface components {
             batch_max_points: number;
             /** @default 8388608 */
             max_chunk_bytes: number;
+            /**
+             * @description Raw motion (0.9.15): accelerometer samples per second kept while Riding; 0 leaves it out. See Raw motion above.
+             * @default 50
+             */
+            motion_accel_hz: number;
+            /**
+             * @description Raw motion (0.9.15): gyroscope samples per second; 0 leaves it out.
+             * @default 50
+             */
+            motion_gyro_hz: number;
+            /**
+             * @description Raw motion (0.9.15): barometer readings per second; 0 leaves it out. iPhone gives about one a second whatever this says.
+             * @default 10
+             */
+            motion_baro_hz: number;
+            /**
+             * @description Raw motion (0.9.15): one file covers at most this long.
+             * @default 300
+             */
+            motion_chunk_s: number;
+            /**
+             * @description Raw motion (0.9.15): 1 sends the files (wifi, or cell with the toggle); 0 keeps them on the phone.
+             * @default 1
+             */
+            motion_upload: number;
+            /**
+             * @description Raw motion (0.9.15): most unsent motion files a phone keeps, in MB (millions of bytes); also the least free space it needs to record.
+             * @default 300
+             */
+            motion_phone_max_mb: number;
         };
         /**
          * @description One GPS fix. Short keys because a day holds tens of thousands per
@@ -4106,6 +4281,124 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             413: components["responses"]["TooLarge"];
             422: components["responses"]["Invalid"];
+        };
+    };
+    createMotionFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MotionFileCreate"];
+            };
+        };
+        responses: {
+            /** @description Declared (or already declared, or already complete). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MotionUpload"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Declared differently before (`spec_conflict`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description This device's files for that date have reached the server's
+             *     daily limit (`too_large`). Final: drop the file.
+             */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["Invalid"];
+            /**
+             * @description The server is short of space for motion files (`server_error`).
+             *     Keep the file and try again later.
+             */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    uploadMotionChunk: {
+        parameters: {
+            query?: never;
+            header: {
+                "Upload-Offset": number;
+            };
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Chunk stored. */
+            200: {
+                headers: {
+                    "Upload-Offset": components["headers"]["UploadOffset"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MotionUpload"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Not declared by this rider (`not_found`). Declare it again. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Offset mismatch (`offset_mismatch`). The header carries the server's offset. */
+            409: {
+                headers: {
+                    "Upload-Offset": components["headers"]["UploadOffset"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            413: components["responses"]["TooLarge"];
+            /** @description Checksum mismatch on completion (`checksum_mismatch`). The file is reset to offset 0. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
 }
