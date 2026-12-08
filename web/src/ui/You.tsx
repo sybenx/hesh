@@ -224,7 +224,7 @@ export function Settings() {
       <div class="en-scroll">
         <div class="en-body top you">
           <div class="en-you-top">
-            <button type="button" class="en-back" onClick={close}><IcBack />You</button>
+            <button type="button" class="en-back" onClick={close}><IcBack />Your day</button>
           </div>
           <h1 class="en-h1 en-settings-title">Settings</h1>
 
