@@ -274,7 +274,7 @@ export function Settings() {
                 checked={!!info.photos_allowed}
                 onChange={(on) => (on ? inTheApp(appAllowPhotos) : (setInfo({ ...info }), toast("Turn photo access off in your phone's settings for Hesh.")))} />
             )}
-            <Switch title={info ? 'Show them to people watching from a shared link' : 'Show your photos and videos to people watching from a shared link'}
+            <Switch title={info ? "Show them to people you've sent the map to" : "Show your photos and videos to people you've sent the map to"}
               checked={me.media_public} disabled={busy === 'media'}
               onChange={(on) => void change('media', { media_public: on })} />
             {info && (
