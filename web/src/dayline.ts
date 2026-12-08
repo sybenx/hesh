@@ -3,6 +3,7 @@
 // through it, and runs get their numbers here ("Run 7 · Whiskey Jack, lap 2")
 // so the timeline, the run lists and the day's run count all agree.
 import type { Segment } from './api';
+import { baseLiftFeatures } from './map/status';
 import { serverNow, state } from './store';
 
 // ---------------------------------------------------------------- playback speeds
@@ -130,6 +131,46 @@ export function runName(p: Piece): string | null {
 export function runTitle(p: Piece): string {
   const name = runName(p);
   return name ? `Run ${p.n} · ${name}` : `Run ${p.n}`;
+}
+
+// ---------------------------------------------------------------- lift rides
+
+/** A rider's lift rides in time order (up or down: a gondola ride down counts too). */
+export function liftsOf(riderId: string): Piece[] {
+  return piecesOf(riderId).filter((p) => p.kind === 'lift');
+}
+
+/** The lift is a gondola or cable car, from the map's lift data, else from its name. */
+function isGondola(seg: Segment | null): boolean {
+  const id = seg?.osm_id != null ? String(seg.osm_id) : '';
+  const f = id ? baseLiftFeatures().find((x) => String(x.properties?.osm_id ?? '') === id) : undefined;
+  const kind = f ? String(f.properties?.aerialway ?? '') : '';
+  if (kind) return kind === 'gondola' || kind === 'cable_car';
+  return /gondola|tram/i.test(seg?.name ?? '');
+}
+
+/** "5 gondola rides", "1 lift ride": for a day with no runs but rides. */
+export function liftRideCount(rides: Piece[]): string {
+  const what = rides.every((p) => isGondola(p.seg)) ? 'gondola' : 'lift';
+  return `${rides.length} ${what} ${rides.length === 1 ? 'ride' : 'rides'}`;
+}
+
+/**
+ * A day with rides but no runs, in one sentence: "Kimb rode the Eagle Bahn
+ * Gondola 5 times.", "You rode lifts 3 times: Chair 15 and the Eagle Bahn Gondola."
+ * `who` is the rider's name, or "You".
+ */
+export function liftRideSentence(who: string, rides: Piece[]): string {
+  const names: string[] = [];
+  for (const p of rides) {
+    const name = p.seg?.name;
+    if (name && !names.includes(name)) names.push(name);
+  }
+  const times = rides.length === 1 ? 'once' : rides.length === 2 ? 'twice' : `${rides.length} times`;
+  if (!names.length || names.length > 3) return `${who} rode ${rides.length === 1 ? 'a lift' : 'lifts'} ${times}.`;
+  const the = (n: string) => (/^(chair|lift)\b/i.test(n) ? n : `the ${n}`);
+  if (names.length === 1) return `${who} rode ${the(names[0])} ${times}.`;
+  return `${who} rode lifts ${times}: ${names.slice(0, -1).map(the).join(', ')} and ${the(names[names.length - 1])}.`;
 }
 
 // ---------------------------------------------------------------- everyone at once

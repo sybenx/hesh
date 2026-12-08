@@ -26,6 +26,7 @@ import { Everyone, stripRange } from './Everyone';
 import { momentMarks } from './MomentCard';
 import { Bookmarks, fromLastSeen, Recording, useTracker } from './You';
 import { inApp } from './entryBridge';
+import { liftRideSentence, liftsOf } from '../dayline';
 import { LevelPicker, OnTheTv, SomethingNewButton } from './TvBits';
 import './entry.css';
 
@@ -215,7 +216,9 @@ export function DayPage() {
           {mine && <Bookmarks id={id!} />}
           {(mine || kind === 'summary') && <SavePhotos />}
           {runs && <Runs id={id!} />}
-          {id && !runs && s.trip && s.date && <p class="en-text">{mine ? 'No runs this day.' : `${r!.name} has no runs this day.`}</p>}
+          {id && !runs && s.trip && s.date && <p class="en-text">{liftsOf(id).length
+            ? liftRideSentence(mine ? 'You' : r!.name, liftsOf(id))
+            : mine ? 'No runs this day.' : `${r!.name} has no runs this day.`}</p>}
           {kind === 'numbers' && <SideBySide id={id!} name={r!.name} />}
           {kind !== 'numbers' && <TheGroup here={mine ? 'you' : 'summary'} />}
           {kind === 'summary' && ![...s.stats.values()].some((x) => x.run_count > 0) && <p class="en-text">{s.date === s.today ? 'Nobody has skied yet today.' : 'Nobody skied this day.'}</p>}

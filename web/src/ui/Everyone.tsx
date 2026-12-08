@@ -8,7 +8,7 @@
 // while looking back, and on the day summary (only your row there).
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
-import { piecesOf, runsOf, type Piece } from '../dayline';
+import { liftRideCount, liftsOf, piecesOf, runsOf, type Piece } from '../dayline';
 import { state } from '../store';
 import { dtf } from '../time';
 import { Avatar } from './common';
@@ -95,6 +95,14 @@ function hourTicks(lo: number, hi: number): { t: number; label: string }[] {
 /** "11 runs", "1 run", "No runs". */
 export function runCount(n: number): string {
   return n === 0 ? 'No runs' : n === 1 ? '1 run' : `${n} runs`;
+}
+
+/** A rider's row label: their runs, or on a day with none, their lift rides ("5 gondola rides"). */
+function rowCount(id: string): string {
+  const n = runsOf(id).length;
+  if (n > 0) return runCount(n);
+  const rides = liftsOf(id);
+  return rides.length ? liftRideCount(rides) : runCount(0);
 }
 
 /**
@@ -208,17 +216,17 @@ export function Everyone({ lo, hi, T, only, marks = [], win = null, onPick, onSc
     return ids.map((id) => {
       const r = state.riders.get(id)!;
       const name = id === me ? 'You' : r.name;
-      const n = runsOf(id).length;
+      const n = rowCount(id);
       const who = (
         <>
           <Avatar r={r} size={18} />
-          <span class="ev-name"><b>{name}</b><small>{runCount(n)}</small></span>
+          <span class="ev-name"><b>{name}</b><small>{n}</small></span>
         </>
       );
       return (
         <div class="ev-row" key={id} style={{ '--c': r.color } as never}>
           {onPick
-            ? <button type="button" class="ev-who" aria-label={`${name}, ${runCount(n)}`} onClick={() => onPick(id, null, null)}>{who}</button>
+            ? <button type="button" class="ev-who" aria-label={`${name}, ${n}`} onClick={() => onPick(id, null, null)}>{who}</button>
             : <div class="ev-who">{who}</div>}
           <div class="ev-track" ref={id === ids[0] ? trackRef : undefined} onClick={(e) => tapRow(id, e)}
             role={onPick ? 'button' : undefined} aria-label={onPick ? `${name}'s day` : undefined}>
