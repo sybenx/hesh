@@ -1269,7 +1269,9 @@ export interface components {
          *     `piste:difficulty`), `piste:grooming`. Absent keys are omitted.
          *
          *     `lifts`: lifts.geojson, a FeatureCollection of LineString. Properties:
-         *     `osm_id`, `name`, `aerialway`.
+         *     `osm_id`, `name`, `aerialway`, `ref` (0.9.15: the lift's number on
+         *     the resort's own map, OSM `ref`, e.g. "12"; packages built earlier
+         *     have none).
          *
          *     `trees`: trees.geojson, a FeatureCollection of Polygon or
          *     MultiPolygon for wooded areas (OSM `natural=wood` and
@@ -1899,6 +1901,13 @@ export interface components {
             batch_max_points: number;
             /** @default 8388608 */
             max_chunk_bytes: number;
+            /**
+             * @description Web map (0.9.15). Run and lift status shared longer ago than this
+             *     (or on an earlier day) says when it is from, "as of 11:42 AM" or
+             *     "as of yesterday", beside the open counts and on a run's card.
+             * @default 5400
+             */
+            status_fresh_s: number;
         };
         /**
          * @description One GPS fix. Short keys because a day holds tens of thousands per
@@ -2631,13 +2640,22 @@ export interface components {
          *     are ignored when matching). An entry with no `osm_ids` is shown in
          *     lists but not on the map.
          *
-         *     When the page lists a run in parts ("X - Upper", "X - Lower") and the
-         *     map has it as one run "X" drawn in several pieces, each part gets the
-         *     pieces of its share of the run, top to bottom, so only the open part
-         *     shows as open. A feature can still be named by more than one entry:
-         *     it is then open if any of them is open, and a lift takes the most
-         *     open status (open, hold, scheduled, closed, unknown). Every client
-         *     reads it this way, so the map and a run's card agree.
+         *     Lifts the names leave unmatched are matched by number (0.9.15): "#12"
+         *     on the page is the map lift whose `ref` is 12, when exactly one is.
+         *     After that, a lift left alone on both sides in one area of the page
+         *     (the page's `area`, placed on the map by its nearest matched lift)
+         *     pairs up when it is the only one of its kind there (a carpet with
+         *     the one unnamed magic carpet). Anything less certain stays
+         *     unmatched.
+         *
+         *     When the page lists a run in parts ("X - Upper", "X - Lower", also
+         *     "X - Upper Middle" and "X - Lower Middle") and the map has it as one
+         *     run "X" drawn in several pieces, each part gets the pieces of its
+         *     share of the run, top to bottom, so only the open part shows as open.
+         *     A feature can still be named by more than one entry: it is then open
+         *     if any of them is open, and a lift takes the most open status (open,
+         *     hold, scheduled, closed, unknown). Every client reads it this way, so
+         *     the map and a run's card agree.
          */
         ResortStatus: {
             resort_id: components["schemas"]["Id"];
@@ -2667,6 +2685,22 @@ export interface components {
                 area?: string;
                 osm_ids: string[];
             }[];
+            /**
+             * @description 0.9.15. Map runs and lifts that no entry names (bowls, glades,
+             *     unnamed connectors, lifts the page leaves out) but that lie in a
+             *     part of the mountain the page says is shut: every matched run and
+             *     lift within about 100 m of them is closed, and so is everything
+             *     the page lists in those areas (`area`; without areas, the nearby
+             *     ones alone decide). Clients draw them, and show them on a card,
+             *     as closed. A feature near anything open, or with nothing matched
+             *     near it, is left out. Absent when there is no map to match.
+             */
+            area_closed?: {
+                /** @description runs.geojson osm_ids. */
+                runs: string[];
+                /** @description lifts.geojson osm_ids. */
+                lifts: string[];
+            };
         };
         AndroidRelease: {
             version_code: number;

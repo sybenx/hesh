@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.9.14
+  version: 0.9.15
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -1751,7 +1751,9 @@ components:
         `piste:difficulty`), `piste:grooming`. Absent keys are omitted.
 
         `lifts`: lifts.geojson, a FeatureCollection of LineString. Properties:
-        `osm_id`, `name`, `aerialway`.
+        `osm_id`, `name`, `aerialway`, `ref` (0.9.15: the lift's number on
+        the resort's own map, OSM `ref`, e.g. "12"; packages built earlier
+        have none).
 
         `trees`: trees.geojson, a FeatureCollection of Polygon or
         MultiPolygon for wooded areas (OSM `natural=wood` and
@@ -2215,6 +2217,13 @@ components:
         moment_days_step: { type: integer, default: 10, description: "Server side (0.9.8). Milestones at every multiple of this many ride days." }
         batch_max_points: { type: integer, default: 3600 }
         max_chunk_bytes: { type: integer, default: 8388608 }
+        status_fresh_s:
+          type: integer
+          default: 5400
+          description: |
+            Web map (0.9.15). Run and lift status shared longer ago than this
+            (or on an earlier day) says when it is from, "as of 11:42 AM" or
+            "as of yesterday", beside the open counts and on a run's card.
 
     # ------------------------------------------------------------ tracking
 
@@ -3039,13 +3048,22 @@ components:
         are ignored when matching). An entry with no `osm_ids` is shown in
         lists but not on the map.
 
-        When the page lists a run in parts ("X - Upper", "X - Lower") and the
-        map has it as one run "X" drawn in several pieces, each part gets the
-        pieces of its share of the run, top to bottom, so only the open part
-        shows as open. A feature can still be named by more than one entry:
-        it is then open if any of them is open, and a lift takes the most
-        open status (open, hold, scheduled, closed, unknown). Every client
-        reads it this way, so the map and a run's card agree.
+        Lifts the names leave unmatched are matched by number (0.9.15): "#12"
+        on the page is the map lift whose `ref` is 12, when exactly one is.
+        After that, a lift left alone on both sides in one area of the page
+        (the page's `area`, placed on the map by its nearest matched lift)
+        pairs up when it is the only one of its kind there (a carpet with
+        the one unnamed magic carpet). Anything less certain stays
+        unmatched.
+
+        When the page lists a run in parts ("X - Upper", "X - Lower", also
+        "X - Upper Middle" and "X - Lower Middle") and the map has it as one
+        run "X" drawn in several pieces, each part gets the pieces of its
+        share of the run, top to bottom, so only the open part shows as open.
+        A feature can still be named by more than one entry: it is then open
+        if any of them is open, and a lift takes the most open status (open,
+        hold, scheduled, closed, unknown). Every client reads it this way, so
+        the map and a run's card agree.
       required: [resort_id, source_time, received_at, lifts, runs]
       properties:
         resort_id: { $ref: "#/components/schemas/Id" }
@@ -3076,6 +3094,21 @@ components:
               difficulty: { type: string }
               area: { type: string }
               osm_ids: { type: array, items: { type: string } }
+        area_closed:
+          type: object
+          description: |
+            0.9.15. Map runs and lifts that no entry names (bowls, glades,
+            unnamed connectors, lifts the page leaves out) but that lie in a
+            part of the mountain the page says is shut: every matched run and
+            lift within about 100 m of them is closed, and so is everything
+            the page lists in those areas (`area`; without areas, the nearby
+            ones alone decide). Clients draw them, and show them on a card,
+            as closed. A feature near anything open, or with nothing matched
+            near it, is left out. Absent when there is no map to match.
+          required: [runs, lifts]
+          properties:
+            runs: { type: array, items: { type: string }, description: "runs.geojson osm_ids." }
+            lifts: { type: array, items: { type: string }, description: "lifts.geojson osm_ids." }
 
     AndroidRelease:
       type: object
