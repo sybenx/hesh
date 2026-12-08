@@ -619,6 +619,7 @@ try {
       const empty = await page.waitForSelector('.empty-text', { timeout: 15_000 }).then(() => true, () => false);
       ok(empty && (await page.locator('.empty-text').textContent()).includes('When someone starts skiing'), 'with no trips: "Nobody has been out yet. When someone starts skiing..."');
       await page.locator('.topbar-text').click();
+      await page.locator('.en-mountains .en-day').nth(2).waitFor({ timeout: 5000 }).catch(() => {});
       ok(await page.locator('.en-mountains .en-day').count() === 3, 'several mountains: the picker under the name lists them');
       await page.locator('.en-mountains .en-day', { hasText: 'Silver Fork' }).click();
       const shown = await page.waitForFunction(() => document.querySelector('.topbar-title')?.textContent === 'Silver Fork'
@@ -731,8 +732,9 @@ try {
       await page.locator('.en-confirm').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
       ok(!(await (await call('GET', '/api/group')).json()).riders.some((r) => r.name === 'Sam'), 'the rider is removed');
 
-      await row('Cedar Basin').locator('.en-row').click();
-      await row('Cedar Basin').locator('.en-chip-btn', { hasText: 'Remove this trip' }).click();
+      const trip = field('Trips').locator('li', { hasText: 'Cedar Basin' });
+      await trip.locator('.en-row').click();
+      await trip.locator('.en-chip-btn', { hasText: 'Remove this trip' }).click();
       ok((await page.locator('.en-confirm h2').textContent()).startsWith('Remove the Cedar Basin trip'), 'removing a trip asks first');
       await page.locator('.en-big.danger', { hasText: 'Remove' }).click();
       await page.locator('.en-confirm').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
