@@ -124,7 +124,7 @@ export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
       <div class="sheet-head">
         <Avatar r={r} size={44} look={now.look === 'riding' ? undefined : now.look} />
         <div class="sheet-title">
-          <h2>{r.name}</h2>
+          <h2>{r.id === state.me?.rider.id ? 'You' : r.name}</h2>
           <p class={`status is-${now.look}`}>{status}</p>
         </div>
         {onFold && <button class="icon-btn" aria-label="Show less" aria-expanded={true} onClick={onFold}><IconChevron dir="down" size={18} /></button>}
