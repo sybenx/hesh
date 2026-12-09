@@ -7,6 +7,7 @@ import { focusOn } from '../map/map';
 import { riderNow, type Look, type RiderNow } from '../replay';
 import { state, update } from '../store';
 import { Avatar } from './common';
+import { backToEveryone } from './Timeline';
 import { fmt, offMountainLine } from './format';
 
 const ORDER: Record<Look, number> = { riding: 0, away: 1, waiting: 1, paused: 2, stopped: 3, stale: 4, none: 5 };
@@ -76,6 +77,8 @@ export function RiderStrip() {
     return ORDER[a.now.look] - ORDER[b.now.look] || a.r.name.localeCompare(b.r.name);
   });
   const select = (r: Rider) => {
+    // The rider already picked: a second tap closes them, like the X.
+    if (s.selected === r.id) { backToEveryone(); return; }
     // Your own chip opens your day, like anyone's (your picture up top opens You).
     const p = riderNow(r.id).pos;
     update({ selected: r.id, panel: null, trail: null });

@@ -530,7 +530,7 @@ function pickRow(id: string, t: number | null, run: Piece | null) {
 let oneShown: string | null = null;
 let movesAtOne = 0;
 
-function backToEveryone() {
+export function backToEveryone() {
   if (viewerMoveCount() === movesAtOne) showEveryone();
   else closeRider();
 }

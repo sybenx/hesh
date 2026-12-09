@@ -261,6 +261,16 @@ try {
       ok(await page.locator('.tl.is-open .ev-row').count() > 0 && await page.locator('.day-slider').isHidden(), 'once the finger lifts, the rows carry the day');
       ok(await page.locator('.bottom .strip .chip').count() > 0, 'with the history open, the rider strip still shows');
       await shot('member-history', 400);
+      // Tapping the picked rider's chip again closes them, like the X.
+      const chip = page.locator('.bottom .strip .chip').first();
+      await chip.click();
+      await page.waitForTimeout(400);
+      const picked = await page.locator('.bottom .strip .chip.is-selected').count() === 1
+        && await page.locator('[aria-label="Back to everyone"]').count() === 1;
+      await page.locator('.bottom .strip .chip.is-selected').first().click();
+      await page.waitForTimeout(400);
+      ok(picked && await page.locator('.bottom .strip .chip.is-selected').count() === 0
+        && await page.locator('[aria-label="Back to everyone"]').count() === 0, 'tapping the picked rider again closes them, like the X');
     });
   }
 
@@ -293,6 +303,24 @@ try {
       const dl = await page.locator('.viewer a.vbtn', { hasText: 'Save' }).first().getAttribute('href');
       ok(!!dl && dl.includes('download=1'), 'save button uses the server URL with download=1');
       await shot('photo', 900);
+      ok(await page.locator('.viewer-nav:visible').count() === 0, 'no arrows on a phone: you swipe');
+      // A photo held upright fits whole between the name and the buttons.
+      const tall = await page.evaluate(async () => {
+        for (let n = 0; n < 12; n++) {
+          const img = document.querySelector('.viewer-slot:not([style*="calc(-1"]):not([style*="calc(1"]) .viewer-img');
+          if (img && img.complete && img.naturalHeight > img.naturalWidth) break;
+          document.querySelector('.viewer-nav.next')?.click() ?? window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+          await new Promise((r) => setTimeout(r, 400));
+        }
+        const st = document.querySelector('.viewer-stage').getBoundingClientRect();
+        const foot = document.querySelector('.viewer-foot').getBoundingClientRect();
+        const img = document.querySelector('.viewer-zoom .viewer-img');
+        const b = img.getBoundingClientRect();
+        return { upright: img.naturalHeight > img.naturalWidth, inside: b.top >= st.top - 1 && b.bottom <= st.bottom + 1, clear: st.bottom <= foot.top + 1 };
+      });
+      ok(tall.upright, 'found the upright photo');
+      ok(tall.inside && tall.clear, 'an upright photo fits inside the viewer, clear of the buttons');
+      await shot('photo-tall', 900);
     });
     await session('desktop', DESKTOP, '/#token=dev-token', async (page, shot) => {
       await page.evaluate(() => {
@@ -310,6 +338,7 @@ try {
       }));
       ok(playable, 'video loads (ranged)');
       await shot('video', 600);
+      ok(await page.locator('.viewer-nav:visible').count() >= 1, 'arrows beside the photo on a computer');
     });
   }
 
