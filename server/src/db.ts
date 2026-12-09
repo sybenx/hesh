@@ -446,6 +446,11 @@ const MIGRATIONS: string[] = [
   CREATE INDEX notes_day ON notes(trip_id, day, t);
   CREATE INDEX notes_rider ON notes(rider_id);
   `,
+  // 22: contract 0.9.23. Around town: where an away position past
+  // around_dot_m is (LastSeen.place, JSON), shown instead of the dot.
+  `
+  ALTER TABLE last_seen ADD COLUMN place TEXT;
+  `,
 ];
 
 /** Opens the database and brings it up to date (`upTo`: stop at that version, for tests). */

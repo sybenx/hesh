@@ -1,6 +1,6 @@
 // Building footprints from a resort package's town map (town.pmtiles, vector
 // tiles), for track processing: on foot inside a lodge is part of the
-// break, not a walk (contract 0.9.17). Reads PMTiles v3 (directories gzip or
+// break, not a walk (contract 0.9.17). Place names, for around town (0.9.23). Reads PMTiles v3 (directories gzip or
 // uncompressed) and Mapbox Vector Tiles with just enough protobuf to pull
 // out one layer's polygons. Never throws: a file it cannot read has no
 // buildings.
@@ -17,6 +17,76 @@ interface Entry { tileId: number; offset: number; length: number; runLength: num
 /** Building polygons ([lon, lat] rings, outer ring first) of the `buildings` layer over bbox [minLon, minLat, maxLon, maxLat]. */
 export function buildingsInTown(path: string, area: BBox, layerName = 'buildings'): GeoJSON.FeatureCollection {
   const out: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+  const a = openArchive(path);
+  if (!a) return out;
+  try {
+    const z = a.maxZoom;
+    const [x0, y1] = lonLatToTile(area[0], area[1], z);
+    const [x1, y0] = lonLatToTile(area[2], area[3], z);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > MAX_TILES) return out;
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) {
+        const t = a.tile(z, x, y);
+        if (t) for (const poly of polygonsOfLayer(t, layerName, z, x, y)) out.features.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: poly } });
+      }
+    }
+  } catch {
+    return { type: 'FeatureCollection', features: [] };
+  } finally {
+    a.close();
+  }
+  return out;
+}
+
+/** A named place of the town map's `places` layer (contract 0.9.6). */
+export interface TownPlace { name: string; cls: string; lon: number; lat: number }
+
+/**
+ * Every named place (`places` layer: towns, villages, hamlets,
+ * neighbourhoods) of a town map, read at its lowest zoom over the whole
+ * archive. Around town (0.9.23) names where a rider is from these.
+ */
+export function placesInTown(path: string): TownPlace[] {
+  const a = openArchive(path);
+  if (!a) return [];
+  const seen = new Map<string, TownPlace>();
+  try {
+    const z = a.minZoom;
+    const [x0, y1] = lonLatToTile(a.bounds[0], a.bounds[1], z);
+    const [x1, y0] = lonLatToTile(a.bounds[2], a.bounds[3], z);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > MAX_TILES) return [];
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) {
+        const t = a.tile(z, x, y);
+        if (!t) continue;
+        for (const p of pointsOfLayer(t, 'places', z, x, y)) {
+          const name = p.props.name;
+          if (typeof name !== 'string' || !name) continue;
+          const cls = typeof p.props.class === 'string' ? p.props.class : '';
+          // A place cut at a tile edge shows in both tiles: keep one.
+          seen.set(`${cls}|${name}|${p.lon.toFixed(3)}|${p.lat.toFixed(3)}`, { name, cls, lon: p.lon, lat: p.lat });
+        }
+      }
+    }
+  } catch {
+    return [];
+  } finally {
+    a.close();
+  }
+  return [...seen.values()];
+}
+
+interface Archive {
+  minZoom: number;
+  maxZoom: number;
+  /** [minLon, minLat, maxLon, maxLat] from the header. */
+  bounds: BBox;
+  tile(z: number, x: number, y: number): Buffer | null;
+  close(): void;
+}
+
+/** A PMTiles v3 vector archive, or null when the file is not one this can read. */
+function openArchive(path: string): Archive | null {
   let fd = -1;
   try {
     fd = openSync(path, 'r');
@@ -31,7 +101,7 @@ export function buildingsInTown(path: string, area: BBox, layerName = 'buildings
       return b.subarray(0, got);
     };
     const h = read(0, 127);
-    if (h.length < 127 || h.toString('latin1', 0, 7) !== 'PMTiles' || h[7] !== 3) return out;
+    if (h.length < 127 || h.toString('latin1', 0, 7) !== 'PMTiles' || h[7] !== 3) throw new Error('not pmtiles');
     const u64 = (o: number) => Number(h.readBigUInt64LE(o));
     const rootOff = u64(8);
     const rootLen = u64(16);
@@ -40,8 +110,7 @@ export function buildingsInTown(path: string, area: BBox, layerName = 'buildings
     const internal = h[97];
     const tileComp = h[98];
     const tileType = h[99];
-    const maxZoom = h[101];
-    if (tileType !== 1 || (internal !== 1 && internal !== 2) || (tileComp !== 1 && tileComp !== 2)) return out;
+    if (tileType !== 1 || (internal !== 1 && internal !== 2) || (tileComp !== 1 && tileComp !== 2)) throw new Error('unsupported');
     const unzip = (b: Buffer, comp: number) => (comp === 2 ? gunzipSync(b) : b);
     const dirCache = new Map<number, Entry[]>();
     const dir = (offset: number, length: number): Entry[] => {
@@ -49,33 +118,28 @@ export function buildingsInTown(path: string, area: BBox, layerName = 'buildings
       if (!d) dirCache.set(offset, (d = parseDirectory(unzip(read(offset, length), internal))));
       return d;
     };
-    const tile = (z: number, x: number, y: number): Buffer | null => {
-      const id = zxyToTileId(z, x, y);
-      let entries = dir(rootOff, rootLen);
-      for (let depth = 0; depth < 4; depth++) {
-        const e = findTile(entries, id);
-        if (!e) return null;
-        if (e.runLength > 0) return unzip(read(dataOff + e.offset, e.length), tileComp);
-        entries = dir(leafOff + e.offset, e.length);
-      }
-      return null;
+    const handle = fd;
+    return {
+      minZoom: h[100],
+      maxZoom: h[101],
+      bounds: [h.readInt32LE(102) / 1e7, h.readInt32LE(106) / 1e7, h.readInt32LE(110) / 1e7, h.readInt32LE(114) / 1e7],
+      tile(z, x, y) {
+        const id = zxyToTileId(z, x, y);
+        let entries = dir(rootOff, rootLen);
+        for (let depth = 0; depth < 4; depth++) {
+          const e = findTile(entries, id);
+          if (!e) return null;
+          if (e.runLength > 0) return unzip(read(dataOff + e.offset, e.length), tileComp);
+          entries = dir(leafOff + e.offset, e.length);
+        }
+        return null;
+      },
+      close() { closeSync(handle); },
     };
-    const z = maxZoom;
-    const [x0, y1] = lonLatToTile(area[0], area[1], z);
-    const [x1, y0] = lonLatToTile(area[2], area[3], z);
-    if ((x1 - x0 + 1) * (y1 - y0 + 1) > MAX_TILES) return out;
-    for (let x = x0; x <= x1; x++) {
-      for (let y = y0; y <= y1; y++) {
-        const t = tile(z, x, y);
-        if (t) for (const poly of polygonsOfLayer(t, layerName, z, x, y)) out.features.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: poly } });
-      }
-    }
   } catch {
-    return { type: 'FeatureCollection', features: [] };
-  } finally {
     if (fd >= 0) closeSync(fd);
+    return null;
   }
-  return out;
 }
 
 // ------------------------------------------------------------------ PMTiles
@@ -208,6 +272,107 @@ function polygonsOfLayer(tile: Uint8Array, name: string, z: number, tx: number, 
     }
     if (layerName !== name) continue;
     for (const [a, b] of features) out.push(...featurePolygons(tile, a, b, extent, z, tx, ty));
+  }
+  return out;
+}
+
+/** Points (with their string and number properties) of one layer of a tile. */
+function pointsOfLayer(tile: Uint8Array, name: string, z: number, tx: number, ty: number): Array<{ lon: number; lat: number; props: Record<string, string | number> }> {
+  const out: Array<{ lon: number; lat: number; props: Record<string, string | number> }> = [];
+  const r = new Reader(tile);
+  const text = (a: number, b: number) => Buffer.from(tile.subarray(a, b)).toString('utf8');
+  while (r.pos < r.end) {
+    const key = r.varint();
+    if (key >> 3 !== 3 || (key & 7) !== 2) {
+      skip(r, key & 7);
+      continue;
+    }
+    const len = r.varint();
+    const lr = new Reader(tile, r.pos + len);
+    lr.pos = r.pos;
+    r.pos += len;
+    let layerName = '';
+    let extent = 4096;
+    const features: Array<[number, number]> = [];
+    const keys: string[] = [];
+    const values: Array<string | number | null> = [];
+    while (lr.pos < lr.end) {
+      const k = lr.varint();
+      const f = k >> 3;
+      if (f === 1 && (k & 7) === 2) {
+        const l = lr.varint();
+        layerName = text(lr.pos, lr.pos + l);
+        lr.pos += l;
+      } else if (f === 2 && (k & 7) === 2) {
+        const l = lr.varint();
+        features.push([lr.pos, lr.pos + l]);
+        lr.pos += l;
+      } else if (f === 3 && (k & 7) === 2) {
+        const l = lr.varint();
+        keys.push(text(lr.pos, lr.pos + l));
+        lr.pos += l;
+      } else if (f === 4 && (k & 7) === 2) {
+        const l = lr.varint();
+        const vr = new Reader(tile, lr.pos + l);
+        vr.pos = lr.pos;
+        lr.pos += l;
+        let v: string | number | null = null;
+        while (vr.pos < vr.end) {
+          const vk = vr.varint();
+          if (vk >> 3 === 1 && (vk & 7) === 2) {
+            const sl = vr.varint();
+            v = text(vr.pos, vr.pos + sl);
+            vr.pos += sl;
+          } else if ((vk >> 3 === 4 || vk >> 3 === 5) && (vk & 7) === 0) v = vr.varint();
+          else skip(vr, vk & 7);
+        }
+        values.push(v);
+      } else if (f === 5 && (k & 7) === 0) extent = lr.varint();
+      else skip(lr, k & 7);
+    }
+    if (layerName !== name) continue;
+    const n = 2 ** z;
+    for (const [a, b] of features) {
+      const fr = new Reader(tile, b);
+      fr.pos = a;
+      let type = 0;
+      let tags: number[] = [];
+      let geom: [number, number] | null = null;
+      while (fr.pos < fr.end) {
+        const k = fr.varint();
+        const f = k >> 3;
+        if (f === 2 && (k & 7) === 2) {
+          const l = fr.varint();
+          const tr = new Reader(tile, fr.pos + l);
+          tr.pos = fr.pos;
+          fr.pos += l;
+          tags = [];
+          while (tr.pos < tr.end) tags.push(tr.varint());
+        } else if (f === 3 && (k & 7) === 0) type = fr.varint();
+        else if (f === 4 && (k & 7) === 2) {
+          const l = fr.varint();
+          geom = [fr.pos, fr.pos + l];
+          fr.pos += l;
+        } else skip(fr, k & 7);
+      }
+      if (type !== 1 || !geom) continue;
+      const g = new Reader(tile, geom[1]);
+      g.pos = geom[0];
+      const c = g.varint();
+      if ((c & 7) !== 1 || c >> 3 < 1) continue;
+      const zig = (v: number) => (v % 2 === 1 ? -(v + 1) / 2 : v / 2);
+      const px = zig(g.varint());
+      const py = zig(g.varint());
+      const wx = (tx + px / extent) / n;
+      const wy = (ty + py / extent) / n;
+      const props: Record<string, string | number> = {};
+      for (let i = 0; i + 1 < tags.length; i += 2) {
+        const kk = keys[tags[i]];
+        const vv = values[tags[i + 1]];
+        if (kk !== undefined && vv !== null && vv !== undefined) props[kk] = vv;
+      }
+      out.push({ lon: wx * 360 - 180, lat: (Math.atan(Math.sinh(Math.PI * (1 - 2 * wy))) * 180) / Math.PI, props });
+    }
   }
   return out;
 }

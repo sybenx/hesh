@@ -1,3 +1,4 @@
+import { AroundPlaces } from './around.js';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import compress from '@fastify/compress';
 import cors from '@fastify/cors';
@@ -155,7 +156,7 @@ export function createContext(cfg: Config, log: { error: (o: object, m: string) 
   const processor = new Processor(db, store, seq, hub, cfg.packagesDir, cfg.processDebounceMs, cfg.processMaxWaitMs, log);
   processor.moments = new Moments(db, store, hub, log);
   const filing = new Filing(db, store);
-  const ingest = new Ingest(db, store, seq, hub, processor, filing, new LiveMatcher(cfg.packagesDir));
+  const ingest = new Ingest(db, store, seq, hub, processor, filing, new LiveMatcher(cfg.packagesDir), new AroundPlaces(cfg.packagesDir, filing));
   const secret = loadSecret(join(cfg.dataDir, 'secret.key'));
   mkdirSync(cfg.packagesDir, { recursive: true });
   mkdirSync(cfg.apkDir, { recursive: true });

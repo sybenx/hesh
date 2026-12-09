@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_PALETTE } from '../src/store.js';
-import { IN, OUT, join, setup, type T } from './helpers.js';
+import { IN, NEAR, OUT, TOWN, join, setup, type T } from './helpers.js';
 
 let t: T;
 let base: string;
@@ -49,14 +49,14 @@ describe('away (0.9.4)', () => {
   it('shows where a rider is after leaving only to the group, and stores no point', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
     await live(a.auth, { t: Date.now() - 5000, batt: 80, state: 'riding', resort_id: t.resort.id, fix: { t: Date.now() - 5000, lat: IN.lat, lon: IN.lon } });
-    const away = { t: Date.now() - 100, lat: OUT.lat, lon: OUT.lon, acc: 300 };
+    const away = { t: Date.now() - 100, lat: NEAR.lat, lon: NEAR.lon, acc: 300 };
     const ping = () => live(a.auth, { t: Date.now(), batt: 79, state: 'stopped', reason: 'boundary', away });
 
     // A member's stream gets `away`, in the ping and in a fresh snapshot.
     const mine = await frames(a.auth, (d) => d.some((x) => x.type === 'ping'), async () => { expect((await ping()).statusCode).toBe(204); });
-    expect(mine.find((x) => x.type === 'ping').ping.away).toMatchObject({ lat: OUT.lat, lon: OUT.lon });
+    expect(mine.find((x) => x.type === 'ping').ping.away).toMatchObject({ lat: NEAR.lat, lon: NEAR.lon });
     const snap = (await frames(a.auth, (d) => d.length > 0))[0];
-    expect(snap.last_seen[0].away).toMatchObject({ lat: OUT.lat });
+    expect(snap.last_seen[0].away).toMatchObject({ lat: NEAR.lat });
 
     // A watcher with no token never does.
     const theirs = await frames({}, (d) => d.some((x) => x.type === 'ping'), async () => { await ping(); });
@@ -65,13 +65,13 @@ describe('away (0.9.4)', () => {
     expect(theirs.find((x) => x.type === 'ping').ping.state).toBe('stopped');
 
     // Never a track point.
-    const n = t.ctx.db.prepare('SELECT COUNT(*) AS n FROM points WHERE lat = ?').get(OUT.lat) as { n: number };
+    const n = t.ctx.db.prepare('SELECT COUNT(*) AS n FROM points WHERE lat = ?').get(NEAR.lat) as { n: number };
     expect(n.n).toBe(0);
   });
 
   it('keeps the dot through waiting checks and drops it on the last away ping or riding again', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
-    const away = { t: Date.now() - 100, lat: OUT.lat, lon: OUT.lon };
+    const away = { t: Date.now() - 100, lat: NEAR.lat, lon: NEAR.lon };
     await live(a.auth, { t: Date.now(), batt: 79, state: 'waiting', away });
     const snapAway = async () => (await frames(a.auth, (d) => d.length > 0))[0].last_seen[0]?.away;
     expect(await snapAway()).toBeDefined();
@@ -79,14 +79,17 @@ describe('away (0.9.4)', () => {
     expect(await snapAway()).toBeDefined();
     await live(a.auth, { t: Date.now(), batt: 79, state: 'stopped', reason: 'boundary' });
     expect(await snapAway()).toBeUndefined();
-    // Not taken alongside a riding fix, or from a user stop.
+    // Around town (0.9.23): taken after any stop, a rider's own Stop too.
     await live(a.auth, { t: Date.now(), batt: 79, state: 'stopped', reason: 'user', away });
+    expect(await snapAway()).toBeDefined();
+    // Never alongside riding.
+    await live(a.auth, { t: Date.now(), batt: 79, state: 'riding', resort_id: t.resort.id, fix: { t: Date.now(), lat: IN.lat, lon: IN.lon }, away });
     expect(await snapAway()).toBeUndefined();
   });
 
   it('hides an old away position', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
-    await live(a.auth, { t: Date.now(), batt: 79, state: 'waiting', away: { t: Date.now(), lat: OUT.lat, lon: OUT.lon } });
+    await live(a.auth, { t: Date.now(), batt: 79, state: 'waiting', away: { t: Date.now(), lat: NEAR.lat, lon: NEAR.lon } });
     t.ctx.db.prepare('UPDATE last_seen SET away_at = ?').run(Date.now() - 31 * 60_000);
     expect((await frames(a.auth, (d) => d.length > 0))[0].last_seen[0]?.away).toBeUndefined();
   });
@@ -161,5 +164,42 @@ describe('zones (0.9.4)', () => {
     expect(ls.heading).toBeUndefined();
     expect(ls.back_at).toBeGreaterThan(t0);
     expect((await snap({})).back_at).toBeUndefined();
+  });
+});
+
+describe('around town (0.9.23)', () => {
+  const snap = async (auth: Record<string, string>) => (await frames(auth, (d) => d.length > 0))[0].last_seen[0];
+
+  it('close to the mountain a dot, farther out only how far, to the group only', async () => {
+    const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    await live(a.auth, { t: Date.now(), batt: 80, state: 'stopped', reason: 'boundary', away: { t: Date.now(), lat: NEAR.lat, lon: NEAR.lon, acc: 40 } });
+    let ls = await snap(a.auth);
+    expect(ls.away).toMatchObject({ lat: NEAR.lat });
+    expect(ls.place).toBeUndefined();
+    await live(a.auth, { t: Date.now(), batt: 80, state: 'stopped', reason: 'boundary', away: { t: Date.now(), lat: TOWN.lat, lon: TOWN.lon, acc: 300 } });
+    ls = await snap(a.auth);
+    expect(ls.away).toBeUndefined();
+    // No town map in the test package: no name, only how far.
+    expect(ls.place).toMatchObject({ resort_id: t.resort.id });
+    expect(ls.place.name).toBeUndefined();
+    expect(ls.place.resort_m).toBeGreaterThan(5000);
+    expect(ls.place.resort_m).toBeLessThan(5600);
+    const theirs = await snap({});
+    expect(theirs.place).toBeUndefined();
+    expect(theirs.away).toBeUndefined();
+    // Back close: the dot again.
+    await live(a.auth, { t: Date.now(), batt: 80, state: 'waiting', away: { t: Date.now(), lat: NEAR.lat, lon: NEAR.lon } });
+    ls = await snap(a.auth);
+    expect(ls.place).toBeUndefined();
+    expect(ls.away).toBeDefined();
+  });
+
+  it('far away says how far, to the lodging when heading back', async () => {
+    const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    const t0 = Date.now() - 10 * 60_000;
+    await live(a.auth, { t: t0, batt: 70, state: 'stopped', reason: 'boundary', far: { t: t0, resort_id: t.resort.id, resort_m: 30_000 } });
+    expect((await snap(a.auth)).heading.distance_m).toBe(30_000);
+    await live(a.auth, { t: t0 + 1000, batt: 70, state: 'stopped', reason: 'boundary', far: { t: t0 + 1000, resort_id: t.resort.id, resort_m: 31_000, lodging_m: 25_000 } });
+    expect((await snap(a.auth)).heading.distance_m).toBe(25_000);
   });
 });
