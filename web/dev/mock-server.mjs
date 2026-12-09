@@ -500,13 +500,22 @@ function seedMedia() {
   add(0, dayStart + 52 * 60_000, 'photo', 210);
   add(1, dayStart + 101 * 60_000, 'video', 190);
   add(2, dayStart + 128 * 60_000, 'photo', 150);
+  add(0, dayStart + 134 * 60_000, 'photo', 230, { width: 1200, height: 1600 }); // held upright
   add(4, dayStart + 140 * 60_000, 'photo', 280);
   add(3, START - 31 * 60_000, 'photo', 20);
 }
 seedMedia();
 const visibleMedia = (req) => MEDIA.filter((m) => m.public || riderFor(req)).map(({ hue, ...m }) => m);
 
-function photoSvg(hue, label) {
+function photoSvg(hue, label, tall = false) {
+  if (tall) {
+    // Held upright: the same scene with a taller sky, so a squashed or stretched view is easy to spot.
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1600" width="1200" height="1600">
+<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${hue} 70% 62%)"/><stop offset="1" stop-color="hsl(${hue} 60% 88%)"/></linearGradient></defs>
+<rect width="1200" height="1600" fill="url(#s)"/><circle cx="600" cy="600" r="300" fill="none" stroke="#fff" stroke-width="24"/>
+<path d="M0 1100 L300 760 L600 980 L900 700 L1200 900 L1200 1600 L0 1600Z" fill="#fff"/>
+<text x="60" y="1540" font-family="sans-serif" font-size="44" fill="#56606e">${label}</text></svg>`;
+  }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1200" width="1600" height="1200">
 <defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${hue} 70% 62%)"/><stop offset="1" stop-color="hsl(${hue} 60% 88%)"/></linearGradient></defs>
 <rect width="1600" height="1200" fill="url(#s)"/><circle cx="1240" cy="260" r="90" fill="#fff6d0" opacity=".9"/>
@@ -1069,7 +1078,7 @@ const server = createServer(async (req, res) => {
       }
       const who = RIDERS.find((r) => r.id === item.rider_id)?.name ?? '';
       res.writeHead(200, { 'content-type': 'image/svg+xml', ...dl });
-      return res.end(photoSvg(item.hue, `${who}, ${new Date(item.taken_at).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' })}`));
+      return res.end(photoSvg(item.hue, `${who}, ${new Date(item.taken_at).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' })}`, item.height > item.width));
     }
     if (p === '/api/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
