@@ -311,4 +311,87 @@ final class AwayTests: XCTestCase {
         let s = String(data: try JSONEncoder().encode(p), encoding: .utf8)!
         XCTAssertTrue(s.contains("\"away\""))
     }
+
+    // MARK: - Around town (0.9.23)
+
+    func aroundBegun() -> AwayState? {
+        AwayRules.beginAround(resorts: [TestResort.trackerResort(), TestResort.farResort], at: nil, from: nil)
+    }
+
+    /// The room: 3 km east of the center (1.5 km past the boundary plus buffer).
+    func room(_ t: Int64, jitter: Double = 0, acc: Double = 40) -> AwayFix { fixAt(north: jitter, east: 3000, t: t, acc: acc) }
+
+    func testAroundDefaultsFromContract() {
+        XCTAssertEqual(t.aroundInterval, 45_000)
+        XCTAssertEqual(t.aroundStill, 100)
+        XCTAssertEqual(t.aroundSettleMinutes, 5)
+        XCTAssertEqual(t.aroundHeartbeat, 900)
+    }
+
+    func testAroundNeverEndsByItself() {
+        var a = aroundBegun()
+        XCTAssertEqual(a?.isAround, true)
+        // A rider's own Stop, a day-over stop, low battery, the lodging: still going.
+        XCTAssertNil(AwayRules.stop(&a, context: stoppedCtx(), tunables: t, now: t0).ended)
+        let dayOver = AwayContext(state: .stopped, reason: .dayOver, battery: BatteryReading(level: 10, charging: false))
+        let step = AwayRules.step(&a, fix: room(t0 + 48 * 3_600_000), context: dayOver, tunables: t, now: t0 + 48 * 3_600_000)
+        XCTAssertNil(step.ended)
+        XCTAssertNotNil(step.ping?.away)
+        XCTAssertNotNil(a)
+        // Riding again ends it.
+        let riding = AwayContext(state: .riding, reason: nil, battery: nil)
+        XCTAssertEqual(AwayRules.step(&a, fix: nil, context: riding, tunables: t, now: t0).ended, .riding)
+        XCTAssertNil(a)
+    }
+
+    func testAroundSettlesInTheRoomAndMovesToTheClubhouse() {
+        var a = aroundBegun()
+        var pings: [Point] = []
+        var now = t0
+        for i in 0..<16 {
+            now = t0 + Int64(i) * 45_000
+            let step = AwayRules.step(&a, fix: room(now, jitter: i % 2 == 0 ? 30 : -30), context: stoppedCtx(), tunables: t,
+                                      resorts: [TestResort.trackerResort()], now: now)
+            if let p = step.ping?.away { pings.append(p) }
+        }
+        XCTAssertEqual(a?.isSettled, true)
+        // Moving pace for the first 5 minutes, then nothing until the heartbeat.
+        XCTAssertEqual(pings.count, 7)
+        // The heartbeat: the spot again, with a fresh time.
+        now += Int64(t.aroundHeartbeat) * 1000
+        let beat = AwayRules.heartbeat(&a, context: stoppedCtx(), tunables: t, now: now)
+        XCTAssertEqual(beat.ping?.away?.lat, a?.stillLat)
+        XCTAssertEqual(beat.ping?.away?.t, now)
+        // The clubhouse, 250 m north: a ping right away, at the moving pace.
+        now += 10_000
+        let walk = AwayRules.step(&a, fix: room(now, jitter: 250), context: stoppedCtx(), tunables: t, now: now)
+        XCTAssertNotNil(walk.ping?.away)
+        XCTAssertEqual(a?.isSettled, false)
+    }
+
+    func testAroundFarOutSendsOnlyDistancesFromTheNearestResort() {
+        var a = aroundBegun()
+        // 15 km south of Test Peak; Far Peak is 35 km away.
+        let f = fixAt(north: -15_000, east: 0, t: t0, acc: 800)
+        let step = AwayRules.step(&a, fix: f, context: stoppedCtx(), tunables: t,
+                                  resorts: [TestResort.farResort, TestResort.trackerResort()], now: t0)
+        XCTAssertNil(step.ping?.away)
+        XCTAssertEqual(step.ping?.far?.resortId, TestResort.resortID)
+        XCTAssertEqual(step.ping?.reason, .boundary)
+    }
+
+    func testAroundDecoratesAnyStop() {
+        var a = aroundBegun()
+        _ = AwayRules.step(&a, fix: room(t0), context: stoppedCtx(), tunables: t, now: t0)
+        XCTAssertNotNil(AwayRules.decorate(LivePing(t: t0, batt: 80, state: .stopped, reason: .user), a).away)
+    }
+
+    func testOldSavedAwayStillReads() throws {
+        var a = begun()!
+        a.lastAway = nil
+        var json = String(data: try JSONEncoder().encode(a), encoding: .utf8)!
+        json = json.replacingOccurrences(of: ",\"around\":true", with: "")
+        let back = try JSONDecoder().decode(AwayState.self, from: json.data(using: .utf8)!)
+        XCTAssertFalse(back.isAround)
+    }
 }
