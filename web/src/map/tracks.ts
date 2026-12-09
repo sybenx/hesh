@@ -177,8 +177,17 @@ let edgeAt = 0;
 let edgeTimer: number | null = null;
 /** The map's own edge line has something on it. */
 let edgeOnMap = true;
+/** Where the edge was last drawn: over the map, or on it. */
+let lastOver: boolean | undefined;
 
-// ---------------------------------------------------------------- the TV's edge, over the map
+// ------------------------------------------------- the edge over the map (playing in 3D, the TV)
+//
+// In 3D, MapLibre paints the flat layers onto the ground as pictures and
+// keeps them while the camera moves. Any change to a line on the map throws
+// those away and repaints the whole ground, so redrawing the edge 20 times a
+// second while the day played held phones to about 25 frames a second. Drawn
+// over the map instead, it costs next to nothing. The TV does the same for its
+// hours-long show.
 
 let overlay: SVGSVGElement | null = null;
 let overlayOn = false;
@@ -187,17 +196,25 @@ let overlayData: GeoJSON.Feature[] = [];
 function drawOverlay() {
   if (!overlay) return;
   const z = map.getZoom();
-  // The strong band's width at this zoom (BAND), so it joins the drawn pieces.
-  let w = BAND[0];
-  for (let k = 1; k < ZOOMS.length; k++) {
-    if (z >= ZOOMS[k]) w = BAND[k];
-    else { if (z > ZOOMS[k - 1]) w = BAND[k - 1] + ((z - ZOOMS[k - 1]) / (ZOOMS[k] - ZOOMS[k - 1])) * (BAND[k] - BAND[k - 1]); break; }
-  }
+  // The band's width at this zoom, as the map draws it (see band()), so it joins the drawn pieces.
+  const at = (ws: number[]) => {
+    let w = ws[0];
+    for (let k = 1; k < ZOOMS.length; k++) {
+      if (z >= ZOOMS[k]) w = ws[k];
+      else { if (z > ZOOMS[k - 1]) w = ws[k - 1] + ((z - ZOOMS[k - 1]) / (ZOOMS[k] - ZOOMS[k - 1])) * (ws[k] - ws[k - 1]); break; }
+    }
+    return w.toFixed(1);
+  };
+  const strongW = at(BAND), thinW = at(THIN);
+  const sel = state.selected, me = state.me?.rider.id;
   let html = '';
   for (const f of overlayData) {
     const g = f.geometry as GeoJSON.LineString;
+    const rider = f.properties?.rider as string | undefined;
+    // Someone picked: everyone else's line thin and faded, as on the map.
+    const strong = !sel || rider === sel;
     const d = g.coordinates.map((c, k) => { const p = map.project(c as [number, number]); return `${k ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`; }).join('');
-    html += `<path d="${d}" stroke="${f.properties?.color ?? '#888'}" stroke-width="${w.toFixed(1)}" />`;
+    html += `<path d="${d}" stroke="${f.properties?.color ?? '#888'}" stroke-width="${strong ? strongW : thinW}"${strong ? '' : ` stroke-opacity="${rider === me ? FADED_MINE : FADED}"`} />`;
   }
   overlay.innerHTML = html;
 }
@@ -330,9 +347,12 @@ export function updateTrackTime() {
   // frame: each redraw goes through the map's worker, and every frame cost
   // a quarter of a phone's time. The dot covers the few pixels between.
   const now = performance.now();
-  const edgeWaits = T !== lastEdgeT && state.playing && !live && now - edgeAt < EDGE_EVERY_MS;
+  // Over the map on the TV, and while the day plays in 3D (see drawOverlay).
+  const over = !live && (state.tv || (state.playing && !!map.getTerrain()));
+  const edgeWaits = T !== lastEdgeT && state.playing && !live && !over && now - edgeAt < EDGE_EVERY_MS;
   if (edgeWaits) edgeTimer ??= window.setTimeout(() => { edgeTimer = null; updateTrackTime(); }, EDGE_EVERY_MS - (now - edgeAt));
-  if (T !== lastEdgeT && !edgeWaits) {
+  if ((T !== lastEdgeT || over !== lastOver) && !edgeWaits) {
+    lastOver = over;
     edgeAt = now;
     if (edgeTimer !== null) { clearTimeout(edgeTimer); edgeTimer = null; }
     lastEdgeT = T;
@@ -354,14 +374,11 @@ export function updateTrackTime() {
         if (coords.length > 1) edge.push({ type: 'Feature', properties: { rider: id, color: rider.color }, geometry: { type: 'LineString', coordinates: coords } });
       }
     }
-    // On the TV, drawn over the map instead: the show plays for hours, and
-    // rebuilding the map's line every frame cost a third of the frame rate.
-    const tv = state.tv && !live;
-    if (tv) edgeOverlay(edge);
+    if (over) edgeOverlay(edge);
     else if (overlayOn) edgeOverlay(null);
-    if (!tv || edgeOnMap) {
-      edgeOnMap = !tv;
-      (map.getSource('tracks-edge') as GeoJSONSource).setData({ type: 'FeatureCollection', features: tv ? [] : edge });
+    if (!over || edgeOnMap) {
+      edgeOnMap = !over;
+      (map.getSource('tracks-edge') as GeoJSONSource).setData({ type: 'FeatureCollection', features: over ? [] : edge });
     }
   }
   // Strength by run, not by age (see paintStrength).
@@ -377,5 +394,6 @@ export function updateTrackTime() {
     map.setPaintProperty('tracks-future', 'line-opacity', op(0.25, 0.08));
     // Selected rider's pieces on top.
     for (const id of ['tracks', 'tracks-casing']) map.setLayoutProperty(id, 'line-sort-key', state.selected ? ['case', ['==', ['get', 'rider'], state.selected], 1, 0] : 0);
+    if (overlayOn) drawOverlay();
   }
 }

@@ -12,6 +12,7 @@ import { clearBase, redrawBase, setBase } from './status';
 import { type Facing, orientTrails, savedFacing, saveFacing, uphillAt } from './facing';
 import { loadAccess } from './trails';
 import { clearCables, showCables, TERRAIN_EXAGGERATION } from './cables';
+import { speedUpTerrain } from './terrainSpeed';
 
 let protocolAdded = false;
 export let map: MLMap;
@@ -41,6 +42,7 @@ export function createMap(container: HTMLElement): MLMap {
     pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
   });
   const m = map;
+  speedUpTerrain(map);
   // The woods stipple goes in before any data: adding an image later reloads
   // every tile that might use images, and a reload landing while new runs are
   // still parsing leaves MapLibre unable to query them.
