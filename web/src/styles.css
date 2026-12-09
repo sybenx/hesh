@@ -981,7 +981,7 @@ button.ev-who:active { background: var(--press); }
 .tv-replay b { display: block; height: 100%; border-radius: 3px; background: #fff; }
 .tv-leave { position: absolute; right: 4vw; top: 4vh; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 24px 0 20px; border-radius: 999px; background: rgba(15, 20, 28, 0.78); color: #fff; font: 650 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; cursor: pointer; }
 .tv-mode .rdot-label, .tv-mode .rgroup-tag { font-size: var(--fs-title); }
-.menu-row.tv-row { display: flex; align-items: center; gap: 10px; color: var(--text); }
+.menu-row.menu-tv { display: flex; align-items: center; gap: 10px; color: var(--text); }
 
 /* ---------------------------------------------------------------- one map, no tab bar (2026-12-07) */
 /* Bookmark: big and round at the bottom right, over the card, while your dot is live. */
@@ -1056,6 +1056,11 @@ button.ev-who:active { background: var(--press); }
 .tv-pick-row > span { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .tv-pick-row b { font-size: 17px; font-weight: 700; }
 .tv-pick-row small { font-size: 14px; color: var(--muted); line-height: 1.3; }
+.tv-pick-hl { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px 4px; }
+.tv-pick-hl > b { font-size: 17px; font-weight: 700; }
+.tv-pick-hl > small { font-size: 14px; color: var(--muted); line-height: 1.3; }
+.tv-pick-days { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tv-pick-day { padding: 9px 14px; border-radius: 999px; border: 1px solid rgba(16, 24, 40, 0.14); background: #fff; font: inherit; font-size: 15px; font-weight: 600; color: inherit; }
 /* LIVE in the corner while the TV follows whoever is riding. */
 .tv-live { gap: 1.4vh; padding: 0 3vh 0 2.6vh; }
 .tv-live-dot { width: 1.6vh !important; height: 1.6vh !important; border-radius: 50%; background: #ff4b4b !important; animation: tv-pulse 1.6s ease-in-out infinite; }
@@ -1094,8 +1099,11 @@ button.ev-who:active { background: var(--press); }
 .tv-row span { font-weight: 600; }
 .tv-row small { font-size: 2.8vh; opacity: 0.75; }
 .tv-photo { position: absolute; inset: 0; background: #07090d; overflow: hidden; pointer-events: none; animation: fade 0.6s; }
-.tv-photo-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: tv-push 5.5s ease-out forwards; will-change: transform; }
-@keyframes tv-push { from { transform: scale(1); } to { transform: scale(1.08); } }
+/* The whole photo, nothing cut off; a soft blurred copy fills the sides. */
+.tv-photo-fill { position: absolute; inset: -6%; width: 112%; height: 112%; object-fit: cover; filter: blur(48px) brightness(0.55) saturate(1.2); }
+.tv-photo-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.tv-photo-full { opacity: 0; transition: opacity 0.5s; }
+.tv-photo-full.is-shown { opacity: 1; }
 .tv-mini { position: absolute; right: 4vw; top: 6vh; width: 26vh; height: auto; padding: 1vh; border-radius: 1.6vh; background: rgba(7, 9, 13, 0.72); }
 .tv-photo-cap { position: absolute; left: 5vw; bottom: 8vh; display: flex; align-items: stretch; background: rgba(7, 9, 13, 0.88); }
 .tv-photo-cap i { width: 1vh; }

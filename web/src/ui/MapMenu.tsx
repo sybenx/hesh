@@ -86,7 +86,7 @@ export function MapMenu() {
           </button>
         )}
         {s.riders.size > 0 && (
-          <button class="menu-row tv-row" onClick={playOnTv}>
+          <button class="menu-row menu-tv" onClick={playOnTv}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2" /><path d="M8 21h8" /></svg>
             Play on a TV
           </button>

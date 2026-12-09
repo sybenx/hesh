@@ -133,6 +133,69 @@ try {
     });
   }
 
+  if (want('tv')) {
+    // Play on a TV: Lazy mode, or Highlights of a day or the whole trip.
+    await session('phone', PHONE, '/', async (page, shot) => {
+      await page.locator('[aria-label="Map look, offline and runs"]').click();
+      await page.getByRole('button', { name: 'Play on a TV' }).click();
+      await page.locator('.tv-pick').waitFor({ timeout: 5000 });
+      ok(await page.getByRole('button', { name: /Lazy mode/ }).count() === 1, 'Play on a TV offers Lazy mode');
+      ok(await page.locator('.tv-pick-day', { hasText: 'Today' }).count() === 1, 'Highlights offers today');
+      ok(await page.locator('.tv-pick-day', { hasText: 'Whole trip' }).count() === 1, 'Highlights offers the whole trip');
+      await shot('tv-pick', 400);
+    });
+    const TV = { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 };
+    await session('tv', TV, '/?tv=trip', async (page, shot) => {
+      await page.locator('.tv-view').waitFor({ timeout: 15_000 });
+      // The whole trip: catch a run from its first frame to its last, and a photo.
+      const clocks = [];
+      let photo = false, runSeen = false, moment = null, firstAt = 0, lastAt = 0, ended = false;
+      const until = Date.now() + 240_000;
+      while (Date.now() < until && !(photo && runSeen)) {
+        const now = await page.evaluate(() => ({
+          tag: document.querySelector('.tv-third .tv-tag')?.textContent ?? null,
+          name: document.querySelector('.tv-third .tv-name span')?.textContent ?? null,
+          clock: document.querySelector('.tv-clock')?.textContent ?? null,
+        }));
+        const key = now.name && now.clock && now.tag !== "Everyone's day" ? `${now.tag}|${now.name}` : null;
+        if (key && moment === null) { moment = key; firstAt = Date.now(); await shot('tv-run-start', 0); }
+        if (moment !== null && !runSeen) {
+          if (key === moment) { clocks.push(now.clock); lastAt = Date.now(); }
+          else { runSeen = true; ended = true; }
+        }
+        if (!photo && await page.locator('.tv-photo-img').count()) {
+          await page.waitForTimeout(800);
+          const fit = await page.locator('.tv-photo-img').first().evaluate((el) => getComputedStyle(el).objectFit);
+          ok(fit === 'contain', 'a photo shows whole on the TV');
+          await page.waitForTimeout(1500);
+          const full = await page.locator('.tv-photo-full.is-shown').evaluate((el) => el.currentSrc || el.src).catch(() => '');
+          ok(/original/.test(full), 'the TV shows the full-size photo or video, not the preview');
+          await shot('tv-photo', 0);
+          photo = true;
+        }
+        await page.waitForTimeout(250);
+      }
+      ok(photo, 'the day\'s highlights show a photo');
+      ok(ended, `a run plays through (${moment})`);
+      const secs = (lastAt - firstAt) / 1000;
+      console.log(`run on screen ${secs.toFixed(1)} s; clock ${clocks[0]} to ${clocks[clocks.length - 1]}`);
+      ok(secs >= 15, 'a run stays on screen long enough to watch');
+      ok(new Set(clocks.slice(0, 3)).size === 1, 'the run waits for the camera before it rolls');
+    });
+    await session('tv', TV, '/?tv=highlights', async (page) => {
+      // A day's highlights play once, then lazy mode: live while someone's out.
+      await page.locator('.tv-view').waitFor({ timeout: 15_000 });
+      await page.locator('.tv-progress').waitFor({ timeout: 15_000 });
+      ok(await page.locator('.tv-live').waitFor({ timeout: 240_000 }).then(() => true, () => false), 'a day\'s highlights end in lazy mode');
+    });
+    await session('tv', TV, '/?tv', async (page, shot) => {
+      await page.locator('.tv-view').waitFor({ timeout: 15_000 });
+      await page.waitForTimeout(3000);
+      ok(await page.locator('.tv-progress').count() === 0, 'lazy mode has no progress bar');
+      await shot('tv-lazy', 0);
+    });
+  }
+
   if (want('moments')) {
     // 0.9.8: a moment card over the live map, one kind after another, and Watch.
     stopMock();

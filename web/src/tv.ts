@@ -1,20 +1,23 @@
 // TV view: Hesh on a laptop plugged into a TV. Full screen, no controls, the
-// screen kept awake (awake.ts), and it plays by itself for hours. Two ways, picked when
-// it starts (Play on a TV):
-// - Live and highlights: while anyone is out (riding a lift counts: they're
-//   on the mountain), live, with where everyone is down the side and an
-//   instant replay when something worth it happens. When nobody has been out
-//   for a couple of minutes, the show (reel.ts) carries on from its next
-//   beat; when someone sets off, the beat on screen finishes (10 s at most)
-//   and it cuts to live.
-// - Highlights only: the show, the trip so far, over and over.
-// The show never ends: it loops. Highlights never start on the phone's map
-// by themselves; only the Highlights button and the TV play them.
+// screen kept awake (awake.ts). Two ways, picked when it starts (Play on a TV):
+// - Lazy mode, on all day for a glance: while anyone is out (riding a lift
+//   counts: they're on the mountain), live, with where everyone is down the
+//   side and an instant replay when something worth it happens. When nobody
+//   has been out for a couple of minutes (or the trip isn't on), the day's
+//   moments, photos and messages play, a few at a time, over and over
+//   (reel.ts); when someone sets off, the beat on screen finishes (10 s at
+//   most) and it cuts to live. It never ends.
+// - Highlights, to sit down and watch: one day (today, or any earlier one)
+//   or the whole trip, start to finish, once. Nothing cuts in. Then it goes
+//   on in lazy mode by itself.
+// Highlights never start on the phone's map by themselves; only the
+// Highlights button and the TV play them.
 // A tap or a mouse move shows Leave TV view for a few seconds.
 import { goLive, showDay } from './live';
 import { resetDirector } from './map/director';
 import { setWholeDay } from './map/tracks';
-import { endBeatSoon, freshToday, itemFromMoment, replayNow, seenSoFar, showRunning, startShow, stopShow } from './reel';
+import { endBeatSoon, freshToday, highlightsOn, itemFromMoment, replayNow, seenSoFar, showRunning, startShow, stopShow } from './reel';
+import type { ShowKind } from './reelPlan';
 import { ridingNowCount } from './replay';
 import { serverNow, state, subscribe, update } from './store';
 
@@ -53,20 +56,44 @@ export function tripIsOn(): boolean {
 }
 
 const someoneOut = () => ridingNowCount() > 0;
-const liveMode = () => state.tvMode === 'live' && tripIsOn();
+/** Live only in lazy mode, while the trip is on. */
+const liveMode = () => state.tvMode === 'lazy' && tripIsOn();
+/** The all-day show: today's moments (the newest day's when today has none). */
+const lazyShow = (): ShowKind => ({ kind: 'lazy', date: state.today ?? '' });
 
-export function enterTv(mode: 'live' | 'highlights' = state.tvMode) {
+/** The TV: lazy mode, or highlights of one day or the whole trip (then lazy mode). */
+export function enterTv(mode: 'lazy' | 'highlights' = 'lazy', show: ShowKind = { kind: 'day', date: state.today ?? '' }) {
   if (state.tv) return;
   for (const m of state.moments) seen.add(m.id);
   void seenSoFar();
   resetDirector();
   setWholeDay(false);
-  update({ tv: true, tvMode: mode, panel: null, selected: null, trail: null, following: false, followAuto: false, followIds: [], highlights: null, playing: false });
+  update({ tv: true, tvMode: mode, tvShow: show, panel: null, selected: null, trail: null, following: false, followAuto: false, followIds: [], highlights: null, playing: false });
   fullScreen();
   quietSince = null;
-  if (liveMode() && someoneOut()) toLive();
-  else { phase = 'show'; startShow(); }
+  if (mode === 'highlights') toHighlights();
+  else if (liveMode() && someoneOut()) toLive();
+  else toShow();
   timer ??= window.setInterval(drive, 1000);
+}
+
+function toHighlights() {
+  phase = 'show';
+  startShow(state.tvShow, toLazy);
+}
+
+/** Highlights are over: lazy mode from here. */
+function toLazy() {
+  if (!state.tv) return;
+  update({ tvMode: 'lazy' });
+  quietSince = null;
+  if (liveMode() && someoneOut()) toLive();
+  else toShow();
+}
+
+function toShow() {
+  phase = 'show';
+  startShow(lazyShow());
 }
 
 export function leaveTv() {
@@ -118,16 +145,21 @@ function replay(item: Parameters<typeof replayNow>[0]) {
 
 function drive() {
   if (!state.tv || !state.date || state.dayLoading) return;
+  if (state.tvMode === 'highlights') {
+    // Highlights play through; nothing cuts in. They hand over to lazy mode at the end.
+    if (!highlightsOn()) toHighlights();
+    return;
+  }
   if (!liveMode()) {
-    // Highlights only (or the trip is over): the show, always.
-    if (phase !== 'show' || !showRunning()) { phase = 'show'; startShow(); }
+    // The trip isn't on: the day's moments, always.
+    if (phase !== 'show' || !showRunning()) toShow();
     return;
   }
   const out = someoneOut();
   if (phase === 'show') {
     // Someone set off: finish this beat, then live.
     if (out) endBeatSoon(FINISH_BEAT_MS, toLive);
-    else if (!showRunning()) startShow();
+    else if (!showRunning()) toShow();
     return;
   }
   if (phase === 'replay') return;
@@ -139,22 +171,23 @@ function drive() {
     return;
   }
   quietSince ??= performance.now();
-  if (performance.now() - quietSince > QUIET_MS) {
-    phase = 'show';
-    startShow();
-  }
+  if (performance.now() - quietSince > QUIET_MS) toShow();
 }
 
 subscribe(() => {
   if (!state.tv && (showRunning() || state.reel)) stopShow();
 });
 
-// Opening a link with ?tv goes straight into it once the day is on screen (?tv=highlights: highlights only).
-const tvParam = new URLSearchParams(location.search).get('tv');
+// Opening a link with ?tv goes straight into lazy mode once the day is on screen.
+// ?tv=highlights: today's highlights (&day=2026-12-08 for another day); ?tv=trip: the whole trip's.
+const params = new URLSearchParams(location.search);
+const tvParam = params.get('tv');
 if (tvParam !== null) {
   const off = subscribe(() => {
     if (state.tv || !state.pkg || !state.date || state.dayLoading) return;
     off();
-    enterTv(tvParam === 'highlights' ? 'highlights' : 'live');
+    if (tvParam === 'trip') enterTv('highlights', { kind: 'trip' });
+    else if (tvParam === 'highlights') enterTv('highlights', { kind: 'day', date: params.get('day') ?? state.today ?? state.days[state.days.length - 1] ?? '' });
+    else enterTv('lazy');
   });
 }
