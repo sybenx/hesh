@@ -905,7 +905,16 @@ button.ev-who:active { background: var(--press); }
 .tl-head .hl-btn { padding-left: 12px; padding-right: 12px; }
 .tl-head .tl-time { margin-right: auto; }
 .tl-history .ev { margin-bottom: 0; }
-.tl .ev-scroll { max-height: 162px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.tl .ev-scroll { max-height: 122px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+/* In the bottom card the rows are thin (a face and a first name on one line), so the map keeps most of the screen. */
+.tl .ev-name small { display: none; }
+.tl .ev-row { height: 24px; }
+.tl .ev-track .dp { top: 17px; }
+.tl .ev-mark { top: 0; }
+.tl .ev.is-bare .ev-row { height: 20px; }
+.tl .ev.is-bare .ev-track .dp { top: 10px; }
+/* With the history open the rows carry the whole day (slide along them); the day slider steps aside. */
+.tl.is-open .tl-day { display: none; }
 .tl .ev-scroll::-webkit-scrollbar { display: none; }
 .ev-scroll.can-slide { touch-action: pan-y; }
 /* One person: their row, bigger. */
