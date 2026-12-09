@@ -26,7 +26,8 @@ export function drawWrecks() {
       el.type = 'button';
       el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${WRECK_PATH}" fill="currentColor"/></svg>`;
       const marker = new PlainMarker({ element: el, anchor: 'bottom', offset: [0, -2] }).setLngLat([m.lon, m.lat]).addTo(map);
-      marker.getElement().style.zIndex = '0';
+      // Over photo pins, so a photo taken right there never hides the wreck.
+      marker.getElement().style.zIndex = '1';
       pin = { marker, el, key: '', m };
       const p = pin;
       el.addEventListener('click', (e) => { e.stopPropagation(); openWreck(p.m); });

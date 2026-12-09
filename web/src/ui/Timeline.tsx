@@ -175,11 +175,7 @@ function dayMarks(lo: number, hi: number): StripMark[] {
   const out: StripMark[] = [];
   const name = (id: string) => (id === state.me?.rider.id ? 'You' : state.riders.get(id)?.name ?? 'Someone');
   for (const m of state.moments) {
-    if (m.kind === 'wreck') {
-      if (m.t < lo || m.t > hi) continue;
-      out.push({ key: 'w' + m.id, riderId: m.rider_ids[0], t: m.t, kind: 'wreck', label: wreckLabel(m), open: () => openWreck(m) });
-      continue;
-    }
+    if (m.kind === 'wreck') continue;
     const text = m.feed ? momentText(m) : null;
     if (!text || m.t < lo || m.t > hi) continue;
     for (const id of m.rider_ids) {
@@ -202,6 +198,11 @@ function dayMarks(lo: number, hi: number): StripMark[] {
     out.push({ key: 'c' + m.id, riderId: m.rider_id, t: m.t, kind: 'chat', label: `Message from ${name(m.rider_id)} at ${fmt.clock(m.t)}`,
       open: () => { setViewTime(m.t, true); update({ panel: 'chat' }); } });
   }
+  // Wrecks last, so a photo or message at the same moment never hides one.
+  for (const m of state.moments) {
+    if (m.kind !== 'wreck' || m.t < lo || m.t > hi) continue;
+    out.push({ key: 'w' + m.id, riderId: m.rider_ids[0], t: m.t, kind: 'wreck', label: wreckLabel(m), open: () => openWreck(m) });
+  }
   return out;
 }
 
@@ -212,10 +213,6 @@ function sliderMarks(lo: number, hi: number) {
   const s = state;
   const out: { left: number; kind: 'msg' | 'media' | 'wreck'; color: string; key: string }[] = [];
   const span = Math.max(1, hi - lo);
-  for (const m of s.moments) {
-    if (m.kind !== 'wreck' || m.t < lo || m.t > hi) continue;
-    out.push({ left: (m.t - lo) / span, kind: 'wreck', color: s.riders.get(m.rider_ids[0])?.color ?? '#687080', key: 'w' + m.id });
-  }
   for (const m of s.messages.values()) {
     if (m.pending || m.failed || m.t < lo || m.t > hi) continue;
     out.push({ left: (m.t - lo) / span, kind: 'msg', color: s.riders.get(m.rider_id)?.color ?? '#687080', key: 'm' + m.id });
@@ -223,6 +220,11 @@ function sliderMarks(lo: number, hi: number) {
   for (const m of s.media.values()) {
     if (m.taken_at < lo || m.taken_at > hi) continue;
     out.push({ left: (m.taken_at - lo) / span, kind: 'media', color: s.riders.get(m.rider_id)?.color ?? '#687080', key: 'p' + m.id });
+  }
+  // Wrecks last: drawn over a photo or message dot at the same moment.
+  for (const m of s.moments) {
+    if (m.kind !== 'wreck' || m.t < lo || m.t > hi) continue;
+    out.push({ left: (m.t - lo) / span, kind: 'wreck', color: s.riders.get(m.rider_ids[0])?.color ?? '#687080', key: 'w' + m.id });
   }
   return out;
 }
