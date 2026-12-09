@@ -2762,12 +2762,15 @@ components:
       description: |
         Around town (0.9.23): the place an `away` position is in or near,
         worked out by the server from the resort package's town map
-        (`places` layer). Without a named place close enough, `name` is
-        absent and the map says how far from the resort they are.
+        (`places` layer). Places inside any resort's boundary plus buffer
+        (named bowls, camps) never count. Without a named place close
+        enough, `name` is absent and the map says how far from the resort
+        they are.
       required: [t, resort_id, resort_m]
       properties:
         t: { $ref: "#/components/schemas/TimeMs", description: "When the location was taken." }
         name: { type: string, description: "The nearest named town, village or neighbourhood within `around_place_m`." }
+        name_m: { type: number, minimum: 0, description: "Meters from the position to that place's point, for \"In Avon\" (close) or \"Near Avon\". With `name` only." }
         resort_id: { $ref: "#/components/schemas/Id", description: "The nearest resort." }
         resort_m: { type: number, minimum: 0, description: "Meters past that resort's boundary plus buffer." }
 
