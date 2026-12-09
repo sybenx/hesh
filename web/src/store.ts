@@ -5,6 +5,7 @@ import type { TrackerUiState } from './nativeApp';
 import type { components } from './generated/api';
 import type { Highlights } from './highlights';
 import type { ReelOn } from './reel';
+import type { ShowKind } from './reelPlan';
 
 export type Tunables = components['schemas']['Tunables'];
 
@@ -118,7 +119,9 @@ export interface State {
   /** TV view: full screen, no controls, the day plays by itself (tv.ts). */
   tv: boolean;
   /** What the TV shows: whoever is riding and the highlights when nobody is ('live'), or only the highlights. */
-  tvMode: 'live' | 'highlights';
+  /** TV: on all day (lazy), or highlights playing (tvShow), which then go on in lazy mode. */
+  tvMode: 'lazy' | 'highlights';
+  tvShow: ShowKind;
   panel: Panel;
   /** Inside the app: a big screen's sign-in code waiting for "Sign in on the other screen?" */
   approveLink: string | null;
@@ -200,7 +203,8 @@ export const state: State = {
   viewTime: null,
   selected: null,
   tv: false,
-  tvMode: 'live',
+  tvMode: 'lazy',
+  tvShow: { kind: 'trip' },
   autoCamera: (() => { try { return localStorage.getItem('corduroy.autoCamera') === '1'; } catch { return false; } })(),
   following: false,
   panel: null,

@@ -9,11 +9,11 @@ import { useEffect, useState } from 'preact/hooks';
 import type { Media, Rider } from '../api';
 import { placeOf, showingLive, shownSpeed } from '../derive';
 import { baseLiftFeatures, baseRunFeatures } from '../map/status';
-import { namesOf, weekday, type Beat, type ReelItem, type TripPlan } from '../reelPlan';
+import { namesOf, weekday, type Beat, type ReelItem, type ShowKind, type TripPlan } from '../reelPlan';
 import { lookOfLive, riderNow, type RiderNow } from '../replay';
 import { state, update, viewT } from '../store';
-import { rangeLabel } from '../time';
-import { enterTv, fullScreen, leaveTv, tripIsOn } from '../tv';
+import { dayName, rangeLabel } from '../time';
+import { enterTv, fullScreen, leaveTv } from '../tv';
 import { Avatar, useEscape, useStore } from './common';
 import { fmt, statusLine } from './format';
 import { IconChevron, IconClose, IconTv } from './icons';
@@ -172,6 +172,24 @@ function MiniMap({ lon, lat }: { lon: number; lat: number }) {
   );
 }
 
+/**
+ * The full-size photo or the video itself over the preview, once it can show:
+ * the preview stays up until then, so nothing blinks. A video plays through,
+ * muted (a TV plays it without a tap), and the preview stays if it can't.
+ */
+function TvFull({ media }: { media: Media }) {
+  // PhotoCard is keyed by the photo, so each one starts hidden.
+  const [shown, setShown] = useState(false);
+  const src = media.original_url;
+  if (!src) return null;
+  const cls = `tv-photo-img tv-photo-full${shown ? ' is-shown' : ''}`;
+  if (media.kind === 'video') {
+    return <video class={cls} src={src} autoplay muted playsInline preload="auto" onPlaying={() => setShown(true)} onError={() => setShown(false)} />;
+  }
+  // Already loaded (it loads ahead during the beat before): show it at once.
+  return <img class={cls} src={src} alt="" decoding="async" ref={(el) => { if (el?.complete && el.naturalWidth && !shown) setShown(true); }} onLoad={() => setShown(true)} onError={() => setShown(false)} />;
+}
+
 function PhotoCard({ media, item, plan, date }: { media: Media; item: ReelItem | null; plan: TripPlan; date: string }) {
   const who = riderOf(media.rider_id, plan);
   const place = placeAt(plan, date, media.rider_id, media.taken_at);
@@ -179,7 +197,9 @@ function PhotoCard({ media, item, plan, date }: { media: Media; item: ReelItem |
   const line = [when(plan, date, media.taken_at), place].filter(Boolean).join(' · ');
   return (
     <div class="tv-photo">
+      <img class="tv-photo-fill" src={media.preview_url ?? undefined} alt="" aria-hidden="true" />
       <img class="tv-photo-img" src={media.preview_url ?? undefined} alt="" />
+      <TvFull media={media} />
       {media.lat != null && media.lon != null && <MiniMap lon={media.lon} lat={media.lat} />}
       <div class="tv-photo-cap">
         <i style={{ background: who?.color ?? '#fff' }} />
@@ -310,20 +330,20 @@ function Progress({ p0, p1, ms, k }: { p0: number; p1: number; ms: number; k: nu
 
 // ---------------------------------------------------------------- Play on a TV
 
-/** Play on a TV: while the trip is on there's a choice; after it, the show just starts. */
+/** Play on a TV: pick lazy mode or which highlights. */
 export function playOnTv() {
-  if (tripIsOn()) update({ panel: 'tv-pick' });
-  else { update({ panel: null }); enterTv('highlights'); }
+  update({ panel: 'tv-pick' });
 }
 
-/** Play on a TV: what it shows. */
+/** Play on a TV: on all day, or highlights of a day or the whole trip. */
 export function TvPick() {
   const s = useStore();
   const open = s.panel === 'tv-pick';
   const close = () => update({ panel: null });
   useEscape(close, open);
   if (!open) return null;
-  const go = (mode: 'live' | 'highlights') => { update({ panel: null }); enterTv(mode); };
+  const days = [...s.days].reverse();
+  const go = (mode: 'lazy' | 'highlights', show?: ShowKind) => { update({ panel: null }); enterTv(mode, show); };
   return (
     <>
       <div class="scrim" onClick={close} />
@@ -333,14 +353,20 @@ export function TvPick() {
           <h2><IconTv size={22} />Play on a TV</h2>
           <button type="button" class="icon-btn" aria-label="Close" onClick={close}><IconClose size={18} /></button>
         </div>
-        <button type="button" class="tv-pick-row is-first" onClick={() => go('live')}>
-          <span><b>Live and highlights</b><small>Whoever is riding, and the highlights when nobody is</small></span>
+        <button type="button" class="tv-pick-row is-first" onClick={() => go('lazy')}>
+          <span><b>Lazy mode</b><small>Leave it on all day. Who's out now, and the day's best bits when nobody is.</small></span>
           <IconChevron dir="right" size={18} />
         </button>
-        <button type="button" class="tv-pick-row" onClick={() => go('highlights')}>
-          <span><b>Highlights only</b><small>The trip so far, over and over</small></span>
-          <IconChevron dir="right" size={18} />
-        </button>
+        <div class="tv-pick-hl">
+          <b>Highlights</b>
+          <small>Sit down and watch. Lazy mode comes on when it's done.</small>
+          <div class="tv-pick-days">
+            {days.map((d) => (
+              <button key={d} type="button" class="tv-pick-day" onClick={() => go('highlights', { kind: 'day', date: d })}>{dayName(d, s.today)}</button>
+            ))}
+            {days.length > 1 && <button type="button" class="tv-pick-day" onClick={() => go('highlights', { kind: 'trip' })}>Whole trip</button>}
+          </div>
+        </div>
       </section>
     </>
   );
@@ -377,14 +403,14 @@ export function TvView() {
       {r?.instant && <div class="tv-frame" />}
       {live && <div class="tv-replay tv-live"><i class="tv-live-dot" />LIVE</div>}
       {r?.instant && <div class="tv-replay">Replay</div>}
-      {r && !r.instant && <Progress p0={r.p0} p1={r.p1} ms={r.ms} k={r.at} />}
+      {r?.once && <Progress p0={r.p0} p1={r.p1} ms={r.ms} k={r.at} />}
       {clock && b && 'date' in b && (
         <div class={`tv-clock${b.kind === 'draw' ? ' is-big' : ''}`}><span>{weekday(b.date)}</span>{clock}</div>
       )}
       {b && b.kind === 'photo' && <PhotoCard key={b.media.id} media={b.media} item={b.item} plan={r!.plan} date={b.date} />}
       {b && card && <div key={r!.at} class="tv-card-wrap"><Card b={b} plan={r!.plan} /></div>}
       {third && <LowerThird key={b?.kind === 'moment' ? b.item.key : b?.kind ?? 'live'} t={third} />}
-      {live && s.tvMode === 'live' && <RunningOrder />}
+      {live && <RunningOrder />}
       {leave && (
         <button type="button" class="tv-leave" onPointerDown={(e) => e.stopPropagation()} onClick={leaveTv}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>

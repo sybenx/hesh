@@ -27,13 +27,23 @@ import { fmt } from './ui/format';
 
 /** Every rate, length and threshold the show uses. */
 export const REEL = {
-  /** Replays: never faster than this (track ms per real ms). */
+  /** Lifts' time-lapse: never faster than this (track ms per real ms). */
   maxRate: 30,
-  /** How quickly a replay eases into and out of the part that matters (real ms; about 2.5 s from full speed). */
+  /**
+   * A run plays from its top at a speed you can follow: about runTargetMs on
+   * screen, between minCruise and maxCruise times real speed. Only a run longer
+   * than runMaxMs even at maxCruise starts partway down.
+   */
+  runTargetMs: 30_000,
+  runMaxMs: 50_000,
+  minCruise: 4,
+  maxCruise: 10,
+  /** How quickly a replay eases into and out of the part that matters (real ms). */
   easeMs: 800,
-  /** A replay beat lasts about this long, and never more than beatMaxMs. */
-  beatMs: 9_000,
-  beatMaxMs: 15_000,
+  /** Before a replay rolls: the camera settles, then holds this long. */
+  settleMs: 1_200,
+  /** After a replay ends: the rider stays at the bottom this long. */
+  holdMs: 2_500,
   /** The part that matters plays at 1x for this long: the last seconds to the bottom, say. */
   keyMs: 3_000,
   /** Big air: 1x from this long before takeoff, the time in the air at airRate. */
@@ -45,8 +55,10 @@ export const REEL = {
   openerMs: 8_000,
   tripMs: 5_000,
   dayCardMs: 4_000,
-  photoMs: 5_000,
-  chatMs: 5_000,
+  photoMs: 12_000,
+  /** A video plays to its end, up to this long. */
+  videoMaxMs: 60_000,
+  chatMs: 9_000,
   personMs: 5_000,
   drawMs: 6_000,
   dayEndMs: 5_000,
@@ -54,15 +66,18 @@ export const REEL = {
   firstsMs: 6_000,
   closerMs: 5_000,
   noteMs: 6_000,
-  /** The newest day: up to this many moments; earlier days fewer. */
-  newestMoments: 5,
-  olderMoments: 2,
-  olderPhotos: 1,
-  chatsPerDay: 2,
-  /** About one photo for every this many moments. */
-  photoEvery: 2.5,
-  /** The whole loop stays under this. */
-  maxLoopMs: 10 * 60_000,
+  /** One day's highlights: up to this many moments, photos and messages. */
+  dayMoments: 12,
+  dayPhotos: 15,
+  dayChats: 4,
+  /** Whole trip: each day gets this many. */
+  tripMoments: 4,
+  tripPhotos: 3,
+  tripChats: 1,
+  /** Left on all day: the day's moments, a few at a time. */
+  lazyMoments: 5,
+  lazyPhotos: 4,
+  lazyChats: 2,
   /** Something shown less than this long ago waits for the next loops when there is something else. */
   noRepeatMs: 30 * 60_000,
   /** A run "from the top": at least this share of the lift's climb back down, ending near a lift's bottom. */
@@ -96,6 +111,8 @@ export interface Play {
   keys: Array<{ a: number; b: number; rate: number }>;
   /** A time-lapse at this one rate instead (a lift). */
   lapse?: number;
+  /** Away from the keys, this many times real speed (fit sets it; maxRate without). */
+  cruise?: number;
   riders: string[];
 }
 
@@ -289,7 +306,7 @@ function lapseOf(riders: string[], g: Segment): Play {
 /** How fast the replay goes at track time T (track ms per real ms). */
 export function rateAt(p: Play, T: number): number {
   if (p.lapse) return p.lapse;
-  let r: number = REEL.maxRate;
+  let r: number = p.cruise ?? REEL.maxRate;
   for (const k of p.keys) {
     if (T >= k.a && T <= k.b) return k.rate;
     // Easing in and out: the closer to the part that matters, the slower.
@@ -303,21 +320,26 @@ export function rateAt(p: Play, T: number): number {
 export function playMs(p: Play): number {
   let T = p.start, ms = 0;
   const dt = 1000 / 30;
-  while (T < p.end && ms < 60_000) { T += rateAt(p, T) * dt; ms += dt; }
+  while (T < p.end && ms < 120_000) { T += rateAt(p, T) * dt; ms += dt; }
   return ms;
 }
 
-/** Trim the lead-in so the play fits about one beat; the tail too if it must. */
-function fit(p: Play): Play {
+/**
+ * From the top at a speed you can follow: the whole run in about runTargetMs.
+ * Only a very long run starts partway down, so it stays under runMaxMs.
+ */
+export function fit(p: Play): Play {
   if (p.lapse || !p.keys.length) return p;
   const lastKey = p.keys[p.keys.length - 1];
   // After the last key: a couple of seconds' ease out, no more.
-  const out = { ...p, end: Math.min(p.end, lastKey.b + REEL.easeMs * 6) };
-  if (playMs(out) <= REEL.beatMs) return out;
+  const end = Math.min(p.end, lastKey.b + REEL.easeMs * 6);
+  const cruise = Math.max(REEL.minCruise, Math.min(REEL.maxCruise, (end - p.start) / REEL.runTargetMs));
+  const out = { ...p, end, cruise };
+  if (playMs(out) <= REEL.runMaxMs) return out;
   let lo = out.start, hi = p.keys[0].a;
   for (let i = 0; i < 18; i++) {
     const mid = (lo + hi) / 2;
-    if (playMs({ ...out, start: mid }) > REEL.beatMs) lo = mid; else hi = mid;
+    if (playMs({ ...out, start: mid }) > REEL.runMaxMs) lo = mid; else hi = mid;
   }
   return { ...out, start: Math.round(hi) };
 }
@@ -634,6 +656,8 @@ export function pickItems(p: DayPlan, slots: number, hidden: Set<string>, shownA
     for (const c of cands) {
       if (chosen.length >= slots) break;
       if (chosen.includes(c)) continue;
+      // One run plays once, under its most important title (first from the top and first green, say).
+      if (c.play && chosen.some((x) => x.play && x.play.start < c.play!.end && c.play!.start < x.play.end && x.riders.some((id) => c.riders.includes(id)))) continue;
       if (c.riders.length === 1) {
         const id = c.riders[0];
         // The strongest rider gets no more than about everyone else; a first gets a little extra.
@@ -656,64 +680,74 @@ function pickPhotos(p: DayPlan, chosen: ReelItem[], n: number, hidden: Set<strin
     .slice(0, n).sort((a, b) => a.taken_at - b.taken_at);
 }
 
-function beatMs(item: ReelItem): number {
+/** A photo stays up photoMs; a video plays through (a long one stops at videoMaxMs). */
+function mediaMs(m: Media): number {
+  if (m.kind !== 'video' || !m.original_url || !m.duration_ms) return REEL.photoMs;
+  return Math.max(REEL.photoMs, Math.min(REEL.videoMaxMs, m.duration_ms + 1_500));
+}
+
+/** A moment on screen: the camera settles, the replay, the rider held at the bottom. */
+export function beatMs(item: ReelItem): number {
   if (!item.play) return REEL.noteMs;
-  return Math.min(REEL.beatMaxMs, Math.max(4_000, playMs(item.play)) + 400);
+  return REEL.settleMs + 1_500 + Math.max(4_000, playMs(item.play)) + REEL.holdMs;
+}
+
+/** What the TV plays: one day's highlights, the whole trip's, or a day left on all day. */
+export type ShowKind = { kind: 'day'; date: string } | { kind: 'trip' } | { kind: 'lazy'; date: string };
+
+type ScriptOpts = { hidden: Set<string>; shownAt: Map<string, number>; now: number; today: string | null; tripOver: boolean; more: boolean; resort: string };
+
+/** One day in time order: its card, moments, photos and messages, then everyone's day. */
+function dayBeats(d: DayPlan, o: ScriptOpts, n: { moments: number; photos: number; chats: number; full: boolean; card: boolean }): Beat[] {
+  const out: Beat[] = [];
+  const chosen = pickItems(d, n.moments, o.hidden, o.shownAt, o.now);
+  const headline = chosen.length ? [...chosen].sort((a, b) => a.prio - b.prio)[0].sentence : null;
+  if (n.card) out.push({ kind: 'day', date: d.date, ms: REEL.dayCardMs, n: d.n, headline });
+  const photos = pickPhotos(d, chosen, n.photos, o.hidden, o.shownAt, o.now);
+  const met = d.items.filter((x) => x.kind === 'met_up' && x.photo && !o.hidden.has(x.key));
+  const chats = d.chats.filter((m) => !o.hidden.has(m.id)).sort((a, b) => b.text.length - a.text.length).slice(0, n.chats);
+  // In time order: moments, photos (a met-up photo says so), chat.
+  const timed: Array<{ t: number; b: Beat }> = [];
+  for (const x of chosen) timed.push({ t: x.t, b: { kind: 'moment', date: d.date, ms: beatMs(x), item: x } });
+  for (const m of photos) timed.push({ t: m.taken_at, b: { kind: 'photo', date: d.date, ms: mediaMs(m), media: m, item: met.find((x) => x.photo?.id === m.id) ?? null } });
+  for (const m of chats) timed.push({ t: m.t, b: { kind: 'chat', date: d.date, ms: REEL.chatMs, message: m } });
+  timed.sort((a, b) => a.t - b.t);
+  out.push(...timed.map((x) => x.b));
+  if (n.full) {
+    for (const id of d.out) if (d.cards.has(id)) out.push({ kind: 'person', date: d.date, ms: REEL.personMs, rider: id });
+    out.push({ kind: 'draw', date: d.date, ms: REEL.drawMs });
+  }
+  // Each day ends on the whole group.
+  out.push({ kind: 'dayend', date: d.date, ms: REEL.dayEndMs });
+  return out;
 }
 
 /**
- * The show, start to end: the opener, the trip so far, each day in turn (the
- * newest in full), then everything ridden, the firsts and the closer.
+ * What the TV plays, start to end.
+ * - One day: its card, everything worth seeing in the order it happened, each
+ *   rider's day, the day drawn start to finish, and its totals.
+ * - Whole trip: the opener, each day with fewer of its moments, then
+ *   everything ridden, the firsts and the closer.
+ * - Left on all day: a few of the day's moments, photos and messages, and its
+ *   totals (played over and over, a different few each time).
  */
-export function buildScript(plan: TripPlan, o: { hidden: Set<string>; shownAt: Map<string, number>; now: number; today: string | null; tripOver: boolean; more: boolean; resort: string }): Beat[] {
+export function buildScript(plan: TripPlan, show: ShowKind, o: ScriptOpts): Beat[] {
+  if (show.kind !== 'trip') {
+    const d = plan.days.find((x) => x.date === show.date) ?? (show.kind === 'lazy' ? plan.days[plan.days.length - 1] : undefined);
+    if (!d || o.hidden.has(`day:${d.date}`)) return [];
+    return show.kind === 'day'
+      ? dayBeats(d, o, { moments: REEL.dayMoments, photos: REEL.dayPhotos, chats: REEL.dayChats, full: true, card: true })
+      : dayBeats(d, o, { moments: REEL.lazyMoments, photos: REEL.lazyPhotos, chats: REEL.lazyChats, full: false, card: false });
+  }
   const days = plan.days.filter((d) => !o.hidden.has(`day:${d.date}`) && !d.short);
-  const beats: Beat[] = [];
-  if (!days.length) return beats;
-  beats.push({ kind: 'opener', ms: REEL.openerMs });
+  if (!days.length) return [];
+  const beats: Beat[] = [{ kind: 'opener', ms: REEL.openerMs }];
   if (days.length >= 2) beats.push({ kind: 'trip', ms: REEL.tripMs });
-  const newest = days[days.length - 1];
-  const older = days.slice(0, -1);
-  const dayBeats = (d: DayPlan, full: boolean, moments: number): Beat[] => {
-    const out: Beat[] = [];
-    const chosen = pickItems(d, moments, o.hidden, o.shownAt, o.now);
-    const headline = chosen.length ? [...chosen].sort((a, b) => a.prio - b.prio)[0].sentence : null;
-    out.push({ kind: 'day', date: d.date, ms: REEL.dayCardMs, n: d.n, headline });
-    const nPhotos = full ? Math.max(1, Math.round(chosen.length / REEL.photoEvery)) : REEL.olderPhotos;
-    const photos = pickPhotos(d, chosen, nPhotos, o.hidden, o.shownAt, o.now);
-    const met = d.items.filter((x) => x.kind === 'met_up' && x.photo && !o.hidden.has(x.key));
-    const chats = full ? d.chats.filter((m) => !o.hidden.has(m.id)).sort((a, b) => b.text.length - a.text.length).slice(0, REEL.chatsPerDay) : [];
-    // In time order: moments, photos (a met-up photo says so), chat.
-    const timed: Array<{ t: number; b: Beat }> = [];
-    for (const x of chosen) timed.push({ t: x.t, b: { kind: 'moment', date: d.date, ms: beatMs(x), item: x } });
-    for (const m of photos) timed.push({ t: m.taken_at, b: { kind: 'photo', date: d.date, ms: REEL.photoMs, media: m, item: met.find((x) => x.photo?.id === m.id) ?? null } });
-    for (const m of chats) timed.push({ t: m.t, b: { kind: 'chat', date: d.date, ms: REEL.chatMs, message: m } });
-    timed.sort((a, b) => a.t - b.t);
-    out.push(...timed.map((x) => x.b));
-    if (full) {
-      for (const id of d.out) if (d.cards.has(id)) out.push({ kind: 'person', date: d.date, ms: REEL.personMs, rider: id });
-      out.push({ kind: 'draw', date: d.date, ms: REEL.drawMs });
-    }
-    // Each day ends on the whole group.
-    out.push({ kind: 'dayend', date: d.date, ms: REEL.dayEndMs });
-    return out;
-  };
-  const newestBeats = dayBeats(newest, true, REEL.newestMoments);
-  const tail: Beat[] = [{ kind: 'ridden', ms: REEL.riddenMs }];
-  if (plan.firsts.some((x) => !o.hidden.has(x.key) && !o.hidden.has(`day:${x.date}`))) tail.push({ kind: 'firsts', ms: REEL.firstsMs });
-  tail.push({ kind: 'closer', ms: REEL.closerMs, text: o.more ? 'More tomorrow' : o.tripOver ? `That was ${o.resort}` : `That's ${o.resort}` });
-  const total = (bs: Beat[]) => bs.reduce((a, b) => a + b.ms, 0);
-  const budget = REEL.maxLoopMs - total(beats) - total(newestBeats) - total(tail);
-  // Earlier days: about 40 s each; fewer moments, then fewer days (the most recent kept) to stay under ten minutes.
-  let olderBeats: Beat[] = [];
-  for (const moments of [REEL.olderMoments, 1]) {
-    olderBeats = older.flatMap((d) => dayBeats(d, false, moments));
-    if (total(olderBeats) <= budget) break;
-  }
-  while (older.length && total(olderBeats) > budget) {
-    older.shift();
-    olderBeats = older.flatMap((d) => dayBeats(d, false, 1));
-  }
-  return [...beats, ...olderBeats, ...newestBeats, ...tail];
+  for (const d of days) beats.push(...dayBeats(d, o, { moments: REEL.tripMoments, photos: REEL.tripPhotos, chats: REEL.tripChats, full: false, card: true }));
+  beats.push({ kind: 'ridden', ms: REEL.riddenMs });
+  if (plan.firsts.some((x) => !o.hidden.has(x.key) && !o.hidden.has(`day:${x.date}`))) beats.push({ kind: 'firsts', ms: REEL.firstsMs });
+  beats.push({ kind: 'closer', ms: REEL.closerMs, text: o.more ? 'More tomorrow' : o.tripOver ? `That was ${o.resort}` : `That's ${o.resort}` });
+  return beats;
 }
 
 /** "Thursday". */
