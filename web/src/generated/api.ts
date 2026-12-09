@@ -1838,16 +1838,17 @@ export interface components {
          *       night whenever the tracker is not `riding` or `paused` (Off,
          *       Stopped or Waiting): before the first ski day, at night, on the
          *       way to dinner. It follows Away and Zones above, with these
-         *       changes. Pace while moving: every `around_interval_s` in the near
+         *       changes. Distances are from the nearest resort's boundary plus
+         *       buffer, whatever its day. Pace while moving: every `around_interval_s` in the near
          *       zone (instead of `away_ping_interval_ms`), `away_road_interval_ms`
          *       on open road, `away_far_check_s` in the far zone, all from the
          *       low-power location stream (never GPS). Settled: once the phone has
          *       stayed within `around_still_m` of one spot for `around_settle_min`,
-         *       it stops the stream and waits to move again, woken by a platform
-         *       geofence of `around_still_m` around the spot (Android, and iPhone
-         *       with Always), the platform's own movement signals, or a check
-         *       every `around_heartbeat_s`; an iPhone with While Using keeps its
-         *       stream at a coarse distance filter instead. While settled it sends
+         *       it stops the stream and waits to move again: Android with an exit
+         *       geofence of `around_still_m` around the spot and a check every
+         *       `around_heartbeat_s`; an iPhone keeps its stream with a distance
+         *       filter of `around_still_m` (so While Using is enough) and a timer.
+         *       While settled it sends
          *       a live ping with `away` at that spot every `around_heartbeat_s`, so
          *       the dot stays. A location farther than max(`around_still_m`, its
          *       accuracy) from the spot ends settled and the moving pace resumes.
