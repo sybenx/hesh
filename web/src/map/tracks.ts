@@ -177,17 +177,29 @@ let edgeAt = 0;
 let edgeTimer: number | null = null;
 /** The map's own edge line has something on it. */
 let edgeOnMap = true;
-/** Where the edge was last drawn: over the map, or on it. */
-let lastOver: boolean | undefined;
+/**
+ * How the edge is drawn: 'map' on the map; 'gap' playing in 3D, on the map
+ * twice a second with the stretch since then to the dot over it; 'tv' all of
+ * it over the map; 'live' none (drawLiveEdge).
+ */
+type EdgeMode = 'map' | 'gap' | 'tv' | 'live';
+let lastMode: EdgeMode | undefined;
+/** Playing in 3D: how often the map's edge catches up with the dots (ms). */
+const EDGE_GAP_MS = 500;
+/** The time the map's edge was last asked to reach, and the time it shows (its data applied). */
+let pendingT = NaN;
+let mapShownT = NaN;
 
 // ------------------------------------------------- the edge over the map (playing in 3D, the TV)
 //
 // In 3D, MapLibre paints the flat layers onto the ground as pictures and
 // keeps them while the camera moves. Any change to a line on the map throws
 // those away and repaints the whole ground, so redrawing the edge 20 times a
-// second while the day played held phones to about 25 frames a second. Drawn
-// over the map instead, it costs next to nothing. The TV does the same for its
-// hours-long show.
+// second while the day played held phones to about 25 frames a second. So in
+// 3D the map's edge catches up twice a second, and the few meters since then
+// are drawn over the map, which costs next to nothing. The printed runs and
+// lifts sit on top of the map's edge, so only that short stretch covers them.
+// The TV draws all of its edge over the map (its show plays for hours).
 
 let overlay: SVGSVGElement | null = null;
 let overlayOn = false;
@@ -207,14 +219,47 @@ function drawOverlay() {
   };
   const strongW = at(BAND), thinW = at(THIN);
   const sel = state.selected, me = state.me?.rider.id;
+  // Flat, a line is as wide on screen as styled. In 3D the map paints it
+  // onto the ground, so it narrows with distance and where it runs across the
+  // view. Each stretch gets the width the painted one would have there: as
+  // wide on the ground as the style says at this zoom, seen from the camera.
+  const tilted = !!map.getTerrain();
+  const worldPx = 512 * 2 ** z;
+  const M_PER_DEG = 111_320;
   let html = '';
   for (const f of overlayData) {
     const g = f.geometry as GeoJSON.LineString;
     const rider = f.properties?.rider as string | undefined;
     // Someone picked: everyone else's line thin and faded, as on the map.
     const strong = !sel || rider === sel;
-    const d = g.coordinates.map((c, k) => { const p = map.project(c as [number, number]); return `${k ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`; }).join('');
-    html += `<path d="${d}" stroke="${f.properties?.color ?? '#888'}" stroke-width="${strong ? strongW : thinW}"${strong ? '' : ` stroke-opacity="${rider === me ? FADED_MINE : FADED}"`} />`;
+    const w = Number(strong ? strongW : thinW);
+    const color = f.properties?.color ?? '#888';
+    const pts = g.coordinates.map((c) => map.project(c as [number, number]));
+    const open = `<g${strong ? '' : ` opacity="${rider === me ? FADED_MINE : FADED}"`} stroke="${color}">`;
+    if (!tilted) {
+      const d = pts.map((p, k) => `${k ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('');
+      html += `${open}<path d="${d}" stroke-width="${w.toFixed(1)}" /></g>`;
+      continue;
+    }
+    html += open;
+    for (let k = 1; k < pts.length; k++) {
+      const [lon0, lat0] = g.coordinates[k - 1], [lon1, lat1] = g.coordinates[k];
+      const cos = Math.cos((lat0 * Math.PI) / 180);
+      const ex = (lon1 - lon0) * M_PER_DEG * cos, ny = (lat1 - lat0) * M_PER_DEG;
+      const len = Math.hypot(ex, ny);
+      let sw = w;
+      if (len > 0.01) {
+        // Half the width on the ground (m), across the stretch, and how long that looks on screen.
+        const half = w / 2 / (worldPx / (40_075_016.686 * cos));
+        const mx = (lon0 + lon1) / 2, my = (lat0 + lat1) / 2;
+        const a = map.project([mx, my]);
+        const b = map.project([mx + (-ny / len) * half / (M_PER_DEG * cos), my + (ex / len) * half / M_PER_DEG]);
+        sw = Math.min(w * 2, Math.max(0.5, 2 * Math.hypot(b.x - a.x, b.y - a.y)));
+      }
+      const p = pts[k - 1], q = pts[k];
+      html += `<path d="M${p.x.toFixed(1)},${p.y.toFixed(1)}L${q.x.toFixed(1)},${q.y.toFixed(1)}" stroke-width="${sw.toFixed(1)}" />`;
+    }
+    html += '</g>';
   }
   overlay.innerHTML = html;
 }
@@ -227,11 +272,46 @@ function edgeOverlay(edge: GeoJSON.Feature[] | null) {
     const box = map.getCanvasContainer();
     box.insertBefore(overlay, map.getCanvas().nextSibling);
     map.on('move', () => { if (overlayOn) drawOverlay(); });
+    map.on('sourcedata', (e) => {
+      if (e.sourceId !== 'tracks-edge' || !map.isSourceLoaded('tracks-edge') || mapShownT === pendingT) return;
+      mapShownT = pendingT;
+      // The map caught up: the stretch over it starts there now, or goes (paused).
+      if (lastMode === 'gap') edgeOverlay(gapPieces(mapShownT, gapT));
+      else if (lastMode !== 'tv' && overlayOn) edgeOverlay(null);
+    });
   }
   overlayOn = !!edge;
   overlayData = edge ?? [];
   drawOverlay();
 }
+/** The time the stretch over the map runs up to. */
+let gapT = NaN;
+
+/** Each rider's track from `from` to `to` (the stretch the map's edge doesn't have yet). */
+function gapPieces(from: number, to: number): GeoJSON.Feature[] {
+  const out: GeoJSON.Feature[] = [];
+  if (!(from < to)) return out;
+  for (const [id, tr] of state.tracks) {
+    const rider = state.riders.get(id);
+    if (!rider) continue;
+    const t0 = Math.max(from, drawFrom(id));
+    if (!(t0 < to)) continue;
+    const a = trackAt(tr, t0), b = trackAt(tr, to);
+    if (!a || !b) continue;
+    const coords: [number, number][] = [[a.lon, a.lat]];
+    const i0 = idxAt(tr.t, t0), i1 = idxAt(tr.t, to);
+    let broke = false;
+    for (let k = i0 + 1; k <= i1; k++) {
+      if (tr.t[k] - tr.t[k - 1] > GAP_MS) { broke = true; break; }
+      coords.push([tr.lon[k], tr.lat[k]]);
+    }
+    if (broke) continue;
+    coords.push([b.lon, b.lat]);
+    if (coords.length > 1) out.push({ type: 'Feature', properties: { rider: id, color: rider.color }, geometry: { type: 'LineString', coordinates: coords } });
+  }
+  return out;
+}
+
 /** How far before a piece's minute its first fix can be. */
 const EDGE_SLACK_MS = 15_000;
 let lastSel: string | null | undefined;
@@ -347,12 +427,13 @@ export function updateTrackTime() {
   // frame: each redraw goes through the map's worker, and every frame cost
   // a quarter of a phone's time. The dot covers the few pixels between.
   const now = performance.now();
-  // Over the map on the TV, and while the day plays in 3D (see drawOverlay).
-  const over = !live && (state.tv || (state.playing && !!map.getTerrain()));
-  const edgeWaits = T !== lastEdgeT && state.playing && !live && !over && now - edgeAt < EDGE_EVERY_MS;
-  if (edgeWaits) edgeTimer ??= window.setTimeout(() => { edgeTimer = null; updateTrackTime(); }, EDGE_EVERY_MS - (now - edgeAt));
-  if ((T !== lastEdgeT || over !== lastOver) && !edgeWaits) {
-    lastOver = over;
+  const mode: EdgeMode = live ? 'live' : state.tv ? 'tv' : state.playing && map.getTerrain() ? 'gap' : 'map';
+  const every = mode === 'gap' ? EDGE_GAP_MS : EDGE_EVERY_MS;
+  // Moving back (a drag while playing) catches up at once.
+  const edgeWaits = T !== lastEdgeT && T > lastEdgeT && state.playing && mode === lastMode && mode !== 'live' && now - edgeAt < every;
+  if (edgeWaits) edgeTimer ??= window.setTimeout(() => { edgeTimer = null; updateTrackTime(); }, every - (now - edgeAt));
+  if ((T !== lastEdgeT || mode !== lastMode) && !edgeWaits) {
+    lastMode = mode;
     edgeAt = now;
     if (edgeTimer !== null) { clearTimeout(edgeTimer); edgeTimer = null; }
     lastEdgeT = T;
@@ -374,13 +455,19 @@ export function updateTrackTime() {
         if (coords.length > 1) edge.push({ type: 'Feature', properties: { rider: id, color: rider.color }, geometry: { type: 'LineString', coordinates: coords } });
       }
     }
-    if (over) edgeOverlay(edge);
-    else if (overlayOn) edgeOverlay(null);
-    if (!over || edgeOnMap) {
-      edgeOnMap = !over;
-      (map.getSource('tracks-edge') as GeoJSONSource).setData({ type: 'FeatureCollection', features: over ? [] : edge });
+    const tv = mode === 'tv';
+    if (tv) edgeOverlay(edge);
+    if (!tv || edgeOnMap) {
+      edgeOnMap = !tv;
+      if (!tv) pendingT = T;
+      (map.getSource('tracks-edge') as GeoJSONSource).setData({ type: 'FeatureCollection', features: tv ? [] : edge });
     }
   }
+  // Playing in 3D: the stretch from where the map's edge reaches to the dot, every frame.
+  // Paused or flat it stays until the map has caught up (the sourcedata listener in edgeOverlay).
+  gapT = T;
+  if (mode === 'gap' || (mode === 'map' && overlayOn && mapShownT !== pendingT)) edgeOverlay(gapPieces(mapShownT, T));
+  else if (mode !== 'tv' && overlayOn) edgeOverlay(null);
   // Strength by run, not by age (see paintStrength).
   if (state.selected !== lastSel) {
     lastSel = state.selected;
