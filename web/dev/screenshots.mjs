@@ -261,6 +261,16 @@ try {
       ok(await page.locator('.tl.is-open .ev-row').count() > 0 && await page.locator('.day-slider').isHidden(), 'once the finger lifts, the rows carry the day');
       ok(await page.locator('.bottom .strip .chip').count() > 0, 'with the history open, the rider strip still shows');
       await shot('member-history', 400);
+      // Tapping the picked rider's chip again closes them, like the X.
+      const chip = page.locator('.bottom .strip .chip').first();
+      await chip.click();
+      await page.waitForTimeout(400);
+      const picked = await page.locator('.bottom .strip .chip.is-selected').count() === 1
+        && await page.locator('[aria-label="Back to everyone"]').count() === 1;
+      await page.locator('.bottom .strip .chip.is-selected').first().click();
+      await page.waitForTimeout(400);
+      ok(picked && await page.locator('.bottom .strip .chip.is-selected').count() === 0
+        && await page.locator('[aria-label="Back to everyone"]').count() === 0, 'tapping the picked rider again closes them, like the X');
     });
   }
 
