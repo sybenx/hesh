@@ -133,6 +133,23 @@ try {
     });
   }
 
+  // Around town (contract 0.9.23): a dot close by, a town's name, how far away.
+  if (want('around')) {
+    stopMock();
+    await startMock('full', { MOCK_AROUND: '1' });
+    await session('phone', PHONE, '/', async (page, shot) => {
+      await shot('around', 1500);
+      const strip = await page.locator('.strip, nav').first().innerText().catch(() => '');
+      const text = strip || (await page.locator('body').innerText());
+      ok(/In Avon/.test(text), 'around: a rider farther out shows the town\'s name');
+      ok(/Heading back · 16 mi · about 25 min/.test(text), 'around: a rider driving back shows how far');
+      await tapChip(page, 'Jun');
+      await shot('around-dot', 1500);
+    });
+    stopMock();
+    await startMock('full');
+  }
+
   if (want('moments')) {
     // 0.9.8: a moment card over the live map, one kind after another, and Watch.
     stopMock();
