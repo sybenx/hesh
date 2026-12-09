@@ -69,9 +69,14 @@ let wasPlaying = false;
 const SCRUB_HOLD_MS = 1500;
 let scrubbedAt = -Infinity;
 
+/** The last time the viewer moved the timeline or pressed Play (performance.now ms): a "show me this" that wins over an earlier touch of the map. */
+let timelineAt = -Infinity;
+export function noteTimeline() { timelineAt = performance.now(); }
+
 /** The timeline was dragged with nobody picked: the camera follows whoever is on a run, as when playing. */
 export function noteScrub() {
   const now = performance.now();
+  timelineAt = now;
   if (now - scrubbedAt > SCRUB_HOLD_MS && !state.playing) { playStartedAt = now; resetDirector(); }
   scrubbedAt = now;
 }
@@ -363,9 +368,10 @@ function stretchCamera() {
   if (!st) return;
   const key = `${one ?? 'all'}|${st.start}`;
   if (key === framed) return;
-  // The viewer moved the map: theirs for the rest of this stretch, and the next waits until they've let go.
+  // The viewer moved the map since: theirs for the rest of this stretch, and the next waits until
+  // they've let go. Moving the timeline or pressing Play after touching the map brings the camera back.
   const hands = viewerTouchedAt();
-  if (hands > framedAt && performance.now() - hands < LET_GO_REPLAY_MS) return;
+  if (hands > framedAt && hands > timelineAt && performance.now() - hands < LET_GO_REPLAY_MS) return;
   framed = key;
   framedAt = performance.now();
   const ids = one ? [one] : [...state.riders.keys()].filter((id) => piecesOf(id).some((p) => p.kind !== 'wait' && p.kind !== 'break' && p.start < st.end && p.end > st.start));

@@ -30,8 +30,8 @@ import type { Segment } from '../api';
 import { bookmarksOf } from '../bookmarks';
 import { everyonePieces, pieceAt, piecesOf, playAdvance, playFrom, resetPlay, runTitle, RUN_RATE, stretchAt, stretchesOf, UNSORTED_MS, type Piece, type PieceKind, type Stretch } from '../dayline';
 import { finishHighlights, highlightStep, highlightsReady, playHighlights } from '../highlights';
-import { goLive } from '../live';
-import { follow, noteScrub, reframeStretch } from '../map/follow';
+import { atHome, goLive } from '../live';
+import { follow, noteScrub, noteTimeline, reframeStretch } from '../map/follow';
 import { viewerMoveCount } from '../map/map';
 import { cachePackage, pkgKey } from '../offline';
 import { dayRange, riderNow, ridingNowCount } from '../replay';
@@ -63,10 +63,17 @@ function canGoLive() {
   return (!!state.today && state.days.includes(state.today)) || state.trips.some((t) => t.status === 'current');
 }
 
+/** Back to live: the day the map opens on, at now, the history folded. */
+function backToLive() {
+  update({ playing: false, history: false });
+  goLive();
+}
+
 /** Move the map's time; at the right-hand end of today, back to live.
  *  `keepFollow`: the camera stays on the one rider it was asked to follow,
  *  or moves to the rider whose day is open and stays on them. */
 export function setViewTime(t: number, keepFollow = false) {
+  noteTimeline();
   const [lo, hi] = dayRange();
   const today = state.date === state.today;
   if (today && t >= hi - (hi - lo) * 0.004) { update({ viewTime: null, playing: false, following: false }); return; }
@@ -94,6 +101,7 @@ function letGo() {
  *  start, the map framing the whole stretch and holding still while the time
  *  moves through it (map/follow.ts). */
 export function showStretch(id: string, p: { start: number }) {
+  noteTimeline();
   update({ selected: id, viewTime: p.start, playing: false, panel: null, trail: null, following: false, followIds: [], followAuto: false, highlights: null, history: true });
   // Once the card has settled at its new height.
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -111,6 +119,7 @@ export function openRun(id: string, run: Piece) {
 /** Play or pause. Play goes through the whole day of the rider whose day is open, else everyone's. */
 export function togglePlay() {
   if (state.playing) { update({ playing: false }); return; }
+  noteTimeline();
   const today = state.date === state.today;
   resetPlay();
   const [lo, hi] = dayRange();
@@ -591,6 +600,9 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
   const label = s.dayLoading ? 'Loading the day' : quiet && lastT ? 'Last update' : '';
   // The day is over: its highlights a tap away (in place of LIVE, which says little by then).
   const hl = highlightsReady();
+  // Moved back in time (or to another day): the way back, always in the same spot.
+  const back = !live && !atHome();
+  const backBtn = <button class="live-btn is-lit" onClick={backToLive}><i />Back to live</button>;
 
   const put = (t: number) => scrubTo(clamp(t, lo, today ? hiNow - 1000 : hi));
   const putOne = (t: number) => setViewTime(clamp(t, lo, today ? hiNow - 1000 : hi), true);
@@ -618,6 +630,7 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
     top = (
       <div class="tl-head" key="head">
         <div class="tl-left">{play}<div class="tl-time"><b>{clock}</b>{label && <small>{label}</small>}</div></div>
+        {back && backBtn}
         <button type="button" class="icon-btn" aria-label="Back to everyone" onClick={backToEveryone}><IconClose size={18} /></button>
       </div>
     );
@@ -625,14 +638,9 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
     top = (
       <div class="tl-head" key="head">
         <div class="tl-left">{play}<div class="tl-time"><b>{clock}</b>{label && <small>{label}</small>}</div></div>
-        {!live && !s.playing && hl && <button class="hl-btn" onClick={() => playHighlights()}>Highlights</button>}
-        {live && hl ? (
-          <button class="hl-btn" onClick={() => playHighlights()}>Highlights</button>
-        ) : live ? (
-          quiet ? null : <span class="live-word" aria-label="Showing live"><i />LIVE</span>
-        ) : canGoLive() ? (
-          <button class="live-btn is-lit" onClick={() => { update({ playing: false, history: false }); goLive(); }}><i />Back to live</button>
-        ) : null}
+        {/* A finished day at rest: its highlights a tap away. Moved back in time, Back to live has the spot. */}
+        {hl && !s.playing && (!back || s.viewTime === null) && <button class="hl-btn" onClick={() => playHighlights()}>Highlights</button>}
+        {back ? backBtn : live && !hl && !quiet ? <span class="live-word" aria-label="Showing live"><i />LIVE</span> : null}
       </div>
     );
   }

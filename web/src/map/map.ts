@@ -390,7 +390,7 @@ export function fitPoints(points: [number, number][], margin = 0) {
  * the content small; this frames the points themselves.
  */
 export function fitRotated(points: [number, number][], bearing: number, o: { maxZoom: number; duration: number; pitch?: number; margin?: number; pad?: Pad }) {
-  const f = frameRotated(points, bearing, o.maxZoom, undefined, o.margin, o.pad);
+  const f = frameRotated(points, bearing, o.maxZoom, undefined, o.margin, o.pad, o.pitch);
   if (!f) return;
   map.easeTo({ center: f.center, zoom: f.zoom, bearing, ...(o.pitch != null ? { pitch: o.pitch } : {}), duration: o.duration, freezeElevation: true });
 }
@@ -399,7 +399,7 @@ export function fitRotated(points: [number, number][], bearing: number, o: { max
 type Pad = { top: number; bottom: number; left: number; right: number };
 
 /** `pad`: the room to leave on each side, in place of the floating UI's (the TV's cards). */
-export function frameRotated(points: [number, number][], bearing: number, maxZoom: number, zoomAt?: (fit: number) => number, margin = 0, padding?: Pad): { center: maplibregl.LngLat; zoom: number } | null {
+export function frameRotated(points: [number, number][], bearing: number, maxZoom: number, zoomAt?: (fit: number) => number, margin = 0, padding?: Pad, pitchTo?: number): { center: maplibregl.LngLat; zoom: number } | null {
   const ui = padding ?? uiPadding();
   const pad = { top: ui.top + margin, bottom: ui.bottom + margin, left: ui.left + margin, right: ui.right + margin };
   const c = map.getContainer();
@@ -422,7 +422,77 @@ export function frameRotated(points: [number, number][], bearing: number, maxZoo
   const cx = mx * Math.cos(b) - my * Math.sin(b), cy = mx * Math.sin(b) + my * Math.cos(b);
   const ox = (pad.left - pad.right) / 2, oy = (pad.top - pad.bottom) / 2;
   const rx = ox * Math.cos(b) - oy * Math.sin(b), ry = ox * Math.sin(b) + oy * Math.cos(b);
-  return { center: new maplibregl.MercatorCoordinate(cx - rx / scale, cy - ry / scale).toLngLat(), zoom };
+  const flat = { center: new maplibregl.MercatorCoordinate(cx - rx / scale, cy - ry / scale).toLngLat(), zoom };
+  return tilted(points, bearing, pitchTo ?? map.getPitch(), flat, pad, availW, availH, maxZoom, zoomAt) ?? flat;
+}
+
+/**
+ * The map tilted in 3D: the flat fit above is only a first guess (the near
+ * half of a tilted map is drawn bigger, so the bottom of a run fell off the
+ * screen). Measure the points where the tilted camera actually draws them,
+ * and zoom and move until they sit inside the free area.
+ */
+function tilted(points: [number, number][], bearing: number, pitch: number, start: { center: maplibregl.LngLat; zoom: number },
+  pad: Pad, availW: number, availH: number, maxZoom: number, zoomAt?: (fit: number) => number): { center: maplibregl.LngLat; zoom: number } | null {
+  if (pitch < 1 || !points.length) return null;
+  type Tr = {
+    clone(): Tr; setBearing(b: number): void; setPitch(p: number): void; setZoom(z: number): void; setCenter(c: maplibregl.LngLat): void;
+    locationToScreenPoint(l: maplibregl.LngLat, terrain?: unknown): maplibregl.Point; screenPointToLocation(p: maplibregl.Point, terrain?: unknown): maplibregl.LngLat;
+    centerPoint: maplibregl.Point; zoom: number; center: maplibregl.LngLat;
+  };
+  const m = map as unknown as { transform?: Tr; terrain?: unknown };
+  let tr: Tr;
+  try { tr = m.transform!.clone(); } catch { return null; }
+  const terrain = m.terrain ?? undefined;
+  const ll = points.map((p) => new maplibregl.LngLat(p[0], p[1]));
+  const goalX = pad.left + availW / 2, goalY = pad.top + availH / 2;
+  let center = start.center, fit = start.zoom;
+  const box = (z: number, c: maplibregl.LngLat) => {
+    tr.setZoom(z); tr.setCenter(c);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const l of ll) {
+      const s = tr.locationToScreenPoint(l, terrain);
+      if (!Number.isFinite(s.x) || !Number.isFinite(s.y)) continue;
+      x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); y0 = Math.min(y0, s.y); y1 = Math.max(y1, s.y);
+    }
+    return x1 >= x0 ? { x0, y0, x1, y1 } : null;
+  };
+  // Move the points' middle to the free area's middle, at this zoom (a step of at most a third of
+  // the screen at a time, so the point it aims for is never up in the sky of a tilted map).
+  const W = map.getContainer().clientWidth, H = map.getContainer().clientHeight;
+  const recenter = (z: number, c: maplibregl.LngLat) => {
+    const r = box(z, c);
+    if (!r) return c;
+    const cp = tr.centerPoint;
+    const lim = (v: number, m: number) => Math.max(-m, Math.min(m, v));
+    const dx = lim((r.x0 + r.x1) / 2 - goalX, W / 3), dy = lim((r.y0 + r.y1) / 2 - goalY, H / 3);
+    const next = tr.screenPointToLocation(new maplibregl.Point(cp.x + dx, cp.y + dy), terrain);
+    return Number.isFinite(next.lng) && Number.isFinite(next.lat) ? next : c;
+  };
+  try {
+    tr.setBearing(bearing);
+    tr.setPitch(pitch);
+    for (let k = 0; k < 6; k++) {
+      center = recenter(fit, center);
+      const r = box(fit, center);
+      if (!r) return null;
+      const step = Math.max(-1, Math.min(1, Math.log2(Math.min(availW / Math.max(r.x1 - r.x0, 1), availH / Math.max(r.y1 - r.y0, 1)))));
+      fit += step;
+      if (Math.abs(step) < 0.02) break;
+    }
+    const zoom = zoomAt ? zoomAt(fit) : Math.min(fit, maxZoom);
+    for (let k = 0; k < 3; k++) center = recenter(zoom, center);
+    if (!Number.isFinite(zoom) || !Number.isFinite(center.lng) || !Number.isFinite(center.lat)) return null;
+    // Check the answer: every point inside the free area (give or take), not far from the flat guess.
+    // Anything else and the flat guess stands.
+    if (Math.abs(fit - start.zoom) > 2) return null;
+    const r = box(Math.min(zoom, fit), center);
+    const slackX = availW * 0.08, slackY = availH * 0.08;
+    if (!r || r.x0 < pad.left - slackX || r.x1 > pad.left + availW + slackX || r.y0 < pad.top - slackY || r.y1 > pad.top + availH + slackY) return null;
+    return { center, zoom };
+  } catch {
+    return null;
+  }
 }
 
 /** Near the shown resort (inside its boundary's box, give or take 300 m). */
