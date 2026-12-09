@@ -26,7 +26,7 @@
 // breaks squeezed to a moment (the speeds are in dayline.ts).
 import type { JSX } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { Segment } from '../api';
+import type { Moment, Segment } from '../api';
 import { bookmarksOf } from '../bookmarks';
 import { everyonePieces, pieceAt, piecesOf, playAdvance, playFrom, resetPlay, runTitle, RUN_RATE, stretchAt, stretchesOf, UNSORTED_MS, type Piece, type PieceKind, type Stretch } from '../dayline';
 import { finishHighlights, highlightStep, highlightsReady, playHighlights } from '../highlights';
@@ -61,6 +61,21 @@ const SLIDE_PX = 5;
 /** Today or a trip day someone can go live from. */
 function canGoLive() {
   return (!!state.today && state.days.includes(state.today)) || state.trips.some((t) => t.status === 'current');
+}
+
+/** "Wreck: DUNK at 10:34 AM on Ski School Ledges" (you are "You"). */
+export function wreckLabel(m: Moment): string {
+  const id = m.rider_ids[0];
+  const who = id === state.me?.rider.id ? 'You' : state.riders.get(id)?.name ?? 'Someone';
+  return `Wreck: ${who} at ${fmt.clock(m.t)}${m.place ? ` on ${m.place}` : ''}`;
+}
+
+/** Plays a wreck from a few seconds before it, the camera on whoever went down. */
+export function openWreck(m: Moment) {
+  setViewTime(m.start);
+  follow([m.rider_ids[0]]);
+  resetPlay();
+  update({ playing: true });
 }
 
 /** Move the map's time; at the right-hand end of today, back to live.
@@ -160,6 +175,11 @@ function dayMarks(lo: number, hi: number): StripMark[] {
   const out: StripMark[] = [];
   const name = (id: string) => (id === state.me?.rider.id ? 'You' : state.riders.get(id)?.name ?? 'Someone');
   for (const m of state.moments) {
+    if (m.kind === 'wreck') {
+      if (m.t < lo || m.t > hi) continue;
+      out.push({ key: 'w' + m.id, riderId: m.rider_ids[0], t: m.t, kind: 'wreck', label: wreckLabel(m), open: () => openWreck(m) });
+      continue;
+    }
     const text = m.feed ? momentText(m) : null;
     if (!text || m.t < lo || m.t > hi) continue;
     for (const id of m.rider_ids) {
@@ -187,11 +207,15 @@ function dayMarks(lo: number, hi: number): StripMark[] {
 
 // ---------------------------------------------------------------- the sliders
 
-/** A dot over the day slider for each photo (square) and message (round), in the rider's color. */
+/** A dot over the day slider for each photo (square), message (round) and wreck (a burst), in the rider's color. */
 function sliderMarks(lo: number, hi: number) {
   const s = state;
-  const out: { left: number; kind: 'msg' | 'media'; color: string; key: string }[] = [];
+  const out: { left: number; kind: 'msg' | 'media' | 'wreck'; color: string; key: string }[] = [];
   const span = Math.max(1, hi - lo);
+  for (const m of s.moments) {
+    if (m.kind !== 'wreck' || m.t < lo || m.t > hi) continue;
+    out.push({ left: (m.t - lo) / span, kind: 'wreck', color: s.riders.get(m.rider_ids[0])?.color ?? '#687080', key: 'w' + m.id });
+  }
   for (const m of s.messages.values()) {
     if (m.pending || m.failed || m.t < lo || m.t > hi) continue;
     out.push({ left: (m.t - lo) / span, kind: 'msg', color: s.riders.get(m.rider_id)?.color ?? '#687080', key: 'm' + m.id });
