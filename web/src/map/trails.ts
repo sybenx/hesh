@@ -32,9 +32,11 @@ export function trailAt(point: { x: number; y: number }, px = 12): TrailPick | n
   for (const [kind, layers] of [['lift', LIFT_LAYERS], ['run', RUN_LAYERS]] as const) {
     const ls = layers.filter((l) => map.getLayer(l));
     const hits = map.queryRenderedFeatures(box, { layers: ls });
-    const f = hits.find((h) => typeof h.properties?.name === 'string' && h.properties.name);
+    // A link between open runs (0.9.21) stands for the open run it leads into.
+    const link = kind === 'run' ? hits.find((h) => h.properties?.link && h.properties.to) : undefined;
+    const f = link ?? hits.find((h) => typeof h.properties?.name === 'string' && h.properties.name);
     if (!f) continue;
-    const osmId = f.properties?.osm_id != null ? String(f.properties.osm_id) : null;
+    const osmId = link ? String(link.properties!.to) : f.properties?.osm_id != null ? String(f.properties.osm_id) : null;
     // The whole feature as loaded (the drawn one is cut into tiles).
     const full = osmId ? baseFeature(kind, osmId) : null;
     const props = (full?.properties ?? f.properties) as Record<string, unknown>;

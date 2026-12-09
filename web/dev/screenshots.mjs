@@ -191,6 +191,36 @@ try {
       await tapChip(page, 'Theo');
       await shot('replay', 1500);
     });
+    // The screen stays on while a replay plays, and only then (awake.ts):
+    // in the apps through CorduroyApp.keepScreenOn, in a browser the Wake Lock.
+    // (Inside the app with no token, Join covers the map, so this one has a token.)
+    await session('phone-awake', PHONE, '/#token=dev-token', async (page) => {
+      const calls = () => page.evaluate(() => window.__screen.join(','));
+      await page.waitForTimeout(800);
+      ok(await calls() === '', 'live map: the phone keeps its own sleep timer');
+      await page.locator('[aria-label="Replay the day"]').first().click();
+      await page.waitForTimeout(300);
+      if (await page.locator('[aria-label="Play the replay"]').count()) await page.locator('[aria-label="Play the replay"]').first().click();
+      await page.waitForFunction(() => window.__screen.at(-1) === 'true', null, { timeout: 5000 }).catch(() => {});
+      ok(await page.evaluate(() => window.corduroyStore.state.playing) && (await calls()).endsWith('true'), `playing a replay keeps the screen on (${await calls()})`);
+      await page.locator('[aria-label="Pause the replay"]').first().click();
+      await page.waitForTimeout(500);
+      await page.waitForFunction(() => window.__screen.at(-1) === 'false', null, { timeout: 5000 }).catch(() => {});
+      ok((await calls()).endsWith('false'), `pausing lets it sleep again (${await calls()})`);
+    }, { setup: (ctx) => ctx.addInitScript(() => { window.__screen = []; window.CorduroyApp = { keepScreenOn: (on) => { window.__screen.push(on); } }; }) });
+    await session('phone-awake-browser', PHONE, '/', async (page) => {
+      await page.locator('[aria-label="Replay the day"]').first().click();
+      await page.waitForTimeout(300);
+      if (await page.locator('[aria-label="Play the replay"]').count()) await page.locator('[aria-label="Play the replay"]').first().click();
+      await page.waitForTimeout(500);
+      ok(await page.evaluate(() => window.__locks === 1 && window.__released === 0), 'a browser holds a wake lock while the replay plays');
+      await page.locator('[aria-label="Pause the replay"]').first().click();
+      await page.waitForTimeout(500);
+      ok(await page.evaluate(() => window.__released === 1), 'and lets go on pause');
+    }, { setup: (ctx) => ctx.addInitScript(() => {
+      window.__locks = 0; window.__released = 0;
+      Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => { window.__locks++; return { release: async () => { window.__released++; } }; } } });
+    }) });
   }
 
   if (want('days')) {
@@ -509,7 +539,7 @@ try {
       await page.waitForTimeout(600);
 
       // Garmin days: added, already added, nothing at a mountain, not a watch file.
-      await you.locator('.en-row', { hasText: 'Add a Garmin watch day' }).click();
+      await you.locator('.en-row', { hasText: 'Add a day from your Garmin watch' }).click();
       const g = page.locator('.en-sheet[aria-label="Add a Garmin watch day"]');
       await g.waitFor();
       const dayReload = page.waitForRequest((r) => /\/days\/\d{4}-\d{2}-\d{2}$/.test(new URL(r.url()).pathname) && !r.url().includes('since='), { timeout: 10_000 }).then(() => true, () => false);

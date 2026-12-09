@@ -4,9 +4,23 @@ import type { Look } from '../replay';
 import { avatarOf, state, subscribe } from '../store';
 import { initials, onColor } from './format';
 
-export function useStore() {
+/** While a replay plays, the time moves every frame; words and buttons only
+ *  need to catch up this often (redrawing them every frame made playing stutter). */
+const PLAYING_REDRAW_MS = 100;
+
+/** The store, redrawing the component when it changes. `everyFrame`: keep up
+ *  with a playing replay frame by frame (a slider knob that moves visibly). */
+export function useStore(everyFrame = false) {
   const [, force] = useReducer((n: number, _: number) => n + 1, 0);
-  useEffect(() => subscribe(() => force(0)), []);
+  useEffect(() => {
+    let at = 0;
+    return subscribe((clockOnly) => {
+      const now = performance.now();
+      if (clockOnly && !everyFrame && state.playing && now - at < PLAYING_REDRAW_MS) return;
+      at = now;
+      force(0);
+    });
+  }, []);
   return state;
 }
 

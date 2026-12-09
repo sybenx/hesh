@@ -210,15 +210,24 @@ export function riderHeights(riders: Array<{ id: string; now: RiderNow }>): Map<
  * itself). Null when it can't tell (no 3D ground).
  */
 export function liftOffset(lngLat: [number, number], lift: { m: number; base: [number, number] }): [number, number] | null {
+  const ground = map.queryTerrainElevation(lift.base);
+  if (ground == null) return null;
+  return raisedOffset(lngLat, ground + lift.m);
+}
+
+/**
+ * Where on screen a dot at `lngLat` would be at `elevation` (map elevation
+ * units, as queryTerrainElevation gives them), relative to where MapLibre
+ * draws it (on the ground under itself). Null when it can't tell.
+ */
+export function raisedOffset(lngLat: [number, number], elevation: number): [number, number] | null {
   // MapLibre 5.24's own projection (pinned version): a point at a height above the map.
   const tr = map.transform as unknown as {
     coordinatePoint?: (c: maplibregl.MercatorCoordinate, elevation: number, matrix: unknown) => { x: number; y: number };
     _pixelMatrix3D?: unknown;
   };
   if (typeof tr.coordinatePoint !== 'function' || !tr._pixelMatrix3D) return null;
-  const ground = map.queryTerrainElevation(lift.base);
-  if (ground == null) return null;
-  const up = tr.coordinatePoint(maplibregl.MercatorCoordinate.fromLngLat(lngLat), ground + lift.m, tr._pixelMatrix3D);
+  const up = tr.coordinatePoint(maplibregl.MercatorCoordinate.fromLngLat(lngLat), elevation, tr._pixelMatrix3D);
   const at = map.project(lngLat);
   if (!Number.isFinite(up.x) || !Number.isFinite(up.y)) return null;
   return [up.x - at.x, up.y - at.y];

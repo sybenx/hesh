@@ -3,6 +3,7 @@
 // through it, and runs get their numbers here ("Run 7 · Whiskey Jack, lap 2")
 // so the timeline, the run lists and the day's run count all agree.
 import type { Segment } from './api';
+import { baseLiftFeatures } from './map/status';
 import { serverNow, state } from './store';
 
 // ---------------------------------------------------------------- playback speeds
@@ -132,6 +133,49 @@ export function runTitle(p: Piece): string {
   return name ? `Run ${p.n} · ${name}` : `Run ${p.n}`;
 }
 
+// ---------------------------------------------------------------- lift rides
+
+/** A rider's lift rides in time order (up or down: a gondola ride down counts too). */
+export function liftsOf(riderId: string): Piece[] {
+  return piecesOf(riderId).filter((p) => p.kind === 'lift');
+}
+
+/** What kind of lift a ride was on. Gondolas and chairlifts are told apart; anything else is a lift. */
+export type LiftKind = 'gondola' | 'chair' | 'lift';
+
+/** From the map's lift data (`aerialway`), else from the lift's name. */
+function liftKind(seg: Segment | null): LiftKind {
+  const id = seg?.osm_id != null ? String(seg.osm_id) : '';
+  const f = id ? baseLiftFeatures().find((x) => String(x.properties?.osm_id ?? '') === id) : undefined;
+  const kind = f ? String(f.properties?.aerialway ?? '') : '';
+  if (kind === 'gondola' || kind === 'cable_car') return 'gondola';
+  if (kind === 'chair_lift') return 'chair';
+  if (kind) return 'lift';
+  const name = seg?.name ?? '';
+  return /gondola|tram/i.test(name) ? 'gondola' : /chair/i.test(name) ? 'chair' : 'lift';
+}
+
+/** A day's rides counted by kind, gondolas first, then chairlifts, then other lifts. */
+export function ridesByKind(rides: Piece[]): [LiftKind, number][] {
+  const n: Record<LiftKind, number> = { gondola: 0, chair: 0, lift: 0 };
+  for (const p of rides) n[liftKind(p.seg)]++;
+  return (['gondola', 'chair', 'lift'] as const).filter((k) => n[k] > 0).map((k) => [k, n[k]]);
+}
+
+/**
+ * The short line under a name in a rider's row, for a day with rides and no
+ * runs: "5 gondolas", "1 chair", or "5 rides" when they mix or ride a tow. The
+ * row's name column is narrow on a phone; the day page's tiles spell it out.
+ */
+export function liftRideCount(rides: Piece[]): string {
+  const kinds = ridesByKind(rides);
+  const n = rides.length;
+  // A rope tow or surface lift says "rides": "3 lifts" would read as chairlifts.
+  if (kinds.length !== 1 || kinds[0][0] === 'lift') return `${n} ${n === 1 ? 'ride' : 'rides'}`;
+  const word = kinds[0][0] === 'gondola' ? 'gondola' : 'chair';
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
 // ---------------------------------------------------------------- everyone at once
 
 /** Which stretch matters most when several people are out: someone on a run beats someone on a lift. */
@@ -221,10 +265,12 @@ export function planOf(riderId: string | null): Piece[] {
   return riderId ? piecesOf(riderId) : everyonePieces();
 }
 
-/** Where Play starts: the time shown, or the day's start when live (null) or at the end of a day that's over. */
-export function playFrom(t: number | null, riderId: string | null, today: boolean): number | null {
+/** Where Play starts: the time shown, or the day's start when live (null) or at the end of a day that's over.
+ *  `lo`/`hi`: the timeline's ends, for a day with nothing sorted into runs and lifts yet. */
+export function playFrom(t: number | null, riderId: string | null, today: boolean, lo: number, hi: number): number {
   const plan = planOf(riderId);
-  if (!plan.length) return t;
+  // Nothing sorted yet: play the tracks from the timeline's start (playing on from live would end at once).
+  if (!plan.length) return t === null || t >= hi - 1000 ? lo : t;
   if (t === null || (t >= plan[plan.length - 1].end && !today)) return plan[0].start;
   return t;
 }

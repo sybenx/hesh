@@ -2,6 +2,7 @@ import { render } from 'preact';
 import './tokens.css';
 import './styles.css';
 import { getToken, initToken } from './auth';
+import { installKeepAwake } from './awake';
 import { inApp, installNativeBridge } from './nativeApp';
 import { update } from './store';
 import { registerServiceWorker } from './offline';
@@ -22,6 +23,7 @@ if ('ResizeObserver' in window) new ResizeObserver(setAppHeight).observe(documen
 
 initToken();
 installNativeBridge();
+installKeepAwake();
 registerServiceWorker();
 
 // A screen's script that won't load means this page is an old saved copy from

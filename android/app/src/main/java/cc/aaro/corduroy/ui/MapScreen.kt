@@ -299,6 +299,11 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
             override fun installUpdate() = Updater.onTap(context)
 
             override fun share(text: String) = shareText(context, text)
+
+            // While a replay, the highlights or the TV view plays: the screen stays on, like a video.
+            override fun keepScreenOn(on: Boolean) {
+                web?.keepScreenOn = on
+            }
         }
     }
     val bridge = remember { AppBridge(app, prefs, actions) }
@@ -385,6 +390,7 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
 
                         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                             told.ready = false
+                            view.keepScreenOn = false // a new page asks again if it plays
                             bridge.onOurPage = Uri.parse(url ?: "").host == host
                         }
 
@@ -485,6 +491,7 @@ class AppBridge(private val app: Context, private val prefs: Prefs, private val 
         fun shareLog()
         fun installUpdate()
         fun share(text: String)
+        fun keepScreenOn(on: Boolean)
     }
 
     /** The page on screen is on the group's server. */
@@ -599,6 +606,13 @@ class AppBridge(private val app: Context, private val prefs: Prefs, private val 
 
     @JavascriptInterface
     fun deviceName(): String = if (!onOurPage) "" else Api.deviceName()
+
+    /** "true" while something plays on the map (a replay, the highlights, the TV view); "false" after. */
+    @JavascriptInterface
+    fun keepScreenOn(on: String?) {
+        val v = Bridge.flag(on) ?: return
+        act("keepScreenOn") { it.keepScreenOn(v) }
+    }
 
     @JavascriptInterface
     fun share(text: String?) {

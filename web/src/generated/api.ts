@@ -1639,6 +1639,13 @@ export interface components {
          *       else (no other points, events, photos or videos) goes away, so a
          *       drive-by creates or extends no trip and adds nothing to day stats;
          *       chat sent during it stays, filed under no trip.
+         *       0.9.22: the server does not take the phone's word alone. When the
+         *       rider's stored points since arrival already show a first lift ride
+         *       (a good fix at least `drive_by_climb_m` above an earlier one) or
+         *       span more than `drive_by_dwell_s` plus `outside_stop_s`, the
+         *       session counts as real and going back to `waiting` unfiles
+         *       nothing. This covers a phone whose `stopped` ping and the
+         *       `waiting` ping right after it reach the server in the wrong order.
          *     - **Movement:** a good fix farther than max(`move_radius_m`, reference
          *       accuracy + fix accuracy) from the reference fix, or a reported speed
          *       of at least `move_speed_mps` with speed accuracy no worse than half
@@ -3173,6 +3180,34 @@ export interface components {
                 /** @description lifts.geojson osm_ids. */
                 lifts: string[];
             };
+            /**
+             * @description 0.9.21. Short stretches of closed runs that riders use to get from
+             *     one open run to the next. When an open run ends where only closed
+             *     runs go on, and following closed runs downhill (the way they are
+             *     drawn) for at most about 300 m reaches another open run or the
+             *     bottom of an open lift, that stretch is a link. The page closes a
+             *     run as a whole, while the bit of it that joins two open runs is
+             *     often skied (Coyote Crossing into Ski School Ledges at Vail, over
+             *     the end of Practice Parkway).
+             *
+             *     Where riders' runs at the resort on the status's day went across
+             *     the gap, the links are the closed stretches they skied (every way
+             *     they took). Until anyone has, it is the likeliest way: the
+             *     shortest, staying on one run rather than changing to another.
+             *     When new runs change the links, the server sends `resort_status`
+             *     again so open maps fetch them.
+             *
+             *     Clients draw each link as open, in its run's own colour, on top of
+             *     the closed run, and a tap on it shows the open run it leads into.
+             *     The run itself stays closed everywhere else, on its card too.
+             *     Absent when there is no map to match.
+             */
+            links?: {
+                /** @description The closed run (runs.geojson) the stretch is part of. */
+                osm_id: string;
+                /** @description The stretch, top to bottom, [lon, lat] points taken from that run's line. */
+                coordinates: number[][];
+            }[];
         };
         AndroidRelease: {
             version_code: number;

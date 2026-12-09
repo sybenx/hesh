@@ -13,7 +13,8 @@ import { buildDay, riderDays, todaysLastSeen } from './day.js';
 import { openDb, Seq, type DB } from './db.js';
 import { Hub, type Client } from './hub.js';
 import { Ingest, SRC } from './ingest.js';
-import { packageDir, resortPackage } from './packages.js';
+import { packageDir, resortFeatures, resortPackage } from './packages.js';
+import { StatusStore } from './status.js';
 import { Processor } from './processor.js';
 import { Moments } from './moments.js';
 import { Store, type Auth, type GroupRow, type TripRow } from './store.js';
@@ -51,6 +52,8 @@ export interface Ctx {
   /** "Did something new" (0.9.20). */
   notes: Notes;
   filing: Filing;
+  /** Run and lift status shared by riders, matched to each resort's map. */
+  statuses: StatusStore;
   /** Set in buildApp once the push transport is ready. */
   push: Push;
   /** Set in buildApp (0.9.0). */
@@ -168,7 +171,19 @@ export function createContext(cfg: Config, log: { error: (o: object, m: string) 
   const motion = new MotionFiles(cfg.dataDir, { dayMaxBytes: cfg.motionDayMaxBytes, maxBytes: cfg.motionMaxBytes, minFreeBytes: cfg.motionMinFreeBytes });
   const messages = new Messages(db, store, seq, hub, filing);
   const notes = new Notes(db, store, hub, filing);
-  return { cfg, db, store, seq, hub, processor, ingest, secret, media, motion, messages, notes, filing, push: undefined as unknown as Push };
+  const statuses = new StatusStore(db);
+  // A rider's runs can join up open runs on the map (links, 0.9.21): open maps fetch the status again when they do.
+  processor.onProcessed = (key) => {
+    const trip = store.getTrip(key.tripId);
+    const resort = trip ? store.getResort(trip.resort_id) : undefined;
+    if (!resort) return;
+    try {
+      if (statuses.linksChanged(resort, resortFeatures(cfg.packagesDir, resort), key.day)) hub.broadcastAll({ type: 'resort_status', resort_id: resort.id });
+    } catch (err) {
+      log.error({ err, resort: resort.id }, 'status links failed');
+    }
+  };
+  return { cfg, db, store, seq, hub, processor, ingest, secret, media, motion, messages, notes, filing, statuses, push: undefined as unknown as Push };
 }
 
 export interface BuildOptions {

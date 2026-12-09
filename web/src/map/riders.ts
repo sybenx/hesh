@@ -6,10 +6,11 @@ import maplibregl from 'maplibre-gl';
 import type { Rider } from '../api';
 import { onFootAt, onFootWord, placeOf, shownSpeed, showingLive } from '../derive';
 import { riderNow, type RiderNow } from '../replay';
-import { avatarOf, state, update } from '../store';
+import { avatarOf, state, update, viewT } from '../store';
 import { fmt, initials, onColor } from '../ui/format';
 import { follow } from './follow';
-import { liftOffset, riderHeights, type RiderHeight } from './heights';
+import { onCable } from './cables';
+import { raisedOffset, riderHeights, type RiderHeight } from './heights';
 import { map } from './map';
 import { PlainMarker } from './pin';
 
@@ -27,11 +28,39 @@ interface Entry {
   /** The tag's width on screen, measured once per key. */
   tagW?: number;
   tagKey?: string;
-  /** In 3D, inside a building: drawn this high (map/heights.ts). */
-  lift?: RiderHeight['lift'];
+  /** In 3D, drawn up off the ground: inside a building, or on a lift's cable. */
+  up?: Up | null;
   /** Moved aside on screen (px) so it doesn't sit on another dot whose height shows. */
   nudge?: [number, number];
+  /** A line down to the ground while raised (in a building; a cable has its own towers). */
+  stem?: boolean;
 }
+/**
+ * How high a dot is drawn in 3D: `m` meters above the ground under `base`
+ * (inside a building, map/heights.ts), or at elevation `z` (on a lift's
+ * cable, map/cables.ts).
+ */
+type Up = { m: number; base: [number, number] } | { z: number };
+
+/** Where a dot raised by `up` sits on screen, relative to its spot on the ground. */
+function upOffset(lngLat: [number, number], up: Up): [number, number] | null {
+  if ('z' in up) return raisedOffset(lngLat, up.z);
+  const ground = map.queryTerrainElevation(up.base);
+  return ground == null ? null : raisedOffset(lngLat, ground + up.m);
+}
+
+/** The lift (osm_id) a rider is riding at the shown time, if any. */
+function liftRidden(id: string, now: RiderNow, live: boolean): string | null {
+  if (now.look !== 'riding') return null;
+  if (live) {
+    const a = now.ls?.activity;
+    return a?.type === 'lift' ? a.osm_id : null;
+  }
+  const t = viewT();
+  for (const g of state.segments.get(id) ?? []) if (g.type === 'lift' && g.start <= t && t < g.end) return g.osm_id ?? null;
+  return null;
+}
+
 const dots = new Map<string, Entry>();
 const groups = new Map<string, Entry>();
 
@@ -103,7 +132,14 @@ function buildDot(r: Rider): { outer: HTMLDivElement; el: HTMLDivElement } {
  * `spd`: the speed its label shows (shownSpeed), null for none. `h`: how high,
  * inside a building; `off`, how far up that is on screen; `nudge`, moved aside.
  */
-interface Item { id: string; r: Rider; now: RiderNow; spd: number | null; x: number; y: number; rank: number; h: RiderHeight | undefined; off: [number, number] | null; nudge: [number, number] }
+interface Item {
+  id: string; r: Rider; now: RiderNow; spd: number | null; x: number; y: number; rank: number; h: RiderHeight | undefined;
+  /** Where the dot stands: on the lift line while on a cable, else where they are. */
+  ll: [number, number];
+  up: Up | null; off: [number, number] | null; nudge: [number, number];
+  /** On a lift's cable (3D). */
+  cable: boolean;
+}
 
 export function drawRiders() {
   if (!map) return;
@@ -120,13 +156,16 @@ export function drawRiders() {
   const heights = live ? riderHeights(here) : new Map<string, RiderHeight>();
   const items: Item[] = [];
   for (const { id, r, now } of here) {
-    const lngLat: [number, number] = [now.pos!.lon, now.pos!.lat];
-    const p = map.project(lngLat);
     const h = heights.get(id);
-    const off = h?.lift ? liftOffset(lngLat, h.lift) : null;
+    // Riding a chair or gondola in 3D: up on its cable, not on the slope under it.
+    const c = h?.lift ? null : onCable(liftRidden(id, now, live), now.pos!.lon, now.pos!.lat);
+    const ll: [number, number] = c ? c.lngLat : [now.pos!.lon, now.pos!.lat];
+    const up: Up | null = c ? { z: c.z } : h?.lift ?? null;
+    const off = up ? upOffset(ll, up) : null;
+    const p = map.project(ll);
     const spd = state.tv ? null : shownSpeed(id, now);
     const rank = (state.selected === id ? 100 : 0) + (h?.words ? 20 : 0) + (spd != null ? 10 : 0) + (now.look === 'riding' ? 5 : now.look === 'stale' ? 0 : 2);
-    items.push({ id, r, now, spd, x: p.x + (off?.[0] ?? 0), y: p.y + (off?.[1] ?? 0), rank, h, off, nudge: [0, 0] });
+    items.push({ id, r, now, spd, x: p.x + (off?.[0] ?? 0), y: p.y + (off?.[1] ?? 0), rank, h, ll, up: off ? up : null, off, nudge: [0, 0], cable: !!c && !!off });
   }
   spreadHeights(items);
   // Merge dots that sit on top of each other. Stale riders, the open rider
@@ -135,10 +174,12 @@ export function drawRiders() {
   items.sort((a, b) => b.rank - a.rank);
   const clusters: Item[][] = [];
   for (const it of items) {
-    const solo = it.now.look === 'stale' || it.id === state.selected || !!it.h?.words || !!it.off;
+    // People in a building stay apart; people on a cable merge only with others on it (sharing a chair).
+    const raised = !!it.off && !it.cable;
+    const solo = it.now.look === 'stale' || it.id === state.selected || !!it.h?.words || raised;
     const c = solo ? undefined : clusters.find((g) => {
       const h = g[0];
-      return h.now.look !== 'stale' && h.id !== state.selected && !h.h?.words && !h.off && Math.hypot(h.x - it.x, h.y - it.y) < MERGE_PX;
+      return h.now.look !== 'stale' && h.id !== state.selected && !h.h?.words && !(h.off && !h.cable) && h.cable === it.cable && Math.hypot(h.x - it.x, h.y - it.y) < MERGE_PX;
     });
     if (c) c.push(it);
     else clusters.push([it]);
@@ -208,14 +249,15 @@ function drawDot(it: Item, live: boolean) {
   let e = dots.get(id);
   if (!e) {
     const { outer, el } = buildDot(r);
-    const marker = new PlainMarker({ element: outer, anchor: 'center' }).setLngLat([now.pos!.lon, now.pos!.lat]).addTo(map);
+    const marker = new PlainMarker({ element: outer, anchor: 'center' }).setLngLat(it.ll).addTo(map);
     e = { marker, el, key: '' };
     dots.set(id, e);
   }
-  e.marker.setLngLat([now.pos!.lon, now.pos!.lat]);
-  // Inside a building in 3D: up at their height (kept up to date as the map moves, watchCamera).
-  e.lift = it.off ? it.h!.lift : null;
+  e.marker.setLngLat(it.ll);
+  // In 3D, up in a building or on a cable (kept up to date as the map moves, watchCamera).
+  e.up = it.up;
   e.nudge = it.nudge;
+  e.stem = !it.cable;
   placeLifted(e, it.off);
   const look = now.look;
   const sub = subOf(id, now, it.spd, live, it.h?.words ?? null);
@@ -272,8 +314,12 @@ function drawGroup(c: Item[], live: boolean): string {
   // In the bubble's own steady order; the speeds in the tag follow it.
   const members = orderOf(k, c).map((id) => c.find((m) => m.id === id)!);
   let lon = 0, lat = 0;
-  for (const m of members) { lon += m.now.pos!.lon; lat += m.now.pos!.lat; }
+  for (const m of members) { lon += m.ll[0]; lat += m.ll[1]; }
   lon /= members.length; lat /= members.length;
+  // Sharing a chair: the bubble rides the cable too, at their average height.
+  let z = 0;
+  for (const m of members) z += m.up && 'z' in m.up ? m.up.z : 0;
+  const up: Up | null = members.every((m) => m.cable) ? { z: z / members.length } : null;
   let e = groups.get(k);
   if (!e) {
     const outer = document.createElement('div');
@@ -290,6 +336,9 @@ function drawGroup(c: Item[], live: boolean): string {
     groups.set(k, e);
   }
   e.marker.setLngLat([lon, lat]);
+  e.up = up;
+  e.stem = false;
+  placeLifted(e, up ? upOffset([lon, lat], up) : null);
   const shown = members.slice(0, MAX_FACES);
   const more = members.length - shown.length;
   const speeds = members.filter((m) => m.spd != null);
@@ -330,7 +379,7 @@ const SPREAD_PX = 36;
  * dot on top of one, are moved apart on screen just enough to see both.
  */
 function spreadHeights(items: Item[]) {
-  const shown = (it: Item) => !!it.h?.words || !!it.off;
+  const shown = (it: Item) => !!it.h?.words || (!!it.off && !it.cable);
   for (let i = 0; i < items.length; i++) {
     for (let j = i + 1; j < items.length; j++) {
       const a = items[i], b = items[j];
@@ -346,7 +395,7 @@ function spreadHeights(items: Item[]) {
   }
 }
 
-/** A dot's place on screen: up at its height inside a building, plus any nudge, with a line down to where it stands. */
+/** A dot's place on screen: up at its height in a building or on a cable, plus any nudge, with a line down to where it stands in a building. */
 function placeLifted(e: Entry, off: [number, number] | null) {
   const n = e.nudge ?? [0, 0];
   const x = (off?.[0] ?? 0) + n[0], y = (off?.[1] ?? 0) + n[1];
@@ -356,7 +405,7 @@ function placeLifted(e: Entry, off: [number, number] | null) {
   const stem = e.el.querySelector('.rdot-stem') as HTMLElement | null;
   if (!stem) return;
   const len = Math.hypot(x, y);
-  if (!off || len < 6) { if (stem.style.display !== 'none') stem.style.display = 'none'; return; }
+  if (!off || len < 6 || e.stem === false) { if (stem.style.display !== 'none') stem.style.display = 'none'; return; }
   stem.style.display = 'block';
   stem.style.height = `${len.toFixed(1)}px`;
   stem.style.transform = `rotate(${Math.atan2(x, -y).toFixed(4)}rad)`;
@@ -371,12 +420,12 @@ export function watchCamera() {
   map.on('pitchend', again);
   // The 3D ground and buildings come and go with the tilt: heights too.
   map.on('terrain', again);
-  // Dots up inside a building: how far up on screen changes with every move.
+  // Dots up in a building or on a cable: how far up on screen changes with every move.
   map.on('move', () => {
-    for (const e of dots.values()) {
-      if (!e.lift) continue;
+    for (const e of [...dots.values(), ...groups.values()]) {
+      if (!e.up) continue;
       const ll = e.marker.getLngLat();
-      const off = liftOffset([ll.lng, ll.lat], e.lift);
+      const off = upOffset([ll.lng, ll.lat], e.up);
       if (off) placeLifted(e, off);
     }
   });

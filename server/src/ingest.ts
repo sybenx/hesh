@@ -382,7 +382,9 @@ export class Ingest {
     const wasOn = prev?.state === 'riding' || prev?.state === 'paused';
     row.arrived_at = onSnow && session.continues ? (prev?.state === 'waiting' ? at : prev?.arrived_at ?? null) : null;
     // Back to waiting before a lift ride: everything since arrival was a drive-by.
-    if (ping.state === 'waiting' && session.continues && wasOn && prev?.arrived_at) this.driveBy(rider, prev.arrived_at - DRIVE_BY_LEAD_MS, at);
+    if (ping.state === 'waiting' && session.continues && wasOn && prev?.arrived_at && !this.realSession(rider.id, prev.arrived_at, at, tun)) {
+      this.driveBy(rider, prev.arrived_at - DRIVE_BY_LEAD_MS, at);
+    }
     this.upsertLastSeen.run(row);
     this.insertLiveLog.run(rider.id, now, ping.t ?? null, ping.fix?.t ?? null, ping.state, ping.batt);
     this.broadcastPing(group.id, row, tun, now);
@@ -397,8 +399,35 @@ export class Ingest {
   private driveByFromEvent(rider: RiderRow, t: number): void {
     const ls = this.getLastSeen(rider.id);
     if (!ls || (ls.state !== 'riding' && ls.state !== 'paused') || !ls.arrived_at || t < ls.arrived_at) return;
+    const g = this.store.getGroup(rider.group_id);
+    if (g && this.realSession(rider.id, ls.arrived_at, t, this.store.tunables(g))) return;
     this.driveBy(rider, ls.arrived_at - DRIVE_BY_LEAD_MS, t);
     this.db.prepare('UPDATE last_seen SET arrived_at = NULL WHERE rider_id = ?').run(rider.id);
+  }
+
+  /**
+   * Whether the rider's stored points since arriving already make the session
+   * real (contract 0.9.22): a first lift ride (a good fix `drive_by_climb_m`
+   * above an earlier one) or a stretch longer than a drive-by can last. Points
+   * are only ever positions inside the resort, so these count as on the
+   * mountain. A phone whose `stopped` ping is overtaken by the `waiting` ping
+   * after it would otherwise lose the whole day.
+   */
+  private realSession(riderId: string, from: number, to: number, tun: Tunables): boolean {
+    const num = (k: keyof Tunables) => (tun[k] ?? TUNABLE_DEFAULTS[k]) as number;
+    const rows = this.db.prepare(
+      'SELECT t, COALESCE(alt_best, alt) AS alt, acc FROM points WHERE rider_id = ? AND src = ? AND t >= ? AND t <= ? ORDER BY t',
+    ).all(riderId, SRC.phone, from - DRIVE_BY_LEAD_MS, to) as Array<{ t: number; alt: number | null; acc: number | null }>;
+    if (!rows.length) return false;
+    if (rows[rows.length - 1].t - rows[0].t > (num('drive_by_dwell_s') + num('outside_stop_s')) * 1000) return true;
+    const good = num('outside_min_accuracy_m');
+    let low = Infinity;
+    for (const r of rows) {
+      if (r.alt === null || (r.acc !== null && r.acc > good)) continue;
+      if (r.alt - low >= num('drive_by_climb_m')) return true;
+      low = Math.min(low, r.alt);
+    }
+    return false;
   }
 
   private driveBys(riderId: string): Array<[number, number]> {

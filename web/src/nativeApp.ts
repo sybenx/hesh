@@ -23,6 +23,7 @@
 //   CorduroyApp.share(text)                optional: the system share sheet
 //   CorduroyApp.changeServer()             optional: the app's server address screen
 //   CorduroyApp.bookmark(): string         optional: bookmark now, {"id","t"} or "" (bookmarks.ts)
+//   CorduroyApp.keepScreenOn(on)           optional: "true" while a replay, the highlights or the TV view plays (awake.ts)
 // The app calls `window.Corduroy.onTrackerState(json)` whenever the state
 // changes and once after the page loads, and `window.Corduroy.setToken(token)`
 // or `window.Corduroy.clearToken()` (auth.ts) on load and after a 401.
@@ -81,6 +82,7 @@ interface NativeApp {
   deviceId?(): string;
   deviceName?(): string;
   share?(text: string): void;
+  keepScreenOn?(on: string): void;
   changeServer?(): void;
   allowPhotos?(): void;
   shareLog?(): void;
@@ -198,6 +200,8 @@ export const skipSkiArea = (id: string) => call('skipSkiArea', id);
 export const startAnyway = () => call('startAnyway');
 export const openLocationSettings = () => call('openLocationSettings');
 export const openSetup = () => call('openSetup');
+/** Keep the phone's screen on (or let it sleep again); false when the app can't. */
+export const keepScreenOn = (on: boolean) => call('keepScreenOn', on ? 'true' : 'false');
 export const openStatusInApp = (resortId: string) => call('openStatus', resortId);
 /** Tell the app a join on the web screens worked; it keeps the token and carries on (Setup). */
 export const joined = (token: string, riderId: string) => call('joined', token, riderId);
