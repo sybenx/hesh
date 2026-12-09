@@ -1036,8 +1036,9 @@ export interface paths {
          * Declare one raw motion file and learn how much of it the server has (0.9.16).
          * @description Raw motion: while Riding, phones save the accelerometer, gyroscope
          *     and barometer to files (see Raw motion under `Tunables`), kept so
-         *     the data can be studied later (wrecks, landings, turns). Nothing is
-         *     shown in the apps or the map.
+         *     the data can be studied later (wrecks, landings, turns). The
+         *     server reads each finished file for wrecks (0.9.23, a `wreck`
+         *     Moment); nothing else from them is shown in the apps or the map.
          *
          *     Step 1 of an upload, as for media. Idempotent on `id`: calling it
          *     again returns how many bytes the server already has, which is how a
@@ -2195,6 +2196,21 @@ export interface components {
              * @default 10
              */
             moment_days_step: number;
+            /**
+             * @description Server side (0.9.23). A wreck starts with a jolt at least this hard in the phone's raw motion, gravity included (49 m/s² is 5 g)...
+             * @default 49
+             */
+            moment_wreck_hit_mps2: number;
+            /**
+             * @description Server side (0.9.23). ...while the rider was going at least this fast in the 8 s before...
+             * @default 3
+             */
+            moment_wreck_from_mps: number;
+            /**
+             * @description Server side (0.9.23). ...and stays under this speed from 3 s to 10 s after the jolt.
+             * @default 1.5
+             */
+            moment_wreck_stop_mps: number;
             /** @default 3600 */
             batch_max_points: number;
             /** @default 8388608 */
@@ -2882,6 +2898,14 @@ export interface components {
          *       multiple of `moment_runs_step`), or `days` (`value`: the rider's
          *       ride days in all, a multiple of `moment_days_step`; `t` is the
          *       day's first run).
+         *     - `wreck` (0.9.23): a fall, found in the rider's raw motion files
+         *       (see `POST /api/motion`), so it appears once the phone has sent
+         *       them, usually hours later. A jolt of `moment_wreck_hit_mps2` or
+         *       more while going `moment_wreck_from_mps` or faster, and then
+         *       stopped (under `moment_wreck_stop_mps`) from 3 s to 10 s after,
+         *       never on a lift. Jolts less than 8 s apart are one wreck. `t`: the
+         *       first jolt; `start`, `end`: 10 s before to 20 s after it.
+         *       `value`: the hardest jolt, m/s². Never in the feed.
          *
          *     Moments that happen to several riders at about the same time and
          *     place (two riders' first blue run, together) are one moment with
@@ -2892,7 +2916,7 @@ export interface components {
             /** @description Stays the same when the day is processed again and the moment is still there. */
             id: components["schemas"]["Id"];
             /** @enum {string} */
-            kind: "air" | "top_speed" | "first" | "made_it_down" | "together" | "waiting" | "met_up" | "milestone";
+            kind: "air" | "top_speed" | "first" | "made_it_down" | "together" | "waiting" | "met_up" | "milestone" | "wreck";
             /** @description The instant itself: the landing, reaching the bottom, meeting. */
             t: components["schemas"]["TimeMs"];
             /** @description Start of the stretch worth replaying (usually its run's start). */
