@@ -320,6 +320,24 @@ try {
       const dl = await page.locator('.viewer a.vbtn', { hasText: 'Save' }).first().getAttribute('href');
       ok(!!dl && dl.includes('download=1'), 'save button uses the server URL with download=1');
       await shot('photo', 900);
+      ok(await page.locator('.viewer-nav:visible').count() === 0, 'no arrows on a phone: you swipe');
+      // A photo held upright fits whole between the name and the buttons.
+      const tall = await page.evaluate(async () => {
+        for (let n = 0; n < 12; n++) {
+          const img = document.querySelector('.viewer-slot:not([style*="calc(-1"]):not([style*="calc(1"]) .viewer-img');
+          if (img && img.complete && img.naturalHeight > img.naturalWidth) break;
+          document.querySelector('.viewer-nav.next')?.click() ?? window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+          await new Promise((r) => setTimeout(r, 400));
+        }
+        const st = document.querySelector('.viewer-stage').getBoundingClientRect();
+        const foot = document.querySelector('.viewer-foot').getBoundingClientRect();
+        const img = document.querySelector('.viewer-zoom .viewer-img');
+        const b = img.getBoundingClientRect();
+        return { upright: img.naturalHeight > img.naturalWidth, inside: b.top >= st.top - 1 && b.bottom <= st.bottom + 1, clear: st.bottom <= foot.top + 1 };
+      });
+      ok(tall.upright, 'found the upright photo');
+      ok(tall.inside && tall.clear, 'an upright photo fits inside the viewer, clear of the buttons');
+      await shot('photo-tall', 900);
     });
     await session('desktop', DESKTOP, '/#token=dev-token', async (page, shot) => {
       await page.evaluate(() => {
@@ -337,6 +355,7 @@ try {
       }));
       ok(playable, 'video loads (ranged)');
       await shot('video', 600);
+      ok(await page.locator('.viewer-nav:visible').count() >= 1, 'arrows beside the photo on a computer');
     });
   }
 
