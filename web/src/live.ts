@@ -370,17 +370,31 @@ export function openStatusPage(resortId: string, url: string | null | undefined)
 }
 
 /** Back to the right-hand end of today. */
+/** The day the map opens on: today when someone rode today, else the trip's last ride day. */
+function homeDay(): string | null {
+  if (state.today && state.days.includes(state.today)) return state.today;
+  return state.days[state.days.length - 1] ?? state.today ?? null;
+}
+
+/** Showing what the map opens on: the newest trip's newest day, at now (nothing to go back to). */
+export function atHome(): boolean {
+  const home = pickTrip(state.trips);
+  return state.viewTime === null && (!home || state.trip?.id === home.id) && state.date === homeDay();
+}
+
+/** Back to now: the trip and day the map opens on (today, or the last ride day when nobody rode today), at now. */
 export function goLive() {
   if (!state.trip) { backToTrip(); return; }
-  // Looking at another trip while one is on today: back to that one.
-  const cur = state.trips.find((t) => t.status === 'current');
-  if (cur && state.trip?.id !== cur.id) {
+  // Looking at another trip: back to the one on today, or the newest.
+  const home = pickTrip(state.trips);
+  if (home && state.trip?.id !== home.id) {
     state.userPickedTrip = false;
     state.trip = null;
-    void useTrip(cur);
+    void useTrip(home);
     return;
   }
-  if (state.today && state.date !== state.today && state.days.includes(state.today)) void showDay(state.today);
+  const d = homeDay();
+  if (d && state.date !== d) void showDay(d);
   else {
     // Back to now: the map follows whoever is riding again.
     update({ viewTime: null, following: false, followAuto: false, followIds: [] });

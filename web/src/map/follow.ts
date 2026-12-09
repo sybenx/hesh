@@ -69,9 +69,14 @@ let wasPlaying = false;
 const SCRUB_HOLD_MS = 1500;
 let scrubbedAt = -Infinity;
 
+/** The last time the viewer moved the timeline or pressed Play (performance.now ms): a "show me this" that wins over an earlier touch of the map. */
+let timelineAt = -Infinity;
+export function noteTimeline() { timelineAt = performance.now(); }
+
 /** The timeline was dragged with nobody picked: the camera follows whoever is on a run, as when playing. */
 export function noteScrub() {
   const now = performance.now();
+  timelineAt = now;
   if (now - scrubbedAt > SCRUB_HOLD_MS && !state.playing) { playStartedAt = now; resetDirector(); }
   scrubbedAt = now;
 }
@@ -353,6 +358,46 @@ function frame(pts: [number, number][], room: number) {
   for (const p of pts) { lon += p[0]; lat += p[1]; }
   const mid = { lon: lon / pts.length, lat: lat / pts.length };
   fitRotated([...pts, offset(mid, -room, -room), offset(mid, room, room)], map.getBearing(), { maxZoom: maxZoom(), duration: 900, margin: STRETCH_MARGIN_PX });
+  settle(pts, framed, 3);
+}
+
+/**
+ * Tilted in 3D, the framing above is only a first guess: it measures the map
+ * as if seen from straight above, and the near half of a tilted map is drawn
+ * bigger (the bottom of a run fell off the screen). Once the camera stops,
+ * look where the stretch really landed and zoom and move until it fits.
+ */
+function settle(pts: [number, number][], key: string, tries: number) {
+  if (map.getPitch() < 1 || tries <= 0) return;
+  const at = performance.now();
+  map.once('moveend', () => {
+    // Another stretch since, or the viewer took the map: leave it.
+    if (framed !== key || viewerTouchedAt() > at || !stretchCameraOn()) return;
+    const pad = uiPadding(), m = STRETCH_MARGIN_PX * 0.6;
+    const c = map.getContainer();
+    const left = pad.left + m, right = c.clientWidth - pad.right - m, top = pad.top + m, bottom = c.clientHeight - pad.bottom - m;
+    if (!(right > left && bottom > top)) return;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of pts) {
+      const s = map.project(p);
+      if (!Number.isFinite(s.x) || !Number.isFinite(s.y)) continue;
+      x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); y0 = Math.min(y0, s.y); y1 = Math.max(y1, s.y);
+    }
+    if (!(x1 >= x0)) return;
+    const fits = x0 >= left - 2 && x1 <= right + 2 && y0 >= top - 2 && y1 <= bottom + 2;
+    const s = Math.min((right - left) / Math.max(x1 - x0, 1), (bottom - top) / Math.max(y1 - y0, 1));
+    // In view and not much too small: done.
+    if (fits && s < 1.6) return;
+    const z = map.getZoom();
+    const zoom = Math.max(MIN_ZOOM, Math.min(maxZoom(), z + Math.max(-2, Math.min(1, Math.log2(s) - 0.05))));
+    // Move the stretch's middle to the middle of the free area.
+    const cx = c.clientWidth / 2 + ((x0 + x1) / 2 - (left + right) / 2);
+    const cy = c.clientHeight / 2 + ((y0 + y1) / 2 - (top + bottom) / 2);
+    const center = map.unproject([cx, Math.max(c.clientHeight * 0.25, Math.min(c.clientHeight, cy))]);
+    if (!Number.isFinite(center.lng) || !Number.isFinite(center.lat)) return;
+    map.easeTo({ center, zoom, duration: 500, freezeElevation: true });
+    settle(pts, key, tries - 1);
+  });
 }
 
 function stretchCamera() {
@@ -363,9 +408,10 @@ function stretchCamera() {
   if (!st) return;
   const key = `${one ?? 'all'}|${st.start}`;
   if (key === framed) return;
-  // The viewer moved the map: theirs for the rest of this stretch, and the next waits until they've let go.
+  // The viewer moved the map since: theirs for the rest of this stretch, and the next waits until
+  // they've let go. Moving the timeline or pressing Play after touching the map brings the camera back.
   const hands = viewerTouchedAt();
-  if (hands > framedAt && performance.now() - hands < LET_GO_REPLAY_MS) return;
+  if (hands > framedAt && hands > timelineAt && performance.now() - hands < LET_GO_REPLAY_MS) return;
   framed = key;
   framedAt = performance.now();
   const ids = one ? [one] : [...state.riders.keys()].filter((id) => piecesOf(id).some((p) => p.kind !== 'wait' && p.kind !== 'break' && p.start < st.end && p.end > st.start));
