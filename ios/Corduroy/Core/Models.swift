@@ -124,6 +124,11 @@ struct Tunables: Codable, Equatable {
     var awayNearKmV: Double?
     // Optional in the contract (0.9.15): how recent a barometer reading on a ping must be.
     var heightRecentS: Int?
+    // Optional in the contract (0.9.24): around town.
+    var aroundIntervalS: Int?
+    var aroundStillM: Double?
+    var aroundSettleMin: Int?
+    var aroundHeartbeatS: Int?
     // Optional in the contract (0.9.16): raw motion. All absent from older servers: nothing is recorded.
     var motionAccelHz: Int?
     var motionGyroHz: Int?
@@ -186,6 +191,10 @@ struct Tunables: Codable, Equatable {
         case awayRoadSpeedMps = "away_road_speed_mps"
         case awayNearKmV = "away_near_km"
         case heightRecentS = "height_recent_s"
+        case aroundIntervalS = "around_interval_s"
+        case aroundStillM = "around_still_m"
+        case aroundSettleMin = "around_settle_min"
+        case aroundHeartbeatS = "around_heartbeat_s"
         case motionAccelHz = "motion_accel_hz"
         case motionGyroHz = "motion_gyro_hz"
         case motionBaroHz = "motion_baro_hz"
@@ -235,6 +244,10 @@ enum TunableDefaults {
     static let awayRoadSpeedMps = 20.0
     static let awayNearKm = 3.0
     static let heightRecentS = 420
+    static let aroundIntervalS = 45
+    static let aroundStillM = 100.0
+    static let aroundSettleMin = 5
+    static let aroundHeartbeatS = 900
     static let moveDriftWindowS = 60
     static let moveDriftSigmas = 2.0
     static let pressureMoveHpa = 0.4
@@ -274,6 +287,11 @@ extension Tunables {
     var awayNearKm: Double { max(0, awayNearKmV ?? TunableDefaults.awayNearKm) }
     var autoStartMove: Double { max(100, autoStartMoveM ?? TunableDefaults.autoStartMoveM) }
     var heightRecent: Int { max(1, heightRecentS ?? TunableDefaults.heightRecentS) }
+    /// Around town (0.9.24), ms / m / minutes / s.
+    var aroundInterval: Int { max(10, aroundIntervalS ?? TunableDefaults.aroundIntervalS) * 1000 }
+    var aroundStill: Double { (aroundStillM ?? 0) > 0 ? aroundStillM! : TunableDefaults.aroundStillM }
+    var aroundSettleMinutes: Int { max(1, aroundSettleMin ?? TunableDefaults.aroundSettleMin) }
+    var aroundHeartbeat: Int { max(300, aroundHeartbeatS ?? TunableDefaults.aroundHeartbeatS) }
     var moveDriftWindow: Int { max(10, moveDriftWindowS ?? TunableDefaults.moveDriftWindowS) }
     var moveDriftSigma: Double { max(0, moveDriftSigmas ?? TunableDefaults.moveDriftSigmas) }
     var pressureMove: Double { (pressureMoveHpa ?? 0) > 0 ? pressureMoveHpa! : TunableDefaults.pressureMoveHpa }

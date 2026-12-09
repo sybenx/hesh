@@ -20,6 +20,9 @@ const stopBackups = cfg.backupKeep > 0 ? scheduleBackups(ctx.db, cfg.dataDir, cf
 const queued = ctx.processor.catchUp();
 if (queued) app.log.info({ queued }, 'queued unprocessed days');
 
+// Motion files not yet read for wrecks (sent before 0.9.23), in the background.
+void ctx.wrecks.catchUp().then((n) => { if (n) app.log.info({ files: n }, 'read motion files for wrecks'); });
+
 let closing = false;
 const shutdown = async (signal: string) => {
   if (closing) return;

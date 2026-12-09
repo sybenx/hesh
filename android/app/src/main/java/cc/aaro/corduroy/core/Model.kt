@@ -133,6 +133,14 @@ data class Tunables(
     val awayRoadSpeedMps: Double = 20.0,
     /** Away: within this far past boundary plus buffer, always the fast pace, km. */
     val awayNearKm: Double = 3.0,
+    /** Around town (0.9.24): one location and ping this often while moving in the near zone, s. */
+    val aroundIntervalS: Long = 45,
+    /** Around town: staying within this distance of one spot... m. */
+    val aroundStillM: Double = 100.0,
+    /** Around town: ...for this many minutes is settled: no stream until the phone moves. */
+    val aroundSettleMin: Long = 5,
+    /** Around town: while settled or on low battery, one check and ping this often, s. */
+    val aroundHeartbeatS: Long = 900,
     /** Contract 0.9.15: a barometer reading older than this is not sent on a live ping, s. */
     val heightRecentS: Long = 420,
     /** Movement (0.9.19): rough fixes and the barometer are judged over this long, s. */

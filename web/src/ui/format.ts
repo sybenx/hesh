@@ -50,6 +50,11 @@ export const fmt = {
     if (m == null) return '–';
     return imperial ? `${Math.round(m * 3.28084).toLocaleString()} ft` : `${Math.round(m).toLocaleString()} m`;
   },
+  /** Rough, for how far away someone is: "16 mi", "3.2 km". */
+  far(m: number): string {
+    const n = imperial ? m / 1609.34 : m / 1000;
+    return `${n < 1 ? n.toFixed(1) : Math.round(n)} ${imperial ? 'mi' : 'km'}`;
+  },
   distance(m: number): string {
     return imperial ? `${(m / 1609.34).toFixed(1)} mi` : `${(m / 1000).toFixed(1)} km`;
   },
@@ -113,6 +118,15 @@ const REASON: Record<string, string> = {
   low_battery: 'Stopped, battery low',
 };
 
+/** A resort's name for the strip, or "the mountain" when the map doesn't know it. */
+function resortNameOf(id: string): string {
+  if (state.trip?.resort.id === id) return state.trip.resort.name;
+  return state.resorts.find((r) => r.id === id)?.name ?? 'the mountain';
+}
+
+/** Closer than this (m) to a town's point is "In Avon"; farther, "Near Avon". */
+const IN_TOWN_M = 2000;
+
 /** A rough time: "about 20 min", "about 1 h 30 min". */
 export function roughTime(sec: number): string {
   const min = sec / 60;
@@ -132,8 +146,17 @@ export function offMountainLine(now: RiderNow): string | null {
   if (ls.back_at != null) return 'Back for the day';
   const h = ls.heading;
   if (h) {
-    const word = h.direction === 'toward' ? 'On the way' : 'Heading back';
+    // On the way says where to; heading back is to wherever they're staying.
+    const word = h.direction === 'toward' ? `On the way to ${resortNameOf(h.resort_id)}` : 'Heading back';
+    if (h.direction === 'toward' && h.eta_s != null) return `${word} · ${roughTime(h.eta_s)}`;
+    if (h.distance_m != null) return h.eta_s != null ? `${word} · ${fmt.far(h.distance_m)} · ${roughTime(h.eta_s)}` : `${word} · ${fmt.far(h.distance_m)} away`;
     return h.eta_s != null ? `${word} · ${roughTime(h.eta_s)}` : word;
+  }
+  // Around town (0.9.24), farther out: the town's name, never a dot.
+  const p = ls.place;
+  if (p) {
+    if (p.name) return p.name_m != null && p.name_m > IN_TOWN_M ? `Near ${p.name}` : `In ${p.name}`;
+    return `${fmt.far(p.resort_m)} from ${resortNameOf(p.resort_id)}`;
   }
   if (now.look === 'away' && ls.away) return 'Off the slopes';
   return null;

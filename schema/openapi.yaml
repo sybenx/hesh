@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.9.22
+  version: 0.9.24
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -956,7 +956,8 @@ paths:
         a `StreamEvent` whose `type` repeats the event name.
 
         The token is optional. A token from this group adds private media and
-        `LastSeen.away` (0.9.5); without one, `away` is never sent. Browsers send it
+        `LastSeen.away` (0.9.5), `heading`, `back_at` and `place` (0.9.24);
+        without one, none of them is ever sent. Browsers send it
         through `fetch` streaming, since `EventSource` cannot set headers;
         viewers without the code can use plain `EventSource`.
       security: [{}, { riderToken: [] }]
@@ -1369,8 +1370,9 @@ paths:
       description: |
         Raw motion: while Riding, phones save the accelerometer, gyroscope
         and barometer to files (see Raw motion under `Tunables`), kept so
-        the data can be studied later (wrecks, landings, turns). Nothing is
-        shown in the apps or the map.
+        the data can be studied later (wrecks, landings, turns). The
+        server reads each finished file for wrecks (0.9.23, a `wreck`
+        Moment); nothing else from them is shown in the apps or the map.
 
         Step 1 of an upload, as for media. Idempotent on `id`: calling it
         again returns how many bytes the server already has, which is how a
@@ -2394,6 +2396,40 @@ components:
           there stops waiting the same way (`stopped`, reason
           `day_over`, with `back_home`). Tracking is then done for the day; auto
           start may still start a new session if they go riding again.
+        - **Around town (0.9.24):** away no longer waits for a session to
+          end, and no longer ends by itself. A phone that has joined, with
+          "Track automatically" on, keeps the group posted all day and all
+          night whenever the tracker is not `riding` or `paused` (Off,
+          Stopped or Waiting): before the first ski day, at night, on the
+          way to dinner. It follows Away and Zones above, with these
+          changes. Distances are from the nearest resort's boundary plus
+          buffer, whatever its day. Pace while moving: every `around_interval_s` in the near
+          zone (instead of `away_ping_interval_ms`), `away_road_interval_ms`
+          on open road, `away_far_check_s` in the far zone, all from the
+          low-power location stream (never GPS). Settled: once the phone has
+          stayed within `around_still_m` of one spot for `around_settle_min`,
+          it stops the stream and waits to move again: Android with an exit
+          geofence of `around_still_m` around the spot and a check every
+          `around_heartbeat_s`; an iPhone keeps its stream with a distance
+          filter of `around_still_m` (so While Using is enough) and a timer.
+          While settled it sends
+          a live ping with `away` at that spot every `around_heartbeat_s`, so
+          the dot stays. A location farther than max(`around_still_m`, its
+          accuracy) from the spot ends settled and the moving pace resumes.
+          Away's ends are gone: no `away_still_min` end, no
+          `away_end_after_close_min` end, and reaching the lodging no longer
+          ends anything and sends no `back_home` (the dot shows they are
+          back). Lodging is still learned, for the heading's time back.
+          Low battery (at or below `battery_low_pct`, not charging): no
+          stream; only the `around_heartbeat_s` check and ping, at any zone.
+          It stops for good only when the phone leaves the group or
+          "Track automatically" is turned off; riding again pauses it, and
+          it picks up when the tracker leaves `riding`/`paused`. A phone
+          with no resort in its config sends nothing. Pings carry `away`
+          (near zone) or `far` (far zone), with state `waiting` while
+          Waiting and otherwise `stopped` reason `boundary`, whatever ended
+          the last session. The server decides how much of `away` the map
+          sees (see `LastSeen.away`, `LastSeen.place`).
         - **Watchdog:** if the tracker goes quiet for `watchdog_s`, the phone
           tells the rider tracking stopped. A waiting tracker counts as quiet
           when a waiting check is more than `watchdog_s` late.
@@ -2504,6 +2540,12 @@ components:
         heading_window_min: { type: integer, default: 30, description: "Server side (0.9.5). `far` reports this recent are averaged for the speed behind `heading`." }
         away_end_after_close_min: { type: integer, default: 60, description: "Away (0.9.5): away pings end this many minutes after the left resort's lifts close." }
         away_road_interval_ms: { type: integer, default: 60000, description: "Away (0.9.5): ping period on open road (see Away above)." }
+        around_interval_s: { type: integer, default: 45, description: "Around town (0.9.24): one location and live ping this often while moving in the near zone." }
+        around_still_m: { type: number, default: 100, description: "Around town (0.9.24): staying within this distance of one spot..." }
+        around_settle_min: { type: integer, default: 5, description: "Around town (0.9.24): ...for this long is settled: the stream stops until the phone moves." }
+        around_heartbeat_s: { type: integer, default: 900, description: "Around town (0.9.24): while settled or on low battery, one check and live ping this often." }
+        around_dot_m: { type: number, default: 3000, description: "Around town (0.9.24), server side: an `away` position at most this far past the nearest resort's boundary plus buffer is shown as a dot; farther out, only `LastSeen.place`." }
+        around_place_m: { type: number, default: 5000, description: "Around town (0.9.24), server side: the nearest named town, village or neighbourhood within this distance of an `away` position names it in `LastSeen.place`." }
         away_road_speed_mps: { type: number, default: 20, description: "Away (0.9.5): at or above this speed (72 km/h, 45 mph) on the last two locations counts as open road." }
         away_near_km: { type: number, default: 3, description: "Away (0.9.5): within this distance past the left resort's boundary plus buffer, always the fast pace." }
         away_hide_after_s:
@@ -2571,6 +2613,9 @@ components:
         moment_vertical_step_m: { type: number, default: 1524, description: "Server side (0.9.8). Milestones of descent in a day at every multiple of this (1524 m is 5,000 ft)." }
         moment_runs_step: { type: integer, default: 10, description: "Server side (0.9.8). Milestones at every multiple of this many runs in a day." }
         moment_days_step: { type: integer, default: 10, description: "Server side (0.9.8). Milestones at every multiple of this many ride days." }
+        moment_wreck_hit_mps2: { type: number, default: 49, description: "Server side (0.9.23). A wreck starts with a jolt at least this hard in the phone's raw motion, gravity included (49 m/s² is 5 g)..." }
+        moment_wreck_from_mps: { type: number, default: 3, description: "Server side (0.9.23). ...while the rider was going at least this fast in the 8 s before..." }
+        moment_wreck_stop_mps: { type: number, default: 1.5, description: "Server side (0.9.23). ...and stays under this speed from 3 s to 10 s after the jolt." }
         batch_max_points: { type: integer, default: 3600 }
         max_chunk_bytes: { type: integer, default: 8388608 }
         motion_accel_hz: { type: integer, default: 50, minimum: 0, maximum: 400, description: "Raw motion (0.9.16): accelerometer samples per second kept while Riding; 0 leaves it out. See Raw motion above." }
@@ -2671,6 +2716,8 @@ components:
             (0.9.5, see Tunables, Away and Zones). Never with `far`. Only with `state` `stopped` (reason `boundary`) or
             `waiting`, never with `fix`. A coarse position is fine. The server
             shows it live to the group and never stores it as a track point.
+            0.9.24: sent all day around town (see Tunables, Around town); the
+            server takes it with any `stopped` reason.
       if:
         properties: { state: { const: riding } }
         required: [state]
@@ -2700,6 +2747,13 @@ components:
         direction: { type: string, enum: [toward, back] }
         resort_id: { $ref: "#/components/schemas/Id" }
         t: { $ref: "#/components/schemas/TimeMs", description: "The latest report's time." }
+        distance_m:
+          type: number
+          minimum: 0
+          description: |
+            0.9.24: the latest report's straight-line distance, for "25 km
+            away": to the resort (toward), or to the lodging when heading
+            back and the lodging is known, else to the resort.
         eta_s:
           type: integer
           minimum: 0
@@ -2707,6 +2761,23 @@ components:
             Rough seconds to the resort (toward) or the lodging (back).
             Absent until two reports show steady progress, while stopped, or
             heading back with no lodging known.
+
+    NearPlace:
+      type: object
+      description: |
+        Around town (0.9.24): the place an `away` position is in or near,
+        worked out by the server from the resort package's town map
+        (`places` layer). Places inside any resort's boundary plus buffer
+        (named bowls, camps) never count. Without a named place close
+        enough, `name` is absent and the map says how far from the resort
+        they are.
+      required: [t, resort_id, resort_m]
+      properties:
+        t: { $ref: "#/components/schemas/TimeMs", description: "When the location was taken." }
+        name: { type: string, description: "The nearest named town, village or neighbourhood within `around_place_m`." }
+        name_m: { type: number, minimum: 0, description: "Meters from the position to that place's point, for \"In Avon\" (close) or \"Near Avon\". With `name` only." }
+        resort_id: { $ref: "#/components/schemas/Id", description: "The nearest resort." }
+        resort_m: { type: number, minimum: 0, description: "Meters past that resort's boundary plus buffer." }
 
     BatchResult:
       type: object
@@ -3182,7 +3253,9 @@ components:
             `LivePing.away`, younger than `away_hide_after_s`. Sent only to
             readers whose token is from this group; never to anyone else.
             Near zone only. The map shows a dot there ("Off the slopes") with no line, no
-            speed and no follow. Gone once a ping comes with state `riding`
+            speed and no follow. 0.9.24: only while the position is at most
+            `around_dot_m` past the nearest resort's boundary plus buffer;
+            farther out the map gets `place` instead. Gone once a ping comes with state `riding`
             or `paused`, or with state `stopped` and no `away` (the phone's
             last away ping); a `waiting` ping without `away` (a waiting
             check) leaves it.
@@ -3206,6 +3279,13 @@ components:
             than `away_hide_after_s`. Same readers as `away`: this group's
             token only. Gone with a ping that has `away`, `fix` or state
             `riding`/`paused`, or a `stopped` ping without `far`.
+        place:
+          $ref: "#/components/schemas/NearPlace"
+          description: |
+            Around town (0.9.24): where the rider is when their `away`
+            position is past `around_dot_m` but still in the near zone, as a
+            place name ("In Avon") and never a position. Same readers and
+            same lifetime as `away`; never with `away`.
         back_at:
           $ref: "#/components/schemas/TimeMs"
           description: |
@@ -3266,6 +3346,14 @@ components:
           multiple of `moment_runs_step`), or `days` (`value`: the rider's
           ride days in all, a multiple of `moment_days_step`; `t` is the
           day's first run).
+        - `wreck` (0.9.23): a fall, found in the rider's raw motion files
+          (see `POST /api/motion`), so it appears once the phone has sent
+          them, usually hours later. A jolt of `moment_wreck_hit_mps2` or
+          more while going `moment_wreck_from_mps` or faster, and then
+          stopped (under `moment_wreck_stop_mps`) from 3 s to 10 s after,
+          never on a lift. Jolts less than 8 s apart are one wreck. `t`: the
+          first jolt; `start`, `end`: 10 s before to 20 s after it.
+          `value`: the hardest jolt, m/s². Never in the feed.
 
         Moments that happen to several riders at about the same time and
         place (two riders' first blue run, together) are one moment with
@@ -3278,7 +3366,7 @@ components:
           description: Stays the same when the day is processed again and the moment is still there.
         kind:
           type: string
-          enum: [air, top_speed, first, made_it_down, together, waiting, met_up, milestone]
+          enum: [air, top_speed, first, made_it_down, together, waiting, met_up, milestone, wreck]
         t: { $ref: "#/components/schemas/TimeMs", description: "The instant itself: the landing, reaching the bottom, meeting." }
         start: { $ref: "#/components/schemas/TimeMs", description: "Start of the stretch worth replaying (usually its run's start)." }
         end: { $ref: "#/components/schemas/TimeMs", description: "End of that stretch." }

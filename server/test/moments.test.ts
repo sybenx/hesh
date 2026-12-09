@@ -136,6 +136,33 @@ describe('finding moments', () => {
     expect(kinds(findMoments([a, c], tun, NOW))).not.toContain('met_up');
   });
 
+  it('a wreck is a hard jolt while moving and then stopped; bumps ridden out, lifts and a dropped phone are not', () => {
+    // 1 s fixes: 6 m/s down the run, then stopped for 30 s after the fall at +60 s, then on again.
+    const segs = [run(T0, 5, { trails: JSON.stringify([{ name: 'Upper', start: T0 }, { name: 'Lower', start: T0 + 50_000 }]) }), seg('lift', T0 + 5 * MIN, 5)];
+    const tr: MTrack = { t: [], lat: [], lon: [], spd: [] };
+    for (let t = T0; t < T0 + 10 * MIN; t += 1000) {
+      const fallen = t >= T0 + 61_000 && t < T0 + 90_000;
+      const v = t >= T0 + 5 * MIN ? 2 : fallen ? 0.2 : 6;
+      tr.t.push(t); tr.lat.push(39.6 + (t - T0) / 1e9); tr.lon.push(-106.37); tr.spd.push(v);
+    }
+    const r = rider('a', segs, { track: tr, jolts: [
+      { t: T0 + 20_000, peak: 120 }, // a big bump ridden out: still going after
+      { t: T0 + 60_000, peak: 60 }, // the fall...
+      { t: T0 + 64_000, peak: 110 }, // ...and struggling up: the same wreck, sized by the hardest
+      { t: T0 + 70_000, peak: 40 }, // under 5 g
+      { t: T0 + 7 * MIN, peak: 150 }, // on the lift
+    ] });
+    const w = findMoments([r], tun, NOW).filter((m) => m.kind === 'wreck');
+    expect(w).toHaveLength(1);
+    expect(w[0]).toMatchObject({ t: T0 + 60_000, start: T0 + 50_000, end: T0 + 80_000, value: 110, place: 'Lower', rider_ids: ['a'] });
+    expect(w[0].lat).not.toBeNull();
+    // A phone dropped with no track around it: no telling, so nothing.
+    expect(findMoments([rider('b', [], { track: { t: [], lat: [], lon: [], spd: [] }, jolts: [{ t: T0, peak: 200 }] })], tun, NOW)).toEqual([]);
+    // Never a card: the files arrive long after.
+    const { moments } = settleMoments(findMoments([r], tun, NOW), [], tun);
+    expect(moments.find((m) => m.kind === 'wreck')?.feed).toBe(false);
+  });
+
   it('copes with nothing at all', () => {
     expect(findMoments([], tun, NOW)).toEqual([]);
     expect(findMoments([rider('a', [])], tun, NOW)).toEqual([]);

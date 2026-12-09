@@ -47,22 +47,28 @@ object Away {
 
     fun state(c: Context): AwayState? = prefs(c).getString(KEY, null)?.let(Json::parseAway)
 
-    private fun save(c: Context, s: AwayState?) {
+    internal fun save(c: Context, s: AwayState?) {
         prefs(c).edit().apply { if (s == null) remove(KEY) else putString(KEY, Json.away(s)) }.commit()
     }
 
     private fun tunables(c: Context): Tunables = Prefs(c).config()?.tunables ?: Tunables()
 
     fun begin(c: Context, endsAt: Long, left: ResortInfo?) {
+        if (Around.on(c)) return Around.ensure(c, "left the mountain")
         val s = AwayRules.begin(System.currentTimeMillis(), endsAt, tunables(c), left?.let(Json::resort)) ?: return
         DebugLog.log("Away: pings until an hour or so after the lifts close")
         save(c, s)
         AwayService.start(c)
     }
 
-    /** Ends away; with [lastPing], one live ping without `away` says so. */
-    fun end(c: Context, lastPing: Boolean, why: String, backHome: Boolean = false) {
+    /**
+     * Ends away; with [lastPing], one live ping without `away` says so. Around town (0.9.24)
+     * only ends by [riding] again; anything else keeps it going.
+     */
+    fun end(c: Context, lastPing: Boolean, why: String, backHome: Boolean = false, riding: Boolean = false) {
+        if (!riding && Around.on(c)) return Around.ensure(c, why)
         state(c) ?: return
+        Around.cancel(c)
         DebugLog.log("Away ended: $why")
         save(c, null)
         AwayService.stop(c)
@@ -74,7 +80,7 @@ object Away {
         if (ping.fix != null || ping.away != null || ping.far != null || ping.backHome || ping.state.active) return ping
         val s = state(c) ?: return ping
         val reason = ping.reason
-        if (ping.state == TrackerState.STOPPED && (reason == StopReason.DAY_OVER || reason == StopReason.LOW_BATTERY)) {
+        if (!s.around && ping.state == TrackerState.STOPPED && (reason == StopReason.DAY_OVER || reason == StopReason.LOW_BATTERY)) {
             // The tracker's own stop says it: this ping, without `away`, is the last one.
             end(c, lastPing = false, why = "tracker stopped (${reason.wire})")
             return ping
@@ -90,13 +96,13 @@ object Away {
         val prefs = Prefs(c)
         val tun = tunables(c)
         if (prefs.token == null) {
-            end(c, lastPing = false, why = "not joined"); return
+            drop(c, "not joined"); return
         }
         if (AwayRules.endedByRiding(prefs.session().state)) {
-            end(c, lastPing = false, why = "riding again"); return
+            end(c, lastPing = false, why = "riding again", riding = true); return
         }
         val lodging = fix?.let { learnLodging(c, it, tun) } ?: prefs.lodging
-        when (val step = AwayRules.onLocation(s, fix, System.currentTimeMillis(), PhoneChecks.battery(c), tun, leftResort(s), lodging)) {
+        when (val step = AwayRules.onLocation(s, fix, System.currentTimeMillis(), PhoneChecks.battery(c), tun, leftResort(s, fix, c), lodging)) {
             is AwayStep.End -> end(c, lastPing = true, why = step.why.name.lowercase(), backHome = step.why == AwayEnd.BACK_HOME)
             is AwayStep.Skip -> save(c, step.state)
             is AwayStep.Far -> {
@@ -120,9 +126,31 @@ object Away {
         return l
     }
 
+    /** Ends away and around town without a last ping (left the group, or around town turned off). */
+    internal fun drop(c: Context, why: String) {
+        state(c) ?: return
+        DebugLog.log("Away ended: $why")
+        save(c, null)
+        AwayService.stop(c)
+        Around.cancel(c)
+    }
+
+    /** Settled with no new location: the last position again, so the dot stays. Blocking. */
+    internal fun resend(c: Context, why: String) {
+        val s = state(c) ?: return
+        val last = s.last ?: s.spot ?: return
+        DebugLog.log("Around town: $why, the last position again")
+        val now = System.currentTimeMillis()
+        save(c, s.copy(nextAt = now + tunables(c).aroundHeartbeatS * 1000))
+        if (s.far) return
+        send(c, last.copy(t = now))
+    }
+
     private var parsed: Pair<String, ResortInfo?>? = null
 
-    private fun leftResort(s: AwayState): ResortInfo? {
+    private fun leftResort(s: AwayState, fix: Fix?, c: Context): ResortInfo? {
+        // Around town (0.9.24): measured from the nearest resort.
+        if (s.around) return fix?.let { f -> Prefs(c).config()?.resorts?.let { AwayRules.nearest(it, f) } }
         val text = s.resortJson ?: return null
         parsed?.let { if (it.first == text) return it.second }
         return Json.parseResort(text).also { parsed = text to it }
@@ -196,8 +224,14 @@ class AwayService : Service() {
             val l = r.lastLocation ?: return
             val c = applicationContext
             Away.onLocation(c, Away.fix(l))
-            if (Away.state(c) == null) {
+            val s = Away.state(c)
+            if (s == null) {
                 stopSelf(); return
+            }
+            // Around town (0.9.24): settled or low battery, the stream stops until the phone moves.
+            if (s.around && !AwayRules.streams(s, PhoneChecks.battery(c), Prefs(c).config()?.tunables ?: Tunables())) {
+                Around.after(c, s)
+                return
             }
             // Open road or back to the near pace: ask for locations at the new period.
             val every = Away.intervalMs(c)

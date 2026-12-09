@@ -100,6 +100,10 @@ object Json {
             awayRoadIntervalMs = o.optLong("away_road_interval_ms", d.awayRoadIntervalMs).coerceAtLeast(5_000),
             awayRoadSpeedMps = o.optDouble("away_road_speed_mps", d.awayRoadSpeedMps).takeIf { it.isFinite() && it > 0 } ?: d.awayRoadSpeedMps,
             awayNearKm = o.optDouble("away_near_km", d.awayNearKm).takeIf { it.isFinite() && it >= 0 } ?: d.awayNearKm,
+            aroundIntervalS = o.optLong("around_interval_s", d.aroundIntervalS).coerceAtLeast(10),
+            aroundStillM = o.optDouble("around_still_m", d.aroundStillM).takeIf { it.isFinite() && it > 0 } ?: d.aroundStillM,
+            aroundSettleMin = o.optLong("around_settle_min", d.aroundSettleMin).coerceAtLeast(1),
+            aroundHeartbeatS = o.optLong("around_heartbeat_s", d.aroundHeartbeatS).coerceAtLeast(300),
             heightRecentS = o.optLong("height_recent_s", d.heightRecentS).coerceAtLeast(1),
             moveDriftWindowS = o.optLong("move_drift_window_s", d.moveDriftWindowS).coerceAtLeast(10),
             moveDriftSigmas = o.optDouble("move_drift_sigmas", d.moveDriftSigmas).takeIf { it.isFinite() && it >= 0 } ?: d.moveDriftSigmas,
@@ -185,6 +189,8 @@ object Json {
         put("prev_road", a.prevRoad)
         put("interval_ms", a.intervalMs)
         put("far", a.far)
+        put("around", a.around)
+        put("settled", a.settled)
         a.resortJson?.let { put("resort", it) }
     }.toString()
 
@@ -208,6 +214,8 @@ object Json {
             prevRoad = o.optBoolean("prev_road", false),
             intervalMs = o.optLong("interval_ms", 0),
             far = o.optBoolean("far", false),
+            around = o.optBoolean("around", false),
+            settled = o.optBoolean("settled", false),
         )
     }.getOrNull()
 

@@ -1,15 +1,16 @@
-// The TV's show (tv.ts starts and stops it): the trip so far, played on the
-// map, over and over. reelPlan.ts picks what goes in and in what order; this
-// fetches the days, puts each beat on the map and keeps time. The camera
-// frames a whole stretch and holds still while it plays; replays ramp from
-// fast through the dull part down to 1x for the seconds that matter.
+// The TV's show (tv.ts starts and stops it): one day's highlights or the whole
+// trip's, played once, or the day left on all day, over and over.
+// reelPlan.ts picks what goes in and in what order; this fetches the days,
+// puts each beat on the map and keeps time. The camera frames a whole stretch
+// and settles before a run rolls; the run plays from its top at a speed you
+// can follow, slows to 1x for the seconds that matter, and holds at the end.
 import { api, type Day, type Moment, type Trip } from './api';
 import { showDay } from './live';
 import { atResort, fitResort, fitRotated, map, ownCamera } from './map/map';
 import { baseFeature } from './map/status';
 import { clearReelLayer, drawAt, drawIn, markTrails, setTripLines } from './map/reelLayer';
 import { setWholeDay } from './map/tracks';
-import { buildScript, beatKey, planTrip, playMs, rateAt, REEL, type Beat, type ReelItem, type TripPlan } from './reelPlan';
+import { beatKey, beatMs, buildScript, fit, planTrip, rateAt, REEL, type Beat, type ReelItem, type ShowKind, type TripPlan } from './reelPlan';
 import { serverNow, state, update } from './store';
 
 /** What TvView needs: the beat on screen and where it sits in the show. */
@@ -24,6 +25,8 @@ export interface ReelOn {
   at: number;
   /** An instant replay of something that just happened (live), not part of the show. */
   instant?: boolean;
+  /** Highlights that play once (one day or the trip): the bar shows how far through. */
+  once?: boolean;
   /** Whose dots the map shows: only the people this beat is about (null: everyone out that day). */
   dots: string[] | null;
 }
@@ -80,12 +83,22 @@ export async function loadPlan(trip: Trip | null = state.trip): Promise<TripPlan
 // ---------------------------------------------------------------- the show
 
 let plan: TripPlan | null = null;
+/** What's playing: one day's highlights, the whole trip's, or the day left on all day. */
+let show: ShowKind = { kind: 'lazy', date: '' };
+/** Highlights play once, then this (lazy mode); the all-day show loops. */
+let onEnd: (() => void) | null = null;
+/** The script for `show` has been made (so running out of it means the end). */
+let built = false;
 let script: Beat[] = [];
 let i = 0;
 let running = false;
 let raf = 0;
 /** The beat's start (performance.now), 0 while it gets ready. */
 let beatAt = 0;
+/** A replay rolls from here (performance.now): once the camera has settled. 0 until then. */
+let rollAt = 0;
+/** A replay reached its end here, and holds on the rider. */
+let heldAt = 0;
 let lastFrame = 0;
 let preparing = false;
 /** What was shown when (for no repeats). */
@@ -101,13 +114,22 @@ let lastCheck = 0;
 const hidden = () => new Set(state.trip?.tv_hidden ?? []);
 const tripOver = () => !!state.trip && !!state.today && state.today > state.trip.end_date;
 
-/** Start the show, or carry on from the next beat. */
-export function startShow() {
-  if (running) return;
+const sameShow = (a: ShowKind, b: ShowKind) => a.kind === b.kind && (a.kind === 'trip' || (b.kind !== 'trip' && a.date === b.date));
+
+/**
+ * Start a show. The same one carries on from its next beat; another starts
+ * from its top. `then`: highlights play once and then call it; the all-day
+ * show (lazy) loops and never calls it.
+ */
+export function startShow(kind: ShowKind, then: (() => void) | null = null) {
+  if (running && sameShow(kind, show)) return;
+  if (running) stopShow();
+  if (!sameShow(kind, show)) { show = kind; script = []; i = 0; built = false; }
+  onEnd = kind.kind === 'lazy' ? null : then;
   running = true;
   beatAt = 0;
   endAfter = null;
-  if (i >= script.length) script = [];
+  if (i >= script.length) { script = []; built = false; }
   lastFrame = performance.now();
   raf = requestAnimationFrame(tick);
   ownCamera(() => { ++framed; refit?.(); });
@@ -130,6 +152,8 @@ export function stopShow() {
 }
 
 export const showRunning = () => running;
+/** Highlights (not the all-day show) are on. */
+export const highlightsOn = () => running && show.kind !== 'lazy';
 
 /** Finish the beat on screen (at most `maxMs` more), then stop and call `then`. */
 export function endBeatSoon(maxMs: number, then: () => void) {
@@ -141,7 +165,7 @@ export function endBeatSoon(maxMs: number, then: () => void) {
 /** Play something that just happened right now (live), then call `then`. */
 export function replayNow(item: ReelItem, then: () => void) {
   if (!item.play) { then(); return; }
-  oneOff = { beats: [{ kind: 'moment', date: item.date, ms: Math.min(REEL.beatMaxMs, playMs(item.play) + 400), item }], then };
+  oneOff = { beats: [{ kind: 'moment', date: item.date, ms: beatMs(item), item }], then };
   running = true;
   beatAt = 0;
   lastFrame = performance.now();
@@ -158,8 +182,9 @@ async function newLoop() {
   try {
     plan = await loadPlan();
     if (!plan || !running) return;
-    script = buildScript(plan, { hidden: hidden(), shownAt, now: Date.now(), today: state.today, tripOver: tripOver(), more: !!state.trip && !!state.today && state.today < state.trip.end_date, resort: state.trip?.resort.name ?? '' });
+    script = buildScript(plan, show.kind === 'lazy' ? { kind: 'lazy', date: state.today ?? '' } : show, { hidden: hidden(), shownAt, now: Date.now(), today: state.today, tripOver: tripOver(), more: !!state.trip && !!state.today && state.today < state.trip.end_date, resort: state.trip?.resort.name ?? '' });
     i = 0;
+    built = true;
     const newest = plan.days[plan.days.length - 1];
     if (newest) for (const x of newest.items) known.add(x.key);
   } finally {
@@ -169,7 +194,7 @@ async function newLoop() {
 
 /** Today changed: anything new and worth it plays next. */
 async function checkToday() {
-  if (!plan || !state.trip || !state.today || oneOff) return;
+  if (!plan || !state.trip || !state.today || oneOff || show.kind !== 'lazy') return;
   const fresh = await loadPlan();
   if (!fresh || !running) return;
   plan = fresh;
@@ -178,7 +203,7 @@ async function checkToday() {
   const add = today.items.filter((x) => !known.has(x.key) && x.prio <= 8 && x.kind !== 'met_up' && !hidden().has(x.key));
   for (const x of add) known.add(x.key);
   const next = add.filter((x) => x.play || x.kind === 'note').slice(0, 2);
-  script.splice(i + 1, 0, ...next.map((x): Beat => ({ kind: 'moment', date: x.date, ms: Math.min(REEL.beatMaxMs, (x.play ? playMs(x.play) : REEL.noteMs) + 400), item: x })));
+  script.splice(i + 1, 0, ...next.map((x): Beat => ({ kind: 'moment', date: x.date, ms: beatMs(x), item: x })));
 }
 
 /** New things of today not yet seen, recent enough for an instant replay (live). */
@@ -210,15 +235,12 @@ export function itemFromMoment(m: Moment): ReelItem | null {
   const id = m.rider_ids[0];
   const run = (state.segments.get(id) ?? []).find((g) => g.type === 'run' && g.start <= m.t && m.t <= g.end);
   const start = run?.start ?? m.start, end = Math.max(run?.end ?? m.end, m.t + m.value + 1000);
-  const play = { start, end, riders: [id], keys: [{ a: m.t - REEL.airLeadMs, b: m.t, rate: 1 }, { a: m.t, b: m.t + m.value, rate: REEL.airRate }, { a: m.t + m.value, b: m.t + m.value + 1000, rate: 1 }] };
-  // Fit it to a beat: start later on a long run.
-  let s = start;
-  while (playMs({ ...play, start: s }) > REEL.beatMs && s < m.t - REEL.airLeadMs) s += 5000;
+  const play = fit({ start, end, riders: [id], keys: [{ a: m.t - REEL.airLeadMs, b: m.t, rate: 1 }, { a: m.t, b: m.t + m.value, rate: REEL.airRate }, { a: m.t + m.value, b: m.t + m.value + 1000, rate: 1 }] });
   const n = m.value / 1000;
   return {
     key: `air:${m.id}`, kind: 'best_air', prio: 8, date: state.today, t: m.t, riders: [id], place: run?.trails?.find((x) => x.name)?.name ?? m.place,
     trails: run ? [...new Set([...(run.trails ?? []).map((x) => x.osm_id), run.osm_id].filter((x): x is string => !!x))] : [], what: 'Big air', first: false, big: { n: n.toFixed(1), unit: 'seconds in the air' }, sentence: '',
-    play: { ...play, start: s },
+    play,
   };
 }
 
@@ -430,6 +452,15 @@ function dotsOf(b: Beat): string[] | null {
   }
 }
 
+/** The next photo loads at full size while this beat plays, so it's sharp from the start. */
+let preloaded: HTMLImageElement | null = null;
+function preloadNext(b: Beat | undefined) {
+  if (b?.kind !== 'photo' || b.media.kind !== 'photo' || !b.media.original_url) return;
+  preloaded = new Image();
+  preloaded.decoding = 'async';
+  preloaded.src = b.media.original_url;
+}
+
 function progressAt(k: number): number {
   const list = beats();
   const total = list.reduce((a, b) => a + b.ms, 0) || 1;
@@ -443,6 +474,8 @@ function next() {
   const key = b ? beatKey(b) : null;
   if (key) shownAt.set(key, Date.now());
   beatAt = 0;
+  rollAt = 0;
+  heldAt = 0;
   if (oneOff) {
     const then = oneOff.then;
     oneOff = null;
@@ -471,6 +504,8 @@ function tick(now: number) {
   if (endAfter && now > endAfter.by) { next(); if (!running) return; }
   const list = beats();
   if (!oneOff && i >= list.length) {
+    // Highlights end once; the all-day show starts over with a fresh few.
+    if (built && onEnd) { const then = onEnd; stopShow(); then(); return; }
     if (!preparing) void newLoop();
     return;
   }
@@ -478,7 +513,8 @@ function tick(now: number) {
   if (!beatAt) {
     if (!begin(b)) return;
     beatAt = now;
-    update({ reel: { beat: b, plan: plan!, p0: progressAt(i), p1: progressAt(i + 1), ms: b.ms, at: now, instant: !!oneOff, dots: dotsOf(b) } });
+    update({ reel: { beat: b, plan: plan!, p0: progressAt(i), p1: progressAt(i + 1), ms: b.ms, at: now, instant: !!oneOff, once: !oneOff && show.kind !== 'lazy', dots: dotsOf(b) } });
+    preloadNext(list[i + 1]);
     // Every minute or so, today's news joins the show.
     if (!oneOff && state.today && now - lastCheck > TODAY_MAX_AGE) { lastCheck = now; void checkToday(); }
     return;
@@ -486,9 +522,18 @@ function tick(now: number) {
   const e = now - beatAt;
   if (b.kind === 'moment' && b.item.play) {
     const p = b.item.play;
+    // Never more than its length and a little: a stuck camera can't hold the show up.
+    if (e > b.ms + 8_000) { next(); return; }
+    // The camera gets to the run and settles before the rider sets off.
+    if (!rollAt) {
+      if (e < 400 || map?.isMoving()) return;
+      rollAt = now + REEL.settleMs;
+    }
+    if (now < rollAt) return;
+    if (heldAt) { if (now - heldAt >= REEL.holdMs) next(); return; }
     const T = state.viewTime ?? p.start;
     const T2 = T + rateAt(p, T) * dt;
-    if (T2 >= p.end || e > REEL.beatMaxMs) { next(); return; }
+    if (T2 >= p.end) { heldAt = now; update({ viewTime: p.end }); return; }
     update({ viewTime: Math.round(T2) });
     return;
   }

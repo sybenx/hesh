@@ -17,6 +17,7 @@ export type Note = S['Note'];
 export type NoteIn = S['NoteIn'];
 export type FarReport = S['FarReport'];
 export type Heading = S['Heading'];
+export type NearPlace = S['NearPlace'];
 export type Group = S['Group'];
 export type Trip = S['Trip'];
 export type ResortSummary = S['ResortSummary'];

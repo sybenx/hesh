@@ -64,5 +64,10 @@ export const IconBookmark = (p: { size?: number; fill?: boolean }) => (
   <svg width={p.size ?? 20} height={p.size ?? 20} viewBox="0 0 24 24" fill={p.fill ? 'currentColor' : 'none'} stroke="currentColor"
     stroke-width={p.fill ? 2.4 : 2.2} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h12v17l-6-4.2-6 4.2z" /></svg>
 );
+/** A wreck (0.9.23): an impact burst, filled. */
+export const WRECK_PATH = 'M12 1 L13.8 7.6 L19.1 4.9 L16.4 10.2 L23.5 12 L16.4 13.8 L18.7 18.7 L13.8 16.4 L12 23 L10.2 16.4 L4.6 19.4 L7.6 13.8 L0.5 12 L7.6 10.2 L5.3 5.3 L10.2 7.6Z';
+export const IconWreck = (p: { size?: number }) => (
+  <svg width={p.size ?? 12} height={p.size ?? 12} viewBox="0 0 24 24" aria-hidden="true"><path d={WRECK_PATH} fill="currentColor" /></svg>
+);
 export const IconTv = (p: { size?: number }) => <S {...p} d="M3.5 5.5h17v11h-17Z M8.5 20h7" />;
 export const IconSliders = (p: { size?: number }) => <S {...p} d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4" />;

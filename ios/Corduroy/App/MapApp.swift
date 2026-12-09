@@ -522,6 +522,7 @@ final class MapApp: NSObject, ObservableObject {
             s.uploader.refreshCounts()
             s.media.refreshCounts()
             model.forgetThisPhone()
+            tracker.signedOut()
             refusal = nil
             signingOut = false
             tokenSent = false

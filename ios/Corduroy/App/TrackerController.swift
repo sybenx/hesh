@@ -113,6 +113,8 @@ final class TrackerController: NSObject, ObservableObject {
 
     // Timers and bookkeeping
     private var wakeTimer: Timer?
+    /// Around town (0.9.24): checks for a due heartbeat while the location stream is quiet.
+    private var aroundTimer: Timer?
     private var lastTickAt: Int64?
     private var lastWatchdogArm = Date.distantPast
     private var lastPersist = Date.distantPast
@@ -224,6 +226,7 @@ final class TrackerController: NSObject, ObservableObject {
             notifier.disarmWatchdog()
             applyHardware()  // resort regions for auto start
         }
+        ensureAround(byLocationEvent ? "relaunched by iOS" : "launch")
         refreshBattery()
         refreshLocationServices()
         Task { await model.refreshConfig(reason: "launch") }
@@ -296,6 +299,7 @@ final class TrackerController: NSObject, ObservableObject {
             resortRegionsFor = nil
             applyHardware()
         }
+        ensureAround("back on screen")
         uploader.flush(reason: "back on screen", force: true)
         refreshLocationServices()
         if machine.isActive { notifier.clearClosedNotices() }
@@ -338,6 +342,7 @@ final class TrackerController: NSObject, ObservableObject {
             objectWillChange.send()
             resortRegionsFor = nil
             applyHardware()
+            ensureAround("track automatically \(newValue ? "on" : "off")")
         }
     }
 
@@ -617,11 +622,17 @@ final class TrackerController: NSObject, ObservableObject {
             case .log(let s):
                 log.add("tracker", s)
             case .leftResort(let r):
-                if let t = machine.tunables { away = AwayRules.begin(resort: r, tunables: t, now: nowMs()) }
-                if away != nil { log.add("away", "left the resort: a rough location now and then") }
+                if aroundAllowed {
+                    ensureAround("left the resort")
+                } else if let t = machine.tunables {
+                    away = AwayRules.begin(resort: r, tunables: t, now: nowMs())
+                    if away != nil { log.add("away", "left the resort: a rough location now and then") }
+                }
             }
         }
         awayStep(nil)
+        // Around town (0.9.24): starts again once the tracker stops riding.
+        if !machine.isTracking, away?.isAround != true, aroundAllowed { ensureAround("not riding") }
         saveLodging()
         applyHardware()
         scheduleWake()
@@ -666,7 +677,8 @@ final class TrackerController: NSObject, ObservableObject {
             lastWatchdogArm = .distantPast  // the safety net's timing differs while waiting
         }
         if to == .stopped {
-            endSessions()
+            // Around town keeps its location session (While Using needs it to run in the background).
+            if !aroundAllowed { endSessions() }
             notifier.disarmWatchdog()
             lastWatchdogArm = .distantPast
             if !recording(from) { uploader.flush(reason: "stopped", force: true) }
@@ -837,7 +849,12 @@ final class TrackerController: NSObject, ObservableObject {
         // On open road the pace is slower, so locations are needed less often too.
         // Far zone (0.9.4): distances only, so a rough 1 km location every km or so is plenty.
         let awayFar = awayOnly && away?.far == true
-        let filter: CLLocationDistance = awayOnly ? (awayFar ? 1000 : away?.lastFast == true ? 500 : 30) : kCLDistanceFilterNone
+        // Around town (0.9.24): settled, only a move past around_still_m wakes the app; low battery, cell only.
+        let aroundLow = awayOnly && away?.isAround == true && machine.tunables.map { AwayRules.lowBattery(awayContext, $0) } == true
+        let settled = awayOnly && away?.isSettled == true
+        let filter: CLLocationDistance = awayOnly
+            ? (awayFar ? 1000 : aroundLow || away?.lastFast == true ? 500 : settled ? (machine.tunables?.aroundStill ?? 100) : 30)
+            : kCLDistanceFilterNone
         if manager.distanceFilter != filter { manager.distanceFilter = filter }
         switch awayOnly ? .keepAlive : mode {
         case .off:
@@ -857,7 +874,7 @@ final class TrackerController: NSObject, ObservableObject {
             }
             // Keep-alive at 100 m, not 3 km: iOS 16.4+ may suspend an app at 3 km accuracy that also
             // has significant-change monitoring on. Its rough fixes are ignored while Paused anyway.
-            let acc = mode == .high ? kCLLocationAccuracyBest : awayFar ? kCLLocationAccuracyKilometer : kCLLocationAccuracyHundredMeters
+            let acc = mode == .high ? kCLLocationAccuracyBest : awayFar || aroundLow ? kCLLocationAccuracyKilometer : kCLLocationAccuracyHundredMeters
             if !updating || currentAccuracy != acc {
                 manager.desiredAccuracy = acc
                 currentAccuracy = acc
@@ -1139,8 +1156,72 @@ final class TrackerController: NSObject, ObservableObject {
     private func awayStep(_ fix: AwayFix?) {
         guard away != nil, let t = machine.tunables else { return }
         if fix != nil { refreshBattery() }
-        sendAway(AwayRules.step(&away, fix: fix, context: awayContext, tunables: t, lodging: machine.lodgingBook, now: nowMs()))
+        sendAway(AwayRules.step(&away, fix: fix, context: awayContext, tunables: t, lodging: machine.lodgingBook,
+                                resorts: machine.config?.resorts ?? [], now: nowMs()))
         saveLodging()
+    }
+
+    // MARK: - Around town (0.9.24)
+
+    /// Joined, "Track automatically" on, and location allowed (While Using is enough: the app keeps
+    /// its location session, and with Always iOS also brings it back after a restart).
+    private var aroundAllowed: Bool {
+        let st = manager.authorizationStatus
+        return autoTrack && model.identity != nil && (st == .authorizedAlways || st == .authorizedWhenInUse)
+            && !(machine.config?.resorts.isEmpty ?? true)
+    }
+
+    /// Signed out on this phone: around town stops.
+    func signedOut() { ensureAround("signed out") }
+
+    /// Starts around town when it should run and isn't, or ends it when it can't. Cheap to call.
+    private func ensureAround(_ why: String) {
+        guard aroundAllowed, !machine.isTracking else {
+            if !aroundAllowed, away?.isAround == true {
+                away = nil
+                log.add("away", "around town off (\(why))")
+                applyHardware()
+            }
+            stopAroundTimer()
+            return
+        }
+        if away?.isAround != true, let cfg = machine.config {
+            let at = manager.location.map { (lat: $0.coordinate.latitude, lon: $0.coordinate.longitude) }
+            away = AwayRules.beginAround(resorts: cfg.resorts, at: at, from: away)
+            if away != nil { log.add("away", "around town on (\(why))") }
+        }
+        guard away?.isAround == true else { return }
+        beginSessions()
+        startAroundTimer()
+        applyHardware()
+    }
+
+    private func startAroundTimer() {
+        guard aroundTimer == nil, let t = machine.tunables else { return }
+        // A third of the heartbeat: the rules send only once one is due.
+        let timer = Timer(timeInterval: TimeInterval(t.aroundHeartbeat) / 3, repeats: true) { [weak self] _ in
+            onMain { self?.aroundBeat() }
+        }
+        timer.tolerance = 30
+        RunLoop.main.add(timer, forMode: .common)
+        aroundTimer = timer
+    }
+
+    private func stopAroundTimer() {
+        aroundTimer?.invalidate()
+        aroundTimer = nil
+    }
+
+    /// Settled or quiet: the latest location if fresh, else the last position again, once due.
+    private func aroundBeat() {
+        guard let t = machine.tunables, away?.isAround == true else { return stopAroundTimer() }
+        refreshBattery()
+        if let l = manager.location, l.horizontalAccuracy >= 0, -l.timestamp.timeIntervalSinceNow < 120 {
+            awayStep(AwayFix(t: Int64((l.timestamp.timeIntervalSince1970 * 1000).rounded()),
+                             lat: l.coordinate.latitude, lon: l.coordinate.longitude, acc: l.horizontalAccuracy, spd: nil))
+        }
+        sendAway(AwayRules.heartbeat(&away, context: awayContext, tunables: t, now: nowMs()))
+        applyHardware()
     }
 
     private func saveLodging() {

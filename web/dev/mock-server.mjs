@@ -242,7 +242,22 @@ function battery(riderId, t) {
   return Math.max(1, Math.round(base - ((t - dayStart) / 3600_000) * 6));
 }
 
+// MOCK_AROUND=1 (contract 0.9.24): three riders off the mountain, around town.
+const AROUND = process.env.MOCK_AROUND === '1';
+function aroundSeen(riderId, now) {
+  const k = RIDERS.findIndex((r) => r.id === riderId);
+  const base = { rider_id: riderId, t: now - 60_000, state: 'stopped', reason: 'boundary', state_since: now - 3 * 3600_000, batt: battery(riderId, now), stale: true };
+  if (k === 2) {
+    const p = point(riderId, dayStart + 3600_000);
+    return { ...base, away: { t: now - 60_000, lat: +(p.lat - 0.012).toFixed(6), lon: p.lon, acc: 35 } };
+  }
+  if (k === 3) return { ...base, place: { t: now - 60_000, name: 'Avon', name_m: 600, resort_id: RESORT_ID, resort_m: 9800 } };
+  if (k === 4) return { ...base, stale: false, heading: { direction: 'back', resort_id: RESORT_ID, t: now - 30_000, distance_m: 25_700, eta_s: 1500 } };
+  return null;
+}
+
 function lastSeen(riderId, now = Date.now()) {
+  if (AROUND) { const a = aroundSeen(riderId, now); if (a) return a; }
   const stop = STOP_AT[riderId];
   const stale = STALE.has(riderId);
   const t = stale ? stop : now;
@@ -1168,6 +1183,13 @@ const MOMENT_KINDS = [
   { kind: 'met_up', riders: [0, 2], value: 40 * 60_000, place: 'Summit Express' },
   { kind: 'milestone', riders: [1], what: 'vertical', value: 1524, place: 'Juniper Bowl' },
 ];
+// Two wrecks (0.9.23) earlier today, as found from the motion files: never a card.
+for (const [i, ago] of [[0, 50 * 60_000], [2, 22 * 60_000]]) {
+  const t = Date.now() - ago;
+  const id = RIDERS[i].id;
+  const pnt = point(id, t);
+  MOMENTS.push({ id: randomUUID(), kind: 'wreck', t, start: t - 10_000, end: t + 20_000, rider_ids: [id], lat: pnt.lat, lon: pnt.lon, place: 'Juniper Bowl', what: null, value: 140, feed: false });
+}
 if (Number(process.env.MOCK_MOMENT_MS)) {
   let k = 0;
   setInterval(() => {

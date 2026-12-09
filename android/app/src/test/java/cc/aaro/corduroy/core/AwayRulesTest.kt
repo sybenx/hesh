@@ -200,4 +200,73 @@ class AwayRulesTest {
         assertNull(Bridge.linkPath("https://evil.example/link/abcdefghijklmnopq"))
         assertNull(Bridge.linkPath(null))
     }
+
+    // ------------------------------------------------------------ around town (0.9.24)
+
+    @Test fun aroundDefaultsAndParsing() {
+        assertEquals(45L, tun.aroundIntervalS)
+        assertEquals(100.0, tun.aroundStillM, 0.0)
+        assertEquals(5L, tun.aroundSettleMin)
+        assertEquals(900L, tun.aroundHeartbeatS)
+        val p = Json.parseTunables(JSONObject("""{"around_interval_s":60,"around_still_m":80,"around_settle_min":3,"around_heartbeat_s":600}"""))
+        assertEquals(60L, p.aroundIntervalS)
+        assertEquals(80.0, p.aroundStillM, 0.0)
+        assertEquals(3L, p.aroundSettleMin)
+        assertEquals(600L, p.aroundHeartbeatS)
+        val s = AwayRules.beginAround(t0, tun).copy(settled = true)
+        assertEquals(s, Json.parseAway(Json.away(s)))
+    }
+
+    @Test fun aroundNeverEndsByItself() {
+        val s = AwayRules.beginAround(t0, tun)
+        assertNull(AwayRules.endBefore(s, t0 + 48 * 3_600_000L, Battery(5, false), tun))
+        // Back at the lodging: still a ping, the dot shows they're back.
+        val lodging = Lodging(45.02, -115.0, "2026-12-09")
+        val step = AwayRules.onLocation(s, at(t0, lat = 45.02, acc = 30.0), t0, ok, tun, left, lodging)
+        assertTrue(step is AwayStep.Ping)
+        // Low battery: no stream, but pings keep coming at the heartbeat.
+        assertFalse(AwayRules.streams(s, Battery(tun.batteryLowPct, false), tun))
+        assertTrue(AwayRules.streams(s, Battery(tun.batteryLowPct, true), tun))
+        val low = AwayRules.onLocation(s, at(t0, lat = 45.02, acc = 30.0), t0, Battery(10, false), tun, left) as AwayStep.Ping
+        assertEquals(tun.aroundHeartbeatS * 1000, low.state.intervalMs)
+    }
+
+    @Test fun aroundSettlesInARoomAndWakesWalkingToTheClubhouse() {
+        var s = AwayRules.beginAround(t0, tun)
+        var now = t0
+        val room = 45.02
+        // Five minutes in the room, wifi jitter of 40 m: moving pace, then settled on the spot.
+        var last: AwayStep.Ping? = null
+        for (i in 0..7) {
+            now = t0 + i * 45_000L
+            val jitter = if (i % 2 == 0) 0.0003 else -0.0003
+            last = AwayRules.onLocation(s, at(now, lat = room + jitter, acc = 40.0), now, ok, tun, left) as AwayStep.Ping
+            s = last.state
+        }
+        assertTrue(s.settled)
+        assertFalse(AwayRules.streams(s, ok, tun))
+        assertEquals(tun.aroundHeartbeatS * 1000, s.intervalMs)
+        assertEquals("the dot stays on the spot", s.spot!!.lat, last!!.at.lat, 0.0)
+        assertEquals(now, last.at.t)
+        // The clubhouse, 250 m away: moving again, at the clubhouse.
+        now += 60_000
+        val walk = AwayRules.onLocation(s, at(now, lat = room + 0.00225, acc = 40.0), now, ok, tun, left) as AwayStep.Ping
+        assertFalse(walk.state.settled)
+        assertEquals(tun.aroundIntervalS * 1000, walk.state.intervalMs)
+        assertEquals(room + 0.00225, walk.at.lat, 1e-9)
+    }
+
+    @Test fun aroundFarOutSendsOnlyDistances() {
+        val s = AwayRules.beginAround(t0, tun)
+        val step = AwayRules.onLocation(s, at(t0, lat = 45.3, acc = 500.0), t0, ok, tun, left)
+        assertTrue(step is AwayStep.Far)
+        assertEquals(tun.awayFarCheckS * 1000, (step as AwayStep.Far).state.intervalMs)
+    }
+
+    @Test fun aroundMeasuresFromTheNearestResort() {
+        val ring = listOf(doubleArrayOf(-116.01, 44.99), doubleArrayOf(-115.99, 44.99), doubleArrayOf(-115.99, 45.01), doubleArrayOf(-116.01, 45.01), doubleArrayOf(-116.01, 44.99))
+        val other = ResortInfo("o", "Other", "America/Boise", "16:00", 0.0, "{}", Area(listOf(listOf(ring))))
+        assertEquals("r", AwayRules.nearest(listOf(other, left), at(t0, lat = 45.03))!!.id)
+        assertEquals("o", AwayRules.nearest(listOf(other, left), at(t0, lat = 45.0, lon = -115.9))!!.id)
+    }
 }
