@@ -34,6 +34,7 @@ import { Filing } from './filing.js';
 import { LiveMatcher } from './live.js';
 import { Links } from './link.js';
 import { MotionFiles } from './motion.js';
+import { WreckScanner } from './wrecks.js';
 import { Notes } from './notes.js';
 
 export interface Ctx {
@@ -48,6 +49,8 @@ export interface Ctx {
   media: MediaService;
   /** Raw motion files (0.9.16). */
   motion: MotionFiles;
+  /** Reads finished motion files for wrecks (0.9.23). */
+  wrecks: WreckScanner;
   messages: Messages;
   /** "Did something new" (0.9.20). */
   notes: Notes;
@@ -169,6 +172,17 @@ export function createContext(cfg: Config, log: { error: (o: object, m: string) 
   const media = new MediaService(db, store, seq, hub, secret, join(cfg.dataDir, 'media'), filing);
   media.minFreeBytes = cfg.minFreeBytes;
   const motion = new MotionFiles(cfg.dataDir, { dayMaxBytes: cfg.motionDayMaxBytes, maxBytes: cfg.motionMaxBytes, minFreeBytes: cfg.motionMinFreeBytes });
+  // A finished motion file may hold a wreck: its days' moments are found again and open maps fetch them.
+  const wrecks = new WreckScanner(db, motion.root, log);
+  wrecks.onDays = (days) => {
+    for (const d of days) {
+      const trip = store.getTrip(d.tripId);
+      if (!trip) continue;
+      processor.moments?.refresh(d.tripId, d.day);
+      hub.broadcast(trip.group_id, { type: 'day_updated', trip_id: d.tripId, date: d.day, rider_id: d.riderId });
+    }
+  };
+  motion.onFiled = (d) => wrecks.scan(d);
   const messages = new Messages(db, store, seq, hub, filing);
   const notes = new Notes(db, store, hub, filing);
   const statuses = new StatusStore(db);
@@ -183,7 +197,7 @@ export function createContext(cfg: Config, log: { error: (o: object, m: string) 
       log.error({ err, resort: resort.id }, 'status links failed');
     }
   };
-  return { cfg, db, store, seq, hub, processor, ingest, secret, media, motion, messages, notes, filing, statuses, push: undefined as unknown as Push };
+  return { cfg, db, store, seq, hub, processor, ingest, secret, media, motion, wrecks, messages, notes, filing, statuses, push: undefined as unknown as Push };
 }
 
 export interface BuildOptions {

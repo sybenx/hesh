@@ -1168,6 +1168,13 @@ const MOMENT_KINDS = [
   { kind: 'met_up', riders: [0, 2], value: 40 * 60_000, place: 'Summit Express' },
   { kind: 'milestone', riders: [1], what: 'vertical', value: 1524, place: 'Juniper Bowl' },
 ];
+// Two wrecks (0.9.23) earlier today, as found from the motion files: never a card.
+for (const [i, ago] of [[0, 50 * 60_000], [2, 22 * 60_000]]) {
+  const t = Date.now() - ago;
+  const id = RIDERS[i].id;
+  const pnt = point(id, t);
+  MOMENTS.push({ id: randomUUID(), kind: 'wreck', t, start: t - 10_000, end: t + 20_000, rider_ids: [id], lat: pnt.lat, lon: pnt.lon, place: 'Juniper Bowl', what: null, value: 140, feed: false });
+}
 if (Number(process.env.MOCK_MOMENT_MS)) {
   let k = 0;
   setInterval(() => {

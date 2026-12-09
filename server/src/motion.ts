@@ -93,6 +93,8 @@ export class MotionFiles {
   /** Bytes of finished files, worked out on first use. */
   private total: number | null = null;
   private readmeWritten = false;
+  /** Called once a file is complete and filed (wrecks, 0.9.23). */
+  onFiled?: (d: Declared) => void;
   /** Free bytes where the files go (replaced in tests). */
   freeBytes: () => number;
 
@@ -235,6 +237,7 @@ export class MotionFiles {
     rmSync(this.pendingPath(id), { force: true });
     this.total = this.totalBytes() + d.bytes;
     this.writeReadme();
+    this.onFiled?.(d);
     return this.status(d, true);
   }
 
@@ -280,6 +283,8 @@ export const MOTION_README = `# Raw motion files
 What each phone's accelerometer, gyroscope and barometer saw while it was
 recording a ski day (Riding, and not in battery saver), so the data can be
 studied later: wrecks, landings, turns. Contract 0.9.16, \`POST /api/motion\`.
+The server reads each finished file for hard jolts (contract 0.9.23), which
+show on the map as wrecks when the rider stopped right after.
 
 Layout: \`<rider name>/<device id>/<date>/<start>_<id8>.hmot.gz\`. \`<date>\` is
 the resort's local date; \`<start>\` is when the file begins, in UTC
