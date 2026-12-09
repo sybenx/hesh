@@ -282,6 +282,7 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
                 prefs.autoTrack = on
                 DebugLog.log("Track automatically ${if (on) "on" else "off"}")
                 AutoTrack.sync(app)
+                cc.aaro.corduroy.tracker.Around.ensure(app, "Track automatically ${if (on) "on" else "off"}")
             }
 
             override fun setCellUpload(on: Boolean) {

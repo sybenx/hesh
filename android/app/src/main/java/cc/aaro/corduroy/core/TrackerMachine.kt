@@ -65,8 +65,11 @@ interface TrackerPorts {
      */
     fun awayBegin(endsAt: Long, left: ResortInfo?) {}
 
-    /** Away ends: by the rider ([lastPing] true: one ping without `away`), or silently as a session rides again. */
-    fun awayEnd(lastPing: Boolean) {}
+    /**
+     * Away ends: by the rider ([lastPing] true: one ping without `away`), or silently as a session
+     * rides again ([riding]; around town, 0.9.23, ends only then).
+     */
+    fun awayEnd(lastPing: Boolean, riding: Boolean = false) {}
 
     /** Lodging (0.9.4): the saved one, if any. */
     fun lodging(): Lodging? = null
@@ -441,7 +444,7 @@ class TrackerMachine(
         val okDate = batteryOkAcross(prev.batteryOkDate, riderDate(now), resortDate(r, now) ?: plan.skiDay.toString())
         resort = r
         ports.saveResort(r)
-        ports.awayEnd(lastPing = false)
+        ports.awayEnd(lastPing = false, riding = true)
         ports.lodging()?.takeIf { !it.rode }?.let { ports.saveLodging(it.copy(rode = true)) }
         val good = isGood(fix)
         val past = r.pastEdgeM(fix.lat, fix.lon) ?: Double.MAX_VALUE

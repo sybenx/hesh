@@ -557,6 +557,8 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
         media.stop()
         if (ridingLock.isHeld) ridingLock.release()
         Alarms.set(this, null)
+        // Around town (0.9.23): the group keeps seeing where they are.
+        Around.ensure(this, "tracker off")
         Uploads.kickPoints(this)
         Uploads.kickEvents(this)
         Uploads.kickMedia(this)
@@ -920,7 +922,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
 
     override fun awayBegin(endsAt: Long, left: cc.aaro.corduroy.core.ResortInfo?) = Away.begin(this, endsAt, left)
 
-    override fun awayEnd(lastPing: Boolean) = Away.end(this, lastPing, if (lastPing) "stopped by the rider" else "riding again")
+    override fun awayEnd(lastPing: Boolean, riding: Boolean) = Away.end(this, lastPing, if (riding) "riding again" else "stopped by the rider", riding = riding)
 
     override fun finished() {
         main.post { finishNow() }
@@ -1040,7 +1042,8 @@ class BootReceiver : BroadcastReceiver() {
         // Android drops geofences at reboot: put them back (contract 0.8.6).
         AutoTrack.sync(context)
         AutoCheckRunner.schedule(context)
-        if (Away.state(context) != null && !s.state.running) AwayService.start(context)
+        if (Away.state(context)?.around == true || Around.on(context)) Around.ensure(context, "phone started")
+        else if (Away.state(context) != null && !s.state.running) AwayService.start(context)
         if (!s.state.running) return
         TrackerService.sendFromBackground(context, TrackerService.ACTION_RESUME)
     }

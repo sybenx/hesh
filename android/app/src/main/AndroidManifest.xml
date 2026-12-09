@@ -96,6 +96,14 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- Around town (contract 0.9.23): the heartbeat and the settled spot's geofence. -->
+        <receiver
+            android:name=".tracker.AroundAlarmReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".tracker.AroundFenceReceiver"
+            android:exported="false" />
+
         <!-- Auto start (contract 0.8.6): resort geofences. -->
         <receiver
             android:name=".tracker.GeofenceReceiver"

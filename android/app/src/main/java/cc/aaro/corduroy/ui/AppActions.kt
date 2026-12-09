@@ -71,6 +71,7 @@ fun leaveGroup(context: Context, prefs: Prefs) {
     DebugLog.log("Signing out on this phone")
     val app = context.applicationContext
     Thread { runCatching { TrackDb.get(app).clearAllTables() } }.start()
+    cc.aaro.corduroy.tracker.Away.drop(app, "signed out")
     prefs.forget()
     StatusHub.session.value = null
     StatusHub.refusal.value = null

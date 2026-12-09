@@ -108,7 +108,7 @@ class FakePorts : TrackerPorts {
         awayBegins += endsAt
         awayLeft = left
     }
-    override fun awayEnd(lastPing: Boolean) {
+    override fun awayEnd(lastPing: Boolean, riding: Boolean) {
         awayEnds += lastPing
     }
     override fun log(msg: String) {

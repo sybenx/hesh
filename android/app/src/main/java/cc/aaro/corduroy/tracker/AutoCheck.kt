@@ -62,6 +62,7 @@ object AutoCheckRunner {
         thread(name = "auto-check") {
             try {
                 kotlinx.coroutines.runBlocking { run(app, foreground = true) }
+                Around.ensure(app, "app opened")
             } catch (e: Exception) {
                 DebugLog.log("Auto check failed: ${e.javaClass.simpleName} ${e.message}")
             } finally {
@@ -225,6 +226,7 @@ class AutoCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
         DebugLog.init(c)
         runCatching { AutoCheckRunner.run(c, foreground = false) }
             .onFailure { DebugLog.log("Auto check failed: ${it.javaClass.simpleName} ${it.message}") }
+        runCatching { Around.ensure(c, "15-minute check") }
         DeviceLogSender.sendIfDue(c)
         return Result.success()
     }
