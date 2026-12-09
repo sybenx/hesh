@@ -216,20 +216,20 @@ try {
       ok(await page.locator('.bottom .strip .chip').count() > 0, 'signed in, another day: the rider strip shows');
       ok(await page.locator('.bottom .tl-ends').count() === 1, 'the day slider shows its start and end');
       await shot('member-yesterday', 600);
-      // A slide only moves the time: the card keeps its size and the knob stays under the finger.
+      // Sliding back opens the history: the card grows upward, so the knob stays under the finger.
       const bar = await page.locator('.day-slider').boundingBox();
       const y = bar.y + 21;
       await page.mouse.move(bar.x + bar.width * 0.9, y);
       await page.mouse.down();
       await page.mouse.move(bar.x + bar.width * 0.4, y, { steps: 8 });
-      await page.mouse.up();
       await page.waitForTimeout(400);
       const knob = await page.locator('.day-slider .slider-thumb').boundingBox();
-      ok(await page.locator('.tl.is-open').count() === 0, 'sliding the day slider leaves the history closed');
-      ok(Math.abs(knob.x + knob.width / 2 - (bar.x + bar.width * 0.4)) < 6, 'the knob stays where the finger let go');
-      await page.locator('.day-slider').click();
+      ok(await page.locator('.tl.is-open .ev-row').count() > 0, 'sliding the day slider back opens the history');
+      ok(knob && Math.abs(knob.x + knob.width / 2 - (bar.x + bar.width * 0.4)) < 6 && Math.abs(knob.y + knob.height / 2 - y) < 24, 'the knob stays under the finger as the history opens');
+      await page.mouse.up();
       await page.waitForTimeout(500);
-      ok(await page.locator('.bottom .strip .chip').count() > 0 && await page.locator('.tl.is-open .ev-row').count() > 0, 'with the history open, the rider strip still shows');
+      ok(await page.locator('.tl.is-open .ev-row').count() > 0 && await page.locator('.day-slider').isHidden(), 'once the finger lifts, the rows carry the day');
+      ok(await page.locator('.bottom .strip .chip').count() > 0, 'with the history open, the rider strip still shows');
       await shot('member-history', 400);
     });
   }

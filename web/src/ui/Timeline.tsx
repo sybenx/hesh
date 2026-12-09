@@ -4,9 +4,10 @@
 // At rest (the Dec 6 layout, and it stays): Play, the time and LIVE on one
 // line, the whole day as one slider with a dot for each photo and message,
 // its start and end under it, and the rider strip under the card's timeline
-// (BottomCard.tsx). Sliding the day slider only moves the time, so the card
-// keeps its size and the slider stays under the finger; a tap (which keeps the
-// time) opens the history over it:
+// (BottomCard.tsx). Sliding the day slider back, or a tap on it (which keeps
+// the time), opens the history over it. The card grows upward, so the slider
+// stays under the finger; once the finger lifts, the rows carry the day and
+// the day slider steps aside:
 // - the fine slider: one piece of the day at a time (a run, a lift ride, a
 //   walk, a stop or a break, or the moments between two of them), so a
 //   finger's width is seconds. Pushing on past either end moves to the next
@@ -234,7 +235,7 @@ function HistorySlider({ lo, hi, T, live, onSet }: { lo: number; hi: number; T: 
       if (dx < SLIDE_PX) return;
       d.moved = true;
       setDrag(true);
-      update({ playing: false });
+      update({ playing: false, history: true });
     }
     onSet(timeAt(e.clientX));
   };
@@ -672,8 +673,8 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
           ? <HistorySlider lo={lo} hi={hi} T={T} live={live} onSet={one ? putOne : put} />
           : <div class="tl-day-fill" />}
       </div>
-      {/* With the history open, its rows carry the hours. */}
-      {!open && <div class="tl-ends" key="ends"><span>{fmt.clock(lo)}</span><span>{today ? 'Now' : fmt.clock(hi)}</span></div>}
+      {/* With the history open its rows carry the hours (CSS hides these once the finger lifts). */}
+      <div class="tl-ends" key="ends"><span>{fmt.clock(lo)}</span><span>{today ? 'Now' : fmt.clock(hi)}</span></div>
     </div>
   );
 }

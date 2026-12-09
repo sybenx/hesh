@@ -892,7 +892,6 @@ button.ev-who:active { background: var(--press); }
 /* The day slider, full width at rest; with the history open it lines up under everyone's rows (.ev's --ev-label). */
 .tl-day { display: flex; align-items: center; margin: 4px 0 4px; }
 .tl-day .slider, .tl-day-fill { flex: 1; min-width: 0; margin: 0; }
-.tl.is-open .tl-day { padding-left: 64px; }
 .dot-mark { position: absolute; top: 3px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--c); }
 .dot-mark.is-media { border-radius: 2px; }
 .day-slider::before { bottom: -4px; }
@@ -913,8 +912,9 @@ button.ev-who:active { background: var(--press); }
 .tl .ev-mark { top: 0; }
 .tl .ev.is-bare .ev-row { height: 20px; }
 .tl .ev.is-bare .ev-track .dp { top: 10px; }
-/* With the history open the rows carry the whole day (slide along them); the day slider steps aside. */
-.tl.is-open .tl-day { display: none; }
+/* With the history open the rows carry the whole day (slide along them); the day slider steps aside,
+   once the finger that opened it by sliding back has let go. */
+.tl.is-open:not(:has(.day-slider.is-drag)) .tl-day, .tl.is-open:not(:has(.day-slider.is-drag)) .tl-ends { display: none; }
 .tl .ev-scroll::-webkit-scrollbar { display: none; }
 .ev-scroll.can-slide { touch-action: pan-y; }
 /* One person: their row, bigger. */
