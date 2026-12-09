@@ -21,9 +21,14 @@ export type MomentTunables = Required<Pick<Tunables,
   | 'moment_gap_s' | 'moment_live_s' | 'moment_air_min_ms' | 'moment_after_runs' | 'moment_speed_gain_mps'
   | 'moment_made_it_down_m' | 'moment_made_it_down_max_mps' | 'moment_together_m' | 'moment_together_lag_s'
   | 'moment_wait_min_s' | 'moment_meet_m' | 'moment_apart_m' | 'moment_apart_min'
-  | 'moment_vertical_step_m' | 'moment_runs_step' | 'moment_days_step'>>;
+  | 'moment_vertical_step_m' | 'moment_runs_step' | 'moment_days_step'
+  | 'moment_wreck_hit_mps2' | 'moment_wreck_from_mps' | 'moment_wreck_stop_mps'>>;
 
-export interface MSeg { type: string; start: number; end: number; name: string | null; difficulty: string | null; vertical_m: number; top_speed_mps: number }
+export interface MSeg {
+  type: string; start: number; end: number; name: string | null; difficulty: string | null; vertical_m: number; top_speed_mps: number;
+  /** a run's trails in order, as stored (JSON, 0.9.17); null when unknown */
+  trails?: string | null;
+}
 export interface MTrack { t: number[]; lat: number[]; lon: number[]; spd: Array<number | null> }
 
 /** One rider's day, as detection needs it. */
@@ -32,6 +37,8 @@ export interface MomentRider {
   /** in time order */
   segments: MSeg[];
   jumps: Array<{ t: number; airtime_ms: number }>;
+  /** hard jolts from the raw motion files (0.9.23), in time order; m/s² */
+  jolts?: Array<{ t: number; peak: number }>;
   /** merged track, in time order */
   track: MTrack;
   /** run difficulties ridden on earlier days */
@@ -62,6 +69,14 @@ const TOGETHER_SHARE = 0.6;
 /** Met up: positions every this often; a gap in a track longer than this leaves its position unknown. */
 const MEET_STEP_MS = 15_000;
 const POS_GAP_MS = 120_000;
+/** Wrecks (0.9.23): jolts this close together are one; going this fast in the window before; stopped from/to this long after. */
+const WRECK_JOIN_MS = 8_000;
+const WRECK_BEFORE_MS = 8_000;
+const WRECK_STOP_FROM_MS = 3_000;
+const WRECK_STOP_TO_MS = 10_000;
+/** A wreck replays a little before and after it. */
+const WRECK_REPLAY_BEFORE_MS = 10_000;
+const WRECK_REPLAY_AFTER_MS = 20_000;
 /** Same moment again on reprocessing, or the same moment for riders together: this close in time. */
 const SAME_MS = 90_000;
 
@@ -77,6 +92,7 @@ export function findMoments(riders: MomentRider[], tun: MomentTunables, now: num
     out.push(...firsts(r, runs, tun));
     out.push(...madeItDown(r, runs, tun));
     out.push(...milestones(r, runs, tun));
+    out.push(...wrecks(r, tun));
   }
   const pairs = togetherPairs(riders, runsOf, tun);
   out.push(...together(pairs));
@@ -115,6 +131,52 @@ function airs(r: MomentRider, tun: MomentTunables): MomentDraft[] {
     const run = at ?? r.segments.find((s) => s.type === 'run' && j.t >= s.start - P.AIR_SLACK_MS && j.t <= s.end + P.AIR_SLACK_MS);
     if (!run) continue;
     out.push(draft('air', [r.id], j.t, Math.max(run.start, j.t - AIR_BEFORE_MS), Math.min(Math.max(run.end, j.t), j.t + AIR_AFTER_MS), run.name, null, Math.round(j.airtime_ms)));
+  }
+  return out;
+}
+
+/**
+ * A hard jolt while moving, and then stopped: a fall. Jolts less than
+ * WRECK_JOIN_MS apart are one (going down, then struggling up), timed by the
+ * first and sized by the hardest. Speeds come from the track; without fixes
+ * before and after there is no telling, so no wreck. Never on a lift.
+ */
+function wrecks(r: MomentRider, tun: MomentTunables): MomentDraft[] {
+  const out: MomentDraft[] = [];
+  const hits = (r.jolts ?? []).filter((j) => j.peak >= tun.moment_wreck_hit_mps2);
+  const groups: Array<{ t: number; last: number; peak: number }> = [];
+  for (const j of hits) {
+    const g = groups[groups.length - 1];
+    if (g && j.t - g.last < WRECK_JOIN_MS) { g.last = j.t; g.peak = Math.max(g.peak, j.peak); } else groups.push({ t: j.t, last: j.t, peak: j.peak });
+  }
+  for (const g of groups) {
+    const before = speeds(r.track, g.t - WRECK_BEFORE_MS, g.t);
+    const after = speeds(r.track, g.t + WRECK_STOP_FROM_MS, g.t + WRECK_STOP_TO_MS);
+    if (!before.length || !after.length) continue;
+    if (Math.max(...before) < tun.moment_wreck_from_mps || Math.max(...after) >= tun.moment_wreck_stop_mps) continue;
+    const at = r.segments.find((s) => g.t >= s.start && g.t <= s.end);
+    if (at?.type === 'lift') continue;
+    const run = at?.type === 'run' ? at : r.segments.find((s) => s.type === 'run' && g.t >= s.start - 60_000 && g.t <= s.end + 60_000);
+    out.push(draft('wreck', [r.id], g.t, g.t - WRECK_REPLAY_BEFORE_MS, g.t + WRECK_REPLAY_AFTER_MS, run ? trailAt(run, g.t) : null, null, Math.round(g.peak * 10) / 10));
+  }
+  return out;
+}
+
+/** The trail a run was on at t (its last one started by then), else the run's name. */
+function trailAt(run: MSeg, t: number): string | null {
+  let list: Array<{ name?: string | null; start?: number }> = [];
+  try { list = run.trails ? JSON.parse(run.trails) : []; } catch { /* the run's name will do */ }
+  let name: string | null = null;
+  for (const tr of list) if (typeof tr.start === 'number' && tr.start <= t && tr.name) name = tr.name;
+  return name ?? list.find((tr) => tr.name)?.name ?? run.name;
+}
+
+/** The track's speeds between t0 and t1. */
+function speeds(tr: MTrack, t0: number, t1: number): number[] {
+  const out: number[] = [];
+  for (let i = lowerBound(tr.t, t0); i < tr.t.length && tr.t[i] <= t1; i++) {
+    const v = tr.spd[i];
+    if (v !== null && v !== undefined) out.push(v);
   }
   return out;
 }
@@ -495,8 +557,9 @@ export class Moments {
 
   private load(tripId: string, day: string): MomentRider[] {
     const ids = (this.db.prepare('SELECT DISTINCT rider_id FROM segments WHERE trip_id = ? AND day = ?').all(tripId, day) as Array<{ rider_id: string }>).map((r) => r.rider_id);
-    const segQ = this.db.prepare('SELECT type, start, "end", name, difficulty, vertical_m, top_speed_mps FROM segments WHERE trip_id = ? AND day = ? AND rider_id = ? ORDER BY idx');
+    const segQ = this.db.prepare('SELECT type, start, "end", name, difficulty, vertical_m, top_speed_mps, trails FROM segments WHERE trip_id = ? AND day = ? AND rider_id = ? ORDER BY idx');
     const jumpQ = this.db.prepare(`SELECT t, airtime_ms FROM events WHERE trip_id = ? AND day = ? AND rider_id = ? AND type = 'jump' AND airtime_ms IS NOT NULL ORDER BY t`);
+    const joltQ = this.db.prepare('SELECT t, MAX(peak) AS peak FROM motion_jolts WHERE rider_id = ? AND t BETWEEN ? AND ? GROUP BY t ORDER BY t');
     const ptQ = this.db.prepare('SELECT t, lat, lon, spd FROM points WHERE trip_id = ? AND day = ? AND rider_id = ? AND merged = 1 ORDER BY t, src');
     const diffQ = this.db.prepare(`SELECT DISTINCT difficulty FROM segments WHERE rider_id = ? AND type = 'run' AND difficulty IS NOT NULL AND day < ?`);
     const priorQ = this.db.prepare(`SELECT COUNT(*) AS runs, COUNT(DISTINCT trip_id || day) AS days FROM segments WHERE rider_id = ? AND type = 'run' AND day < ?`);
@@ -508,10 +571,13 @@ export class Moments {
         track.t.push(p.t); track.lat.push(p.lat); track.lon.push(p.lon); track.spd.push(p.spd);
       }
       const prior = priorQ.get(id, day) as { runs: number; days: number };
+      const n = track.t.length;
+      const jolts = n ? joltQ.all(id, track.t[0], track.t[n - 1]) as Array<{ t: number; peak: number }> : [];
       return {
         id,
         segments: segQ.all(tripId, day, id) as MSeg[],
         jumps: jumpQ.all(tripId, day, id) as Array<{ t: number; airtime_ms: number }>,
+        jolts,
         track,
         priorDifficulties: (diffQ.all(id, day) as Array<{ difficulty: string }>).map((r) => r.difficulty),
         priorRuns: prior.runs,

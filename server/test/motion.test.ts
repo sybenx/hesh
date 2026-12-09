@@ -189,4 +189,27 @@ describe('raw motion files (0.9.16)', () => {
     t.ctx.motion.sweep();
     expect(readdirSync(incoming)).toEqual([]);
   });
+
+  it('reads each finished file for hard jolts (wrecks, 0.9.23), and catches up on files sent before', async () => {
+    const a = await join(t, 'Ann', DEFAULT_PALETTE[0]!);
+    // 1 g at rest, then 12 g at +2 s and 8 g 0.5 s later (one jolt), and 6 g at +5 s (another).
+    const head = Buffer.from(JSON.stringify({ format: 'hesh-motion', version: 1, t0: START, accel: { hz: 50, scale: 0.01 }, records: { 1: 11 } }));
+    const rec = (ms: number, z: number) => { const r = Buffer.alloc(11); r.writeUInt8(1, 0); r.writeInt32LE(ms * 10, 1); r.writeInt16LE(z, 9); return r; };
+    const body = [rec(0, 981), rec(2000, 11772), rec(2500, 7848), rec(5000, 5886), rec(6000, 981)];
+    const pre = Buffer.concat([Buffer.from('HESHMOT1'), Buffer.alloc(4), head]);
+    pre.writeUInt32LE(head.length, 8);
+    // Two gzip members, as the phones write them.
+    const file = Buffer.concat([gzipSync(Buffer.concat([pre, ...body.slice(0, 2)])), gzipSync(Buffer.concat(body.slice(2)))]);
+    const id = randomUUID();
+    await declare(a.auth, { id, start: START, bytes: file.length, sha256: sha(file), resort_id: t.resort.id });
+    expect((await patch(a.auth, id, 0, file)).statusCode).toBe(200);
+    const jolts = () => t.ctx.db.prepare('SELECT t, peak FROM motion_jolts WHERE rider_id = ? ORDER BY t').all(a.rider.id);
+    expect(jolts()).toEqual([{ t: START + 2000, peak: 117.7 }, { t: START + 5000, peak: 58.9 }]);
+    // A file sent before wrecks were looked for is read on the next start, once.
+    t.ctx.db.prepare('DELETE FROM motion_jolts').run();
+    t.ctx.db.prepare('DELETE FROM motion_scans').run();
+    expect(await t.ctx.wrecks.catchUp()).toBe(1);
+    expect(jolts()).toHaveLength(2);
+    expect(await t.ctx.wrecks.catchUp()).toBe(0);
+  });
 });
