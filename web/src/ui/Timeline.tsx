@@ -65,7 +65,8 @@ function canGoLive() {
 
 /** Back to live: the day the map opens on, at now, the history folded. */
 function backToLive() {
-  update({ playing: false, history: false });
+  // One rider's day open: back to everyone too, so the card folds rather than opening their card.
+  update({ playing: false, history: false, selected: null, following: false, followIds: [], followAuto: false });
   goLive();
 }
 
