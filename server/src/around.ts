@@ -1,4 +1,4 @@
-// Around town (contract 0.9.23): how far from the mountain an `away`
+// Around town (contract 0.9.24): how far from the mountain an `away`
 // position is, and which town it is in, from each resort's town map.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';

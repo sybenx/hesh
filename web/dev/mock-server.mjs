@@ -242,7 +242,7 @@ function battery(riderId, t) {
   return Math.max(1, Math.round(base - ((t - dayStart) / 3600_000) * 6));
 }
 
-// MOCK_AROUND=1 (contract 0.9.23): three riders off the mountain, around town.
+// MOCK_AROUND=1 (contract 0.9.24): three riders off the mountain, around town.
 const AROUND = process.env.MOCK_AROUND === '1';
 function aroundSeen(riderId, now) {
   const k = RIDERS.findIndex((r) => r.id === riderId);
@@ -1183,6 +1183,13 @@ const MOMENT_KINDS = [
   { kind: 'met_up', riders: [0, 2], value: 40 * 60_000, place: 'Summit Express' },
   { kind: 'milestone', riders: [1], what: 'vertical', value: 1524, place: 'Juniper Bowl' },
 ];
+// Two wrecks (0.9.23) earlier today, as found from the motion files: never a card.
+for (const [i, ago] of [[0, 50 * 60_000], [2, 22 * 60_000]]) {
+  const t = Date.now() - ago;
+  const id = RIDERS[i].id;
+  const pnt = point(id, t);
+  MOMENTS.push({ id: randomUUID(), kind: 'wreck', t, start: t - 10_000, end: t + 20_000, rider_ids: [id], lat: pnt.lat, lon: pnt.lon, place: 'Juniper Bowl', what: null, value: 140, feed: false });
+}
 if (Number(process.env.MOCK_MOMENT_MS)) {
   let k = 0;
   setInterval(() => {

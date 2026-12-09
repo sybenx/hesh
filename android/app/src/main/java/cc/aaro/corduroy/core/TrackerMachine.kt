@@ -67,7 +67,7 @@ interface TrackerPorts {
 
     /**
      * Away ends: by the rider ([lastPing] true: one ping without `away`), or silently as a session
-     * rides again ([riding]; around town, 0.9.23, ends only then).
+     * rides again ([riding]; around town, 0.9.24, ends only then).
      */
     fun awayEnd(lastPing: Boolean, riding: Boolean = false) {}
 

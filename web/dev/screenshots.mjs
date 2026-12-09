@@ -133,7 +133,7 @@ try {
     });
   }
 
-  // Around town (contract 0.9.23): a dot close by, a town's name, how far away.
+  // Around town (contract 0.9.24): a dot close by, a town's name, how far away.
   if (want('around')) {
     stopMock();
     await startMock('full', { MOCK_AROUND: '1' });
@@ -186,6 +186,28 @@ try {
     });
     stopMock();
     await startMock('full');
+  }
+
+  if (want('wrecks')) {
+    // Wrecks (0.9.23): a pin where each happened and a burst on the day slider, like photos; a tap plays it.
+    await session('phone', PHONE, '/', async (page, shot) => {
+      await page.waitForTimeout(1500);
+      ok(await page.locator('.wpin').count() === 2, `a pin for each wreck so far (${await page.locator('.wpin').count()})`);
+      ok(await page.locator('.dot-mark.is-wreck').count() === 2, 'a burst on the day slider for each wreck');
+      ok(await page.locator('.strip .chip').count() > 0, 'the rider strip still shows');
+      ok((await page.locator('.wpin').first().getAttribute('aria-label') ?? '').startsWith('Wreck: '), 'a wreck pin says whose wreck and when');
+      await shot('wrecks', 600);
+      // The pin itself (one can sit under its rider's dot, like a photo's).
+      await page.evaluate(() => document.querySelector('.wpin').click());
+      await page.waitForTimeout(400);
+      const st = await page.evaluate(() => ({ t: window.corduroyStore.state.viewTime, playing: window.corduroyStore.state.playing, starts: window.corduroyStore.state.moments.filter((x) => x.kind === 'wreck').map((x) => x.start) }));
+      ok(st.playing && st.starts.some((t0) => st.t !== null && st.t >= t0 && st.t < t0 + 15_000), `tapping a wreck pin plays it from just before (${st.t}, ${st.starts})`);
+      // Its pin shows once the replay reaches the moment it happened.
+      const shown = await page.waitForFunction(() => document.querySelectorAll('.wpin').length >= 1, null, { timeout: 15_000 }).then(() => true, () => false);
+      ok(shown, 'the wreck pin appears as the replay reaches it');
+      ok(await page.evaluate(() => { const s = window.corduroyStore.state; return s.following && s.followIds.length === 1 && s.moments.some((x) => x.kind === 'wreck' && x.rider_ids[0] === s.followIds[0]); }), 'the camera follows whoever went down');
+      await shot('wreck-playing', 300);
+    });
   }
 
   if (want('replay')) {

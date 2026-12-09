@@ -53,7 +53,7 @@ export interface LastSeenRow {
   /** Contract 0.9.4: recent `far` reports (JSON array, newest last), and when back at the lodging. */
   far?: string | null;
   back_at?: number | null;
-  /** Contract 0.9.23: LastSeen.place (JSON) while `away` is past around_dot_m. */
+  /** Contract 0.9.24: LastSeen.place (JSON) while `away` is past around_dot_m. */
   place?: string | null;
   /** When the rider entered `state`; kept across pings in the same state. */
   state_since: number | null;
@@ -324,14 +324,14 @@ export class Ingest {
     let away = prev?.away ?? null;
     let awayAt = prev?.away_at ?? null;
     let place = prev?.place ?? null;
-    // Around town (0.9.23): any stop, not only leaving the ski area.
+    // Around town (0.9.24): any stop, not only leaving the ski area.
     const awayAllowed = !ping.fix && (ping.state === 'waiting' || ping.state === 'stopped');
     const tunAway = this.store.tunables(group);
     const awayMaxAcc = tunAway.away_max_accuracy_m ?? (TUNABLE_DEFAULTS.away_max_accuracy_m as number);
     if (ping.away && awayAllowed && validTime(ping.away.t, now) && !(ping.away.acc !== undefined && ping.away.acc > awayMaxAcc)) {
       away = JSON.stringify(ping.away);
       awayAt = now;
-      // Past around_dot_m (0.9.23): the group sees the town's name, not the dot.
+      // Past around_dot_m (0.9.24): the group sees the town's name, not the dot.
       const dotM = tunAway.around_dot_m ?? (TUNABLE_DEFAULTS.around_dot_m as number);
       const w = this.around?.where(ping.away.lon, ping.away.lat, tunAway.around_place_m ?? (TUNABLE_DEFAULTS.around_place_m as number)) ?? null;
       place = w && w.resortM > dotM ? JSON.stringify(nearPlace(w, ping.away.t)) : null;
@@ -675,7 +675,7 @@ export function headingOf(far: FarReport[], state: TrackerState): Heading | null
   const change = last.resort_m - first.resort_m;
   if (far.length > 1 && Math.abs(change) >= HEADING_MIN_CHANGE_M) direction = change < 0 ? 'toward' : 'back';
   const out: Heading = { direction, resort_id: last.resort_id, t: last.t };
-  // "25 km away" (0.9.23): to the lodging when heading back to it, else to the resort.
+  // "25 km away" (0.9.24): to the lodging when heading back to it, else to the resort.
   out.distance_m = Math.round(direction === 'back' && last.lodging_m !== undefined ? last.lodging_m : last.resort_m);
   const dt = (last.t - first.t) / 1000;
   if (far.length > 1 && dt > 0) {
@@ -725,7 +725,7 @@ export function lastSeenView(row: LastSeenRow, tun: StaleTunables, now = Date.no
   if (members && row.away && row.away_at !== null && row.away_at !== undefined) {
     const hideMs = (tun.away_hide_after_s ?? (TUNABLE_DEFAULTS.away_hide_after_s as number)) * 1000;
     if (now - row.away_at < hideMs) {
-      // Around town (0.9.23): past around_dot_m, the town's name instead of the dot.
+      // Around town (0.9.24): past around_dot_m, the town's name instead of the dot.
       if (row.place) out.place = JSON.parse(row.place) as NearPlace;
       else out.away = JSON.parse(row.away) as Point;
     }

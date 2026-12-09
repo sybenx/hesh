@@ -133,7 +133,7 @@ data class Tunables(
     val awayRoadSpeedMps: Double = 20.0,
     /** Away: within this far past boundary plus buffer, always the fast pace, km. */
     val awayNearKm: Double = 3.0,
-    /** Around town (0.9.23): one location and ping this often while moving in the near zone, s. */
+    /** Around town (0.9.24): one location and ping this often while moving in the near zone, s. */
     val aroundIntervalS: Long = 45,
     /** Around town: staying within this distance of one spot... m. */
     val aroundStillM: Double = 100.0,

@@ -113,7 +113,7 @@ final class TrackerController: NSObject, ObservableObject {
 
     // Timers and bookkeeping
     private var wakeTimer: Timer?
-    /// Around town (0.9.23): checks for a due heartbeat while the location stream is quiet.
+    /// Around town (0.9.24): checks for a due heartbeat while the location stream is quiet.
     private var aroundTimer: Timer?
     private var lastTickAt: Int64?
     private var lastWatchdogArm = Date.distantPast
@@ -631,7 +631,7 @@ final class TrackerController: NSObject, ObservableObject {
             }
         }
         awayStep(nil)
-        // Around town (0.9.23): starts again once the tracker stops riding.
+        // Around town (0.9.24): starts again once the tracker stops riding.
         if !machine.isTracking, away?.isAround != true, aroundAllowed { ensureAround("not riding") }
         saveLodging()
         applyHardware()
@@ -849,7 +849,7 @@ final class TrackerController: NSObject, ObservableObject {
         // On open road the pace is slower, so locations are needed less often too.
         // Far zone (0.9.4): distances only, so a rough 1 km location every km or so is plenty.
         let awayFar = awayOnly && away?.far == true
-        // Around town (0.9.23): settled, only a move past around_still_m wakes the app; low battery, cell only.
+        // Around town (0.9.24): settled, only a move past around_still_m wakes the app; low battery, cell only.
         let aroundLow = awayOnly && away?.isAround == true && machine.tunables.map { AwayRules.lowBattery(awayContext, $0) } == true
         let settled = awayOnly && away?.isSettled == true
         let filter: CLLocationDistance = awayOnly
@@ -1161,7 +1161,7 @@ final class TrackerController: NSObject, ObservableObject {
         saveLodging()
     }
 
-    // MARK: - Around town (0.9.23)
+    // MARK: - Around town (0.9.24)
 
     /// Joined, "Track automatically" on, and location allowed (While Using is enough: the app keeps
     /// its location session, and with Always iOS also brings it back after a restart).

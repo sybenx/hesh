@@ -312,7 +312,7 @@ final class AwayTests: XCTestCase {
         XCTAssertTrue(s.contains("\"away\""))
     }
 
-    // MARK: - Around town (0.9.23)
+    // MARK: - Around town (0.9.24)
 
     func aroundBegun() -> AwayState? {
         AwayRules.beginAround(resorts: [TestResort.trackerResort(), TestResort.farResort], at: nil, from: nil)

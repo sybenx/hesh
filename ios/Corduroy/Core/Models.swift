@@ -124,7 +124,7 @@ struct Tunables: Codable, Equatable {
     var awayNearKmV: Double?
     // Optional in the contract (0.9.15): how recent a barometer reading on a ping must be.
     var heightRecentS: Int?
-    // Optional in the contract (0.9.23): around town.
+    // Optional in the contract (0.9.24): around town.
     var aroundIntervalS: Int?
     var aroundStillM: Double?
     var aroundSettleMin: Int?
@@ -287,7 +287,7 @@ extension Tunables {
     var awayNearKm: Double { max(0, awayNearKmV ?? TunableDefaults.awayNearKm) }
     var autoStartMove: Double { max(100, autoStartMoveM ?? TunableDefaults.autoStartMoveM) }
     var heightRecent: Int { max(1, heightRecentS ?? TunableDefaults.heightRecentS) }
-    /// Around town (0.9.23), ms / m / minutes / s.
+    /// Around town (0.9.24), ms / m / minutes / s.
     var aroundInterval: Int { max(10, aroundIntervalS ?? TunableDefaults.aroundIntervalS) * 1000 }
     var aroundStill: Double { (aroundStillM ?? 0) > 0 ? aroundStillM! : TunableDefaults.aroundStillM }
     var aroundSettleMinutes: Int { max(1, aroundSettleMin ?? TunableDefaults.aroundSettleMin) }

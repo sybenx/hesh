@@ -1,6 +1,6 @@
 // Building footprints from a resort package's town map (town.pmtiles, vector
 // tiles), for track processing: on foot inside a lodge is part of the
-// break, not a walk (contract 0.9.17). Place names, for around town (0.9.23). Reads PMTiles v3 (directories gzip or
+// break, not a walk (contract 0.9.17). Place names, for around town (0.9.24). Reads PMTiles v3 (directories gzip or
 // uncompressed) and Mapbox Vector Tiles with just enough protobuf to pull
 // out one layer's polygons. Never throws: a file it cannot read has no
 // buildings.
@@ -44,7 +44,7 @@ export interface TownPlace { name: string; cls: string; lon: number; lat: number
 /**
  * Every named place (`places` layer: towns, villages, hamlets,
  * neighbourhoods) of a town map, read at its lowest zoom over the whole
- * archive. Around town (0.9.23) names where a rider is from these.
+ * archive. Around town (0.9.24) names where a rider is from these.
  */
 export function placesInTown(path: string): TownPlace[] {
   const a = openArchive(path);

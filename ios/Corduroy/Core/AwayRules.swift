@@ -14,7 +14,7 @@
 // Beyond it no position goes out: every `away_far_check_s` a ping with `far` (distances only). It ends silently when a new session starts riding. Pure, so it is unit tested;
 // the app feeds it locations and the tracker's state, and sends what it returns.
 //
-// Around town (0.9.23): the same pings all day, whenever the tracker isn't riding. No end time, no
+// Around town (0.9.24): the same pings all day, whenever the tracker isn't riding. No end time, no
 // end on staying put, low battery, a stop or getting back to the lodging; only riding again ends it
 // (the app starts it again after). Distances are from the nearest resort. Staying within
 // `around_still_m` of one spot for `around_settle_min` is settled: the spot goes out every
@@ -42,7 +42,7 @@ struct AwayState: Codable, Equatable {
     var far = false
     /// Seen farther than `lodging_radius_m` from the lodging, so getting back there ends away.
     var leftLodging = false
-    /// Around town (0.9.23): all day, never ends by itself. Optional so saved states still read.
+    /// Around town (0.9.24): all day, never ends by itself. Optional so saved states still read.
     var around: Bool? = nil
     /// Around town: stayed put for `around_settle_min`; the app widens its location filter.
     var settled: Bool? = nil
@@ -93,7 +93,7 @@ enum AwayRules {
         return AwayState(endAt: end, resort: r)
     }
 
-    /// Around town (0.9.23): measured from the resort nearest [at] (the first one with a boundary
+    /// Around town (0.9.24): measured from the resort nearest [at] (the first one with a boundary
     /// when the phone doesn't know where it is yet). Nil with no usable resort.
     static func beginAround(resorts: [TrackerResort], at: (lat: Double, lon: Double)?, from old: AwayState?) -> AwayState? {
         guard let r = nearest(resorts, at) else { return nil }
@@ -236,7 +236,7 @@ enum AwayRules {
         return Step(ping: ping(c, st, t, now: now, away: f.point), ended: nil)
     }
 
-    /// Around town (0.9.23): one usable location.
+    /// Around town (0.9.24): one usable location.
     private static func aroundStep(_ a: inout AwayState?, _ st0: AwayState, fix: AwayFix?, context c: AwayContext,
                                    tunables t: Tunables, lodging: LodgingBook, resorts: [TrackerResort], now: Int64) -> Step {
         var st = st0
@@ -298,7 +298,7 @@ enum AwayRules {
         return Step(ping: ping(c, st, t, now: now, away: at), ended: nil)
     }
 
-    /// Around town (0.9.23): no new location for a while (settled, iOS quiet). The last position
+    /// Around town (0.9.24): no new location for a while (settled, iOS quiet). The last position
     /// again once a heartbeat is due, so the dot stays.
     static func heartbeat(_ a: inout AwayState?, context c: AwayContext, tunables t: Tunables, now: Int64) -> Step {
         guard var st = a, st.isAround, c.state != .riding, c.state != .paused else { return Step() }

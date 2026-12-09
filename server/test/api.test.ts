@@ -233,6 +233,7 @@ describe('tracker config', () => {
       moment_gap_s: 120, moment_live_s: 600, moment_air_min_ms: 1000, moment_after_runs: 2, moment_speed_gain_mps: 1, moment_made_it_down_m: 300,
       moment_made_it_down_max_mps: 8, moment_together_m: 75, moment_together_lag_s: 60, moment_wait_min_s: 60, moment_meet_m: 75, moment_apart_m: 500,
       moment_apart_min: 20, moment_vertical_step_m: 1524, moment_runs_step: 10, moment_days_step: 10,
+      moment_wreck_hit_mps2: 49, moment_wreck_from_mps: 3, moment_wreck_stop_mps: 1.5,
       batch_max_points: 3600, max_chunk_bytes: 8388608, trip_gap_days: 3, status_fresh_s: 5400,
       paused_stale_after_s: 900, move_radius_m: 30, move_speed_mps: 1.5, good_fix_accuracy_m: 20,
       record_max_accuracy_m: 100, paused_check_min_s: 30, paused_check_max_s: 300, gps_window_s: 30,

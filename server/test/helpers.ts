@@ -18,9 +18,9 @@ export const BOUNDARY = JSON.parse(readFileSync(pjoin(import.meta.dirname, '..',
 export const IN = { lat: 45.0, lon: -30.0 };
 /** Far outside it. */
 export const OUT = { lat: 45.5, lon: -30.5 };
-/** About 0.9 km past the boundary plus buffer: around town, a dot (0.9.23). */
+/** About 0.9 km past the boundary plus buffer: around town, a dot (0.9.24). */
 export const NEAR = { lat: 45.03, lon: -30.0 };
-/** About 5.3 km past it: around town, a place, no dot (0.9.23). */
+/** About 5.3 km past it: around town, a place, no dot (0.9.24). */
 export const TOWN = { lat: 45.07, lon: -30.0 };
 
 export interface T {

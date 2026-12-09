@@ -27,7 +27,7 @@ data class AwayState(
     val intervalMs: Long = 0,
     /** In the far zone: rough checks and `far` reports, no dot. */
     val far: Boolean = false,
-    /** Around town (0.9.23): all day, no end time, never ends by itself. */
+    /** Around town (0.9.24): all day, no end time, never ends by itself. */
     val around: Boolean = false,
     /** Around town: stayed put for around_settle_min, so the stream is off until the phone moves. */
     val settled: Boolean = false,
@@ -63,7 +63,7 @@ object AwayRules {
             intervalMs = tun.awayPingIntervalMs,
         )
 
-    /** Around town (0.9.23): keeps going all day; a known spot and last position carry over. */
+    /** Around town (0.9.24): keeps going all day; a known spot and last position carry over. */
     fun beginAround(now: Long, tun: Tunables, from: AwayState? = null): AwayState = AwayState(
         endsAt = Long.MAX_VALUE,
         nextAt = now,
@@ -148,7 +148,7 @@ object AwayRules {
     }
 
     /**
-     * Around town (0.9.23): a usable location. Moving: a ping at the
+     * Around town (0.9.24): a usable location. Moving: a ping at the
      * around_interval_s pace (road and far zone as away). Within
      * around_still_m of one spot for around_settle_min: settled, and the
      * ping is that spot, so a dot in a room doesn't wander. A location

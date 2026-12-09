@@ -657,7 +657,7 @@ export interface paths {
          *     a `StreamEvent` whose `type` repeats the event name.
          *
          *     The token is optional. A token from this group adds private media and
-         *     `LastSeen.away` (0.9.5), `heading`, `back_at` and `place` (0.9.23);
+         *     `LastSeen.away` (0.9.5), `heading`, `back_at` and `place` (0.9.24);
          *     without one, none of them is ever sent. Browsers send it
          *     through `fetch` streaming, since `EventSource` cannot set headers;
          *     viewers without the code can use plain `EventSource`.
@@ -1037,8 +1037,9 @@ export interface paths {
          * Declare one raw motion file and learn how much of it the server has (0.9.16).
          * @description Raw motion: while Riding, phones save the accelerometer, gyroscope
          *     and barometer to files (see Raw motion under `Tunables`), kept so
-         *     the data can be studied later (wrecks, landings, turns). Nothing is
-         *     shown in the apps or the map.
+         *     the data can be studied later (wrecks, landings, turns). The
+         *     server reads each finished file for wrecks (0.9.23, a `wreck`
+         *     Moment); nothing else from them is shown in the apps or the map.
          *
          *     Step 1 of an upload, as for media. Idempotent on `id`: calling it
          *     again returns how many bytes the server already has, which is how a
@@ -1832,7 +1833,7 @@ export interface components {
          *       there stops waiting the same way (`stopped`, reason
          *       `day_over`, with `back_home`). Tracking is then done for the day; auto
          *       start may still start a new session if they go riding again.
-         *     - **Around town (0.9.23):** away no longer waits for a session to
+         *     - **Around town (0.9.24):** away no longer waits for a session to
          *       end, and no longer ends by itself. A phone that has joined, with
          *       "Track automatically" on, keeps the group posted all day and all
          *       night whenever the tracker is not `riding` or `paused` (Off,
@@ -2079,32 +2080,32 @@ export interface components {
              */
             away_road_interval_ms: number;
             /**
-             * @description Around town (0.9.23): one location and live ping this often while moving in the near zone.
+             * @description Around town (0.9.24): one location and live ping this often while moving in the near zone.
              * @default 45
              */
             around_interval_s: number;
             /**
-             * @description Around town (0.9.23): staying within this distance of one spot...
+             * @description Around town (0.9.24): staying within this distance of one spot...
              * @default 100
              */
             around_still_m: number;
             /**
-             * @description Around town (0.9.23): ...for this long is settled: the stream stops until the phone moves.
+             * @description Around town (0.9.24): ...for this long is settled: the stream stops until the phone moves.
              * @default 5
              */
             around_settle_min: number;
             /**
-             * @description Around town (0.9.23): while settled or on low battery, one check and live ping this often.
+             * @description Around town (0.9.24): while settled or on low battery, one check and live ping this often.
              * @default 900
              */
             around_heartbeat_s: number;
             /**
-             * @description Around town (0.9.23), server side: an `away` position at most this far past the nearest resort's boundary plus buffer is shown as a dot; farther out, only `LastSeen.place`.
+             * @description Around town (0.9.24), server side: an `away` position at most this far past the nearest resort's boundary plus buffer is shown as a dot; farther out, only `LastSeen.place`.
              * @default 3000
              */
             around_dot_m: number;
             /**
-             * @description Around town (0.9.23), server side: the nearest named town, village or neighbourhood within this distance of an `away` position names it in `LastSeen.place`.
+             * @description Around town (0.9.24), server side: the nearest named town, village or neighbourhood within this distance of an `away` position names it in `LastSeen.place`.
              * @default 5000
              */
             around_place_m: number;
@@ -2260,6 +2261,21 @@ export interface components {
              * @default 10
              */
             moment_days_step: number;
+            /**
+             * @description Server side (0.9.23). A wreck starts with a jolt at least this hard in the phone's raw motion, gravity included (49 m/s² is 5 g)...
+             * @default 49
+             */
+            moment_wreck_hit_mps2: number;
+            /**
+             * @description Server side (0.9.23). ...while the rider was going at least this fast in the 8 s before...
+             * @default 3
+             */
+            moment_wreck_from_mps: number;
+            /**
+             * @description Server side (0.9.23). ...and stays under this speed from 3 s to 10 s after the jolt.
+             * @default 1.5
+             */
+            moment_wreck_stop_mps: number;
             /** @default 3600 */
             batch_max_points: number;
             /** @default 8388608 */
@@ -2408,7 +2424,7 @@ export interface components {
              *     (0.9.5, see Tunables, Away and Zones). Never with `far`. Only with `state` `stopped` (reason `boundary`) or
              *     `waiting`, never with `fix`. A coarse position is fine. The server
              *     shows it live to the group and never stores it as a track point.
-             *     0.9.23: sent all day around town (see Tunables, Around town); the
+             *     0.9.24: sent all day around town (see Tunables, Around town); the
              *     server takes it with any `stopped` reason.
              */
             away?: components["schemas"]["Point"];
@@ -2439,7 +2455,7 @@ export interface components {
             /** @description The latest report's time. */
             t: components["schemas"]["TimeMs"];
             /**
-             * @description 0.9.23: the latest report's straight-line distance, for "25 km
+             * @description 0.9.24: the latest report's straight-line distance, for "25 km
              *     away": to the resort (toward), or to the lodging when heading
              *     back and the lodging is known, else to the resort.
              */
@@ -2452,7 +2468,7 @@ export interface components {
             eta_s?: number;
         };
         /**
-         * @description Around town (0.9.23): the place an `away` position is in or near,
+         * @description Around town (0.9.24): the place an `away` position is in or near,
          *     worked out by the server from the resort package's town map
          *     (`places` layer). Places inside any resort's boundary plus buffer
          *     (named bowls, camps) never count. Without a named place close
@@ -2894,7 +2910,7 @@ export interface components {
              *     `LivePing.away`, younger than `away_hide_after_s`. Sent only to
              *     readers whose token is from this group; never to anyone else.
              *     Near zone only. The map shows a dot there ("Off the slopes") with no line, no
-             *     speed and no follow. 0.9.23: only while the position is at most
+             *     speed and no follow. 0.9.24: only while the position is at most
              *     `around_dot_m` past the nearest resort's boundary plus buffer;
              *     farther out the map gets `place` instead. Gone once a ping comes with state `riding`
              *     or `paused`, or with state `stopped` and no `away` (the phone's
@@ -2920,7 +2936,7 @@ export interface components {
              */
             heading?: components["schemas"]["Heading"];
             /**
-             * @description Around town (0.9.23): where the rider is when their `away`
+             * @description Around town (0.9.24): where the rider is when their `away`
              *     position is past `around_dot_m` but still in the near zone, as a
              *     place name ("In Avon") and never a position. Same readers and
              *     same lifetime as `away`; never with `away`.
@@ -2984,6 +3000,14 @@ export interface components {
          *       multiple of `moment_runs_step`), or `days` (`value`: the rider's
          *       ride days in all, a multiple of `moment_days_step`; `t` is the
          *       day's first run).
+         *     - `wreck` (0.9.23): a fall, found in the rider's raw motion files
+         *       (see `POST /api/motion`), so it appears once the phone has sent
+         *       them, usually hours later. A jolt of `moment_wreck_hit_mps2` or
+         *       more while going `moment_wreck_from_mps` or faster, and then
+         *       stopped (under `moment_wreck_stop_mps`) from 3 s to 10 s after,
+         *       never on a lift. Jolts less than 8 s apart are one wreck. `t`: the
+         *       first jolt; `start`, `end`: 10 s before to 20 s after it.
+         *       `value`: the hardest jolt, m/s². Never in the feed.
          *
          *     Moments that happen to several riders at about the same time and
          *     place (two riders' first blue run, together) are one moment with
@@ -2994,7 +3018,7 @@ export interface components {
             /** @description Stays the same when the day is processed again and the moment is still there. */
             id: components["schemas"]["Id"];
             /** @enum {string} */
-            kind: "air" | "top_speed" | "first" | "made_it_down" | "together" | "waiting" | "met_up" | "milestone";
+            kind: "air" | "top_speed" | "first" | "made_it_down" | "together" | "waiting" | "met_up" | "milestone" | "wreck";
             /** @description The instant itself: the landing, reaching the bottom, meeting. */
             t: components["schemas"]["TimeMs"];
             /** @description Start of the stretch worth replaying (usually its run's start). */

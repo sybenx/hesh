@@ -152,7 +152,7 @@ export function offMountainLine(now: RiderNow): string | null {
     if (h.distance_m != null) return h.eta_s != null ? `${word} · ${fmt.far(h.distance_m)} · ${roughTime(h.eta_s)}` : `${word} · ${fmt.far(h.distance_m)} away`;
     return h.eta_s != null ? `${word} · ${roughTime(h.eta_s)}` : word;
   }
-  // Around town (0.9.23), farther out: the town's name, never a dot.
+  // Around town (0.9.24), farther out: the town's name, never a dot.
   const p = ls.place;
   if (p) {
     if (p.name) return p.name_m != null && p.name_m > IN_TOWN_M ? `Near ${p.name}` : `In ${p.name}`;

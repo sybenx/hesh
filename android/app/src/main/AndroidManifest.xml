@@ -96,7 +96,7 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
-        <!-- Around town (contract 0.9.23): the heartbeat and the settled spot's geofence. -->
+        <!-- Around town (contract 0.9.24): the heartbeat and the settled spot's geofence. -->
         <receiver
             android:name=".tracker.AroundAlarmReceiver"
             android:exported="false" />

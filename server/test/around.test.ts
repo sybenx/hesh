@@ -19,7 +19,7 @@ function places(list: Array<{ name: string; cls: string; lat: number; lon: numbe
   return new AroundPlaces(dir, { resorts: () => [resort as never] }, () => list);
 }
 
-describe('around town places (0.9.23)', () => {
+describe('around town places (0.9.24)', () => {
   it('names the nearest town outside the mountain, within reach', () => {
     const a = places([
       { name: 'Upper Bowl', cls: 'neighbourhood', lat: 45.0, lon: -30.0 },

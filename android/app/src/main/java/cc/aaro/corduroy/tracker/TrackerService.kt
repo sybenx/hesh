@@ -557,7 +557,7 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
         media.stop()
         if (ridingLock.isHeld) ridingLock.release()
         Alarms.set(this, null)
-        // Around town (0.9.23): the group keeps seeing where they are.
+        // Around town (0.9.24): the group keeps seeing where they are.
         Around.ensure(this, "tracker off")
         Uploads.kickPoints(this)
         Uploads.kickEvents(this)

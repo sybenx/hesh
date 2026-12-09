@@ -79,7 +79,7 @@ describe('away (0.9.4)', () => {
     expect(await snapAway()).toBeDefined();
     await live(a.auth, { t: Date.now(), batt: 79, state: 'stopped', reason: 'boundary' });
     expect(await snapAway()).toBeUndefined();
-    // Around town (0.9.23): taken after any stop, a rider's own Stop too.
+    // Around town (0.9.24): taken after any stop, a rider's own Stop too.
     await live(a.auth, { t: Date.now(), batt: 79, state: 'stopped', reason: 'user', away });
     expect(await snapAway()).toBeDefined();
     // Never alongside riding.
@@ -167,7 +167,7 @@ describe('zones (0.9.4)', () => {
   });
 });
 
-describe('around town (0.9.23)', () => {
+describe('around town (0.9.24)', () => {
   const snap = async (auth: Record<string, string>) => (await frames(auth, (d) => d.length > 0))[0].last_seen[0];
 
   it('close to the mountain a dot, farther out only how far, to the group only', async () => {

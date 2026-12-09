@@ -201,7 +201,7 @@ class AwayRulesTest {
         assertNull(Bridge.linkPath(null))
     }
 
-    // ------------------------------------------------------------ around town (0.9.23)
+    // ------------------------------------------------------------ around town (0.9.24)
 
     @Test fun aroundDefaultsAndParsing() {
         assertEquals(45L, tun.aroundIntervalS)

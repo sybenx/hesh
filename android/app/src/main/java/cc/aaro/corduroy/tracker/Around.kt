@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
- * Around town (contract 0.9.23): the group sees where everyone is all day,
+ * Around town (contract 0.9.24): the group sees where everyone is all day,
  * whenever the tracker isn't riding. Moving: [AwayService] streams rough
  * locations. Settled (in a room, at dinner): no stream; a geofence around
  * the spot wakes it on leaving, and an alarm every around_heartbeat_s takes

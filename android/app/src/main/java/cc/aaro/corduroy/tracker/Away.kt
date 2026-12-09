@@ -62,7 +62,7 @@ object Away {
     }
 
     /**
-     * Ends away; with [lastPing], one live ping without `away` says so. Around town (0.9.23)
+     * Ends away; with [lastPing], one live ping without `away` says so. Around town (0.9.24)
      * only ends by [riding] again; anything else keeps it going.
      */
     fun end(c: Context, lastPing: Boolean, why: String, backHome: Boolean = false, riding: Boolean = false) {
@@ -149,7 +149,7 @@ object Away {
     private var parsed: Pair<String, ResortInfo?>? = null
 
     private fun leftResort(s: AwayState, fix: Fix?, c: Context): ResortInfo? {
-        // Around town (0.9.23): measured from the nearest resort.
+        // Around town (0.9.24): measured from the nearest resort.
         if (s.around) return fix?.let { f -> Prefs(c).config()?.resorts?.let { AwayRules.nearest(it, f) } }
         val text = s.resortJson ?: return null
         parsed?.let { if (it.first == text) return it.second }
@@ -228,7 +228,7 @@ class AwayService : Service() {
             if (s == null) {
                 stopSelf(); return
             }
-            // Around town (0.9.23): settled or low battery, the stream stops until the phone moves.
+            // Around town (0.9.24): settled or low battery, the stream stops until the phone moves.
             if (s.around && !AwayRules.streams(s, PhoneChecks.battery(c), Prefs(c).config()?.tunables ?: Tunables())) {
                 Around.after(c, s)
                 return

@@ -37,6 +37,9 @@ export function momentText(m: Moment): { what: string; line: string | null } | n
     case 'made_it_down':
       // A learner's long, careful run.
       return { what: 'Top to bottom', line: m.place ? `${m.place}, ${fmt.height(v)}` : fmt.height(v) };
+    case 'wreck':
+      // Never a card (the motion files arrive hours later); the map's pins and marks use it.
+      return { what: 'Wreck', line: m.place ? `On ${m.place}` : null };
     case 'met_up':
       return { what: 'Met up', line: m.place ? `Near ${m.place}` : null };
     case 'milestone':

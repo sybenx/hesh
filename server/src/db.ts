@@ -446,7 +446,25 @@ const MIGRATIONS: string[] = [
   CREATE INDEX notes_day ON notes(trip_id, day, t);
   CREATE INDEX notes_rider ON notes(rider_id);
   `,
-  // 22: contract 0.9.23. Around town: where an away position past
+  // 22: contract 0.9.23. Hard jolts read from the raw motion files (3 g or
+  // more, m/s²), which moments.ts turns into wrecks, and which files have
+  // been read (by their path under the motion folder).
+  `
+  CREATE TABLE motion_jolts (
+    rider_id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    t INTEGER NOT NULL,
+    peak REAL NOT NULL,
+    PRIMARY KEY (rider_id, device_id, t)
+  );
+  CREATE INDEX motion_jolts_t ON motion_jolts(rider_id, t);
+  CREATE TABLE motion_scans (
+    path TEXT PRIMARY KEY,
+    rider_id TEXT NOT NULL,
+    scanned_at INTEGER NOT NULL
+  );
+  `,
+  // 23: contract 0.9.24. Around town: where an away position past
   // around_dot_m is (LastSeen.place, JSON), shown instead of the dot.
   `
   ALTER TABLE last_seen ADD COLUMN place TEXT;

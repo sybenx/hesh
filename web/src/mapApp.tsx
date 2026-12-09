@@ -9,6 +9,7 @@ import { drawRiders, watchCamera } from './map/riders';
 import { applyFollow, autoFollow, keepSelectedInView, watchFollowZoom } from './map/follow';
 import { setHideClosed, setStatusShown } from './map/status';
 import { drawMedia } from './map/media';
+import { drawWrecks } from './map/wrecks';
 import { drawBookmarks } from './bookmarks';
 import { serverNow, state, subscribe, update } from './store';
 import { onDayShown, startLive } from './live';
@@ -41,6 +42,7 @@ export function startMap() {
     updateTrackTime();
     drawRiders();
     drawMedia();
+    drawWrecks();
     drawBookmarks();
     autoFollow();
     applyFollow();
