@@ -1877,6 +1877,11 @@ export interface components {
          *       item without a location is sent without one. Originals are copied
          *       for upload only when they may be sent (wifi, or the cell toggle),
          *       one at a time, never filling the phone.
+         *     - **Added by hand (0.9.25):** the rider can pick any photo or video
+         *       from the phone and add it (a video from another camera, say). None
+         *       of the rules above apply to it, and it uploads over any network,
+         *       since the rider asked for it right then. `taken_at` is the time
+         *       the rider confirmed.
          *     - **Uploads:** track points, events and photo previews upload as they
          *       are recorded over any network (a ski day of track is a megabyte or
          *       two). Only full-size photos and videos wait for wifi; the rider's

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.9.24
+  version: 0.9.25
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -28,7 +28,8 @@ info:
       trip. A trip's `start_date` and `end_date` are its first and last ride
       day. Events and media are filed under the trip the rider is on that
       day (phones send the session's `resort_id` so this works even before
-      any point arrives). Points outside every resort are accepted and
+      any point arrives). Media a rider adds from a day they recorded
+      nothing themselves goes under the group's trip that day (0.9.25). Points outside every resort are accepted and
       counted as `dropped`; media taken on no ride day is refused at
       registration (`outside_trip`). Messages are always kept; outside a ride
       day they have no `trip_id` and are read with `GET /api/messages`.
@@ -2440,6 +2441,11 @@ components:
           item without a location is sent without one. Originals are copied
           for upload only when they may be sent (wifi, or the cell toggle),
           one at a time, never filling the phone.
+        - **Added by hand (0.9.25):** the rider can pick any photo or video
+          from the phone and add it (a video from another camera, say). None
+          of the rules above apply to it, and it uploads over any network,
+          since the rider asked for it right then. `taken_at` is the time
+          the rider confirmed.
         - **Uploads:** track points, events and photo previews upload as they
           are recorded over any network (a ski day of track is a megabyte or
           two). Only full-size photos and videos wait for wifi; the rider's
