@@ -194,6 +194,8 @@ export class MediaService {
       options = this.filing.tripsOn(groupId, body.taken_at);
       pick = options.find((o) => this.filing.riderActive(riderId, o.trip.id, o.day));
     }
+    // Added by hand from a day the rider recorded nothing: the group's trip that day.
+    pick ??= options[0];
     if (!pick) throw new MediaError(422, 'outside_trip', 'This was taken outside every ride day.');
     const at = { tripId: pick.trip.id, day: pick.day };
     let lat: number | null = null, lon: number | null = null;

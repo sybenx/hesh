@@ -119,6 +119,18 @@ describe('media upload', () => {
   });
 });
 
+describe('media added by hand', () => {
+  it("goes on the group's day, with no place, when the rider recorded nothing that day", async () => {
+    const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    const b = await join(t, 'Bob', DEFAULT_PALETTE[1]);
+    const p = randomBytes(100);
+    await rode(t, a);
+    const res = await create(b, { id: randomUUID(), kind: 'video', taken_at: Date.now() - 1000, preview: spec(p) });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().media).toMatchObject({ trip_id: t.trip.id, lat: null, lon: null, position_source: 'none' });
+  });
+});
+
 describe('media files', () => {
   it('serves public files with ranges, downloads and caching', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
