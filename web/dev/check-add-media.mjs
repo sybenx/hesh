@@ -136,7 +136,7 @@ try {
   ok(times[1] === '' && await page.locator('.am-foot button').isDisabled(), 'no time in the file: asks');
   await shot('5-two-no-time');
   await page.locator('.am-when input').nth(1).fill('03:00');
-  ok(/doesn't know where you were/.test(await page.locator('.am-note').innerText()), 'a time off the track says it stays off the map');
+  ok(/not on the map/.test(await page.locator('.am-note').innerText()), 'a time off the track says it stays off the map');
   await shot('6-off-track');
   await page.locator('.am-foot button').click();
   await page.locator('.toast', { hasText: 'Both added' }).waitFor({ timeout: 60_000 });

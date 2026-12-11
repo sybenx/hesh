@@ -418,6 +418,7 @@ button.en-group-who { background: none; border: 0; padding: 0; font: inherit; co
 .am-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--fs-body); line-height: 1.4; }
 .am-pct { font-variant-numeric: tabular-nums; color: var(--muted); }
 .am-going { display: flex; flex-direction: column; gap: 7px; }
+.am-keep { font-size: var(--fs-secondary); color: var(--muted); }
 .am-fill { background: var(--green); transition: width 0.3s; }
 .am-cut { font-size: var(--fs-secondary); color: var(--body-ink); }
 .am-cut .en-pill-btn { flex: none; }

@@ -55,13 +55,14 @@ export function unfinished(): Saved[] {
 
 /** Give up on the ones that were cut off: their stills leave the map too. */
 export async function removeUnfinished() {
+  const cut = unfinished();
   try {
-    for (const s of unfinished()) {
+    for (const s of cut) {
       await sendJson('DELETE', `/api/media/${encodeURIComponent(s.body.id)}`).catch((e) => { if (!(e instanceof HttpError && e.status === 404)) throw e; });
       state.media.delete(s.body.id);
       forget(s.key);
     }
-  } catch { toast("Couldn't remove it. Try again in a moment."); }
+  } catch { toast(`Couldn't remove the ${cut[0].body.kind}. Try again in a moment.`); }
   update({});
 }
 
@@ -155,7 +156,7 @@ export function canAddMedia(): boolean {
 export async function pickFiles(files: File[]) {
   if (!files.length) return;
   if (files.some((f) => /\.ins[vp]$/i.test(f.name))) {
-    toast('Hesh can\'t play 360 files straight from the camera. Export the video in the Insta360 app, then add that one.', 9000);
+    toast('Hesh can\'t play 360 files straight from the camera. Save it as a normal video in the Insta360 app, then add that one.', 9000);
     files = files.filter((f) => !/\.ins[vp]$/i.test(f.name));
   } else if (files.some((f) => !isMedia(f))) toast('Pick a photo or a video.');
   files = files.filter(isMedia);
@@ -326,7 +327,7 @@ async function rest(job: Job) {
 
 function whyNot(e: unknown, kind: 'photo' | 'video'): string {
   if (e instanceof HttpError) {
-    if (e.status === 422 && e.code === 'outside_trip') return `Nobody was skiing when that ${kind} was taken. Check the day and add it again.`;
+    if (e.status === 422 && e.code === 'outside_trip') return `Nobody was skiing that day, so the ${kind} wasn't added. Add it again and pick another day.`;
     if (e.status === 507) return `There's no room for that ${kind} right now. Try again later.`;
     if (e.status === 401) return 'This phone needs to join again.';
   }

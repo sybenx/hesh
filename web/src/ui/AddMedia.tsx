@@ -40,11 +40,12 @@ export function AddMediaButton() {
         <div class="am-going" role="status">
           <div class="am-line"><span>{a.waiting ? 'Waiting for a connection' : what}</span><span class="am-pct">{pct}</span></div>
           <div class="en-bar"><span class="am-fill" style={{ width: pct || '0%' }} /></div>
+          <small class="am-keep">Keep Hesh open until it's done.</small>
         </div>
       )}
       {!a && cut.length > 0 && (
         <div class="am-line am-cut">
-          <span>{one ? `Your ${cut[0].body.kind} stopped partway. Add it again to finish.` : `${cut.length} stopped partway. Add them again to finish.`}</span>
+          <span>{one ? `Your ${cut[0].body.kind} stopped partway. Add the same ${cut[0].body.kind} again to finish.` : `${cut.length} stopped partway. Add the same ones again to finish.`}</span>
           <button type="button" class="en-pill-btn" onClick={() => void removeUnfinished()}>Remove</button>
         </div>
       )}
@@ -86,7 +87,7 @@ function Item({ p, onChange }: { p: Pick; onChange: () => void }) {
   const note = p.t === null ? `Pick the time this was ${p.kind === 'video' ? 'filmed' : 'taken'}.`
     : p.t > serverNow() ? "That time hasn't come yet."
     : p.t === p.already ? "You've already added this one. Change the time if it was wrong."
-    : track && p.lat === undefined && !onTrack(p.t, track) ? "Hesh doesn't know where you were then, so it won't show on the map. Change the time if it's wrong."
+    : track && p.lat === undefined && !onTrack(p.t, track) ? "It will be in the day's photos and videos but not on the map, because Hesh doesn't know where you were then. Change the time if it's wrong."
     : null;
   return (
     <div class="am-item">
