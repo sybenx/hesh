@@ -469,6 +469,21 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE last_seen ADD COLUMN place TEXT;
   `,
+  // 24: contract 0.9.25. The group's named places, and where and since when
+  // an away rider has stayed put (JSON { lat, lon, t }).
+  `
+  CREATE TABLE spots (
+    id TEXT PRIMARY KEY,
+    group_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    lat REAL NOT NULL,
+    lon REAL NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX spots_group ON spots(group_id);
+  ALTER TABLE last_seen ADD COLUMN here TEXT;
+  `,
 ];
 
 /** Opens the database and brings it up to date (`upTo`: stop at that version, for tests). */

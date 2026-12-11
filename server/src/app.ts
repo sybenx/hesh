@@ -1,4 +1,5 @@
 import { AroundPlaces } from './around.js';
+import { Spots } from './spots.js';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import compress from '@fastify/compress';
 import cors from '@fastify/cors';
@@ -9,7 +10,7 @@ import { gunzipSync } from 'node:zlib';
 import { deviceToken, loadSecret, tokenFromHeader, tokenHash } from './auth.js';
 import { randomUUID } from 'node:crypto';
 import type { Config } from './config.js';
-import { API_VERSION, errorDetails, validator, type ErrorCode, type LivePing, type NoteIn, type RiderLevel } from './contract.js';
+import { API_VERSION, errorDetails, validator, type ErrorCode, type LivePing, type NoteIn, type RiderLevel, type Spot } from './contract.js';
 import { buildDay, riderDays, todaysLastSeen } from './day.js';
 import { openDb, Seq, type DB } from './db.js';
 import { Hub, type Client } from './hub.js';
@@ -46,6 +47,8 @@ export interface Ctx {
   hub: Hub;
   processor: Processor;
   ingest: Ingest;
+  /** The group's named places (0.9.25). */
+  spots: Spots;
   secret: Buffer;
   media: MediaService;
   /** Raw motion files (0.9.16). */
@@ -159,7 +162,16 @@ export function createContext(cfg: Config, log: { error: (o: object, m: string) 
   const processor = new Processor(db, store, seq, hub, cfg.packagesDir, cfg.processDebounceMs, cfg.processMaxWaitMs, log);
   processor.moments = new Moments(db, store, hub, log);
   const filing = new Filing(db, store);
-  const ingest = new Ingest(db, store, seq, hub, processor, filing, new LiveMatcher(cfg.packagesDir), new AroundPlaces(cfg.packagesDir, filing));
+  const spots = new Spots(db, hub);
+  const ingest = new Ingest(db, store, seq, hub, processor, filing, new LiveMatcher(cfg.packagesDir), new AroundPlaces(cfg.packagesDir, filing), spots);
+  // Who is at a named place changes with it: today's riders again, to the group only.
+  spots.onChange = (g) => {
+    const trip = store.tripsOf(g)[0];
+    const tz = trip ? store.getResort(trip.resort_id)?.timezone ?? null : null;
+    for (const ping of todaysLastSeen(db, store, ingest, filing, g, tz, Date.now(), true)) {
+      hub.broadcastEach(g, (c) => (c.riderId ? { type: 'ping', ping } : null));
+    }
+  };
   const secret = loadSecret(join(cfg.dataDir, 'secret.key'));
   mkdirSync(cfg.packagesDir, { recursive: true });
   mkdirSync(cfg.apkDir, { recursive: true });
@@ -198,7 +210,7 @@ export function createContext(cfg: Config, log: { error: (o: object, m: string) 
       log.error({ err, resort: resort.id }, 'status links failed');
     }
   };
-  return { cfg, db, store, seq, hub, processor, ingest, secret, media, motion, wrecks, messages, notes, filing, statuses, push: undefined as unknown as Push };
+  return { cfg, db, store, seq, hub, processor, ingest, spots, secret, media, motion, wrecks, messages, notes, filing, statuses, push: undefined as unknown as Push };
 }
 
 export interface BuildOptions {
@@ -226,7 +238,7 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
     routerOptions: { querystringParser: firstValues },
   });
   const ctx = createContext(cfg, app.log);
-  const { store, ingest, hub, db, seq } = ctx;
+  const { store, ingest, spots, hub, db, seq } = ctx;
   /** Resorts with a map package on disk. */
   const mappedResorts = () => store.listResorts().filter((r) => existsSync(join(packageDir(cfg.packagesDir, r.id), 'boundary.geojson')));
   /** Trips at a hidden resort (a test area) show only to the group's organizers. */
@@ -455,7 +467,8 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
         // Every resort with a map: START works inside any of them.
         // Hidden resorts are test areas: no START there.
         resorts: mappedResorts().filter((r) => !r.hidden).map((r) => ({ resort: store.resortSummary(r), boundary: JSON.parse(r.boundary) })),
-        tunables: store.tunables(a.group),
+        // On a trip and the days after it, positions all the way home (0.9.25).
+        tunables: { ...store.tunables(a.group), away_near_zone_km: ingest.nearZoneKm(a.group, now) },
       };
       const today = ctx.filing.riderTripOn(a.rider.id, a.group.id, now);
       if (today && tripVisible(today.trip, a)) out.trip = store.tripView(today.trip, now);
@@ -493,6 +506,18 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
       return reply.code(204).send();
     });
 
+    // The group's named places (0.9.25): anyone in it, nobody else.
+    api.get('/api/spots', async (req) => ({ spots: spots.list(auth(req).group.id) }));
+    api.post('/api/spots', async (req) => {
+      const a = auth(req);
+      return spots.put(a.group.id, a.rider.id, check<Spot>('Spot', req.body));
+    });
+    api.delete('/api/spots/:id', async (req, reply) => {
+      const a = auth(req);
+      spots.remove(a.group.id, (req.params as { id: string }).id);
+      return reply.code(204).send();
+    });
+
     // ---------------------------------------------------------- read
 
     api.get('/api/trips', async (req) => {
@@ -526,7 +551,7 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
       const viewer = { groupId: a && a.group.id === trip.group_id ? a.group.id : null };
       const cursor = seq.current();
       const reader = { riderId: a && a.group.id === trip.group_id ? a.rider.id : null, groupId: viewer.groupId };
-      return buildDay(db, store, trip, date, cursor, since, rider, Date.now(), ctx.media.forDay(trip.id, date, viewer, since, rider), reader);
+      return buildDay(db, store, trip, date, cursor, since, rider, Date.now(), ctx.media.forDay(trip.id, date, viewer, since, rider), reader, reader.groupId ? spots.list(reader.groupId) : []);
     });
 
     // What the TV leaves out of a trip's show (0.9.20): anyone in the group, the whole list at once.
@@ -593,6 +618,7 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
         last_seen: todaysLastSeen(db, store, ingest, ctx.filing, g.id, fallbackTz(current ?? store.tripsOf(g.id)[0] ?? null), now, client.riderId !== null),
       };
       if (current) snapshot.trip = store.tripView(current, now);
+      if (client.riderId) snapshot.spots = spots.list(g.id);
       hub.send(client, snapshot as never);
       const unhook = hub.add(client);
       let closed = false;

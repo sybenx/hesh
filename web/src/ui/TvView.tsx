@@ -80,7 +80,7 @@ function itemThird(x: ReelItem, plan?: TripPlan): Third {
 /** Where everyone is right now, from what their phones last said. */
 function liveNow(id: string): RiderNow {
   const ls = state.lastSeen.get(id);
-  return { pos: null, look: lookOfLive(ls), t: ls?.t ?? null, spd: ls?.speed_mps ?? null, alt: null, ls };
+  return { pos: null, look: ls?.away || ls?.place ? 'away' : lookOfLive(ls), t: (ls?.away ?? ls?.place ?? ls?.fix)?.t ?? null, spd: ls?.speed_mps ?? null, alt: null, ls };
 }
 
 /** Down the side, while live: everyone out today, those riding first. Not a ranking. */

@@ -19,6 +19,28 @@ function places(list: Array<{ name: string; cls: string; lat: number; lon: numbe
   return new AroundPlaces(dir, { resorts: () => [resort as never] }, () => list);
 }
 
+describe('towns on the drive home (0.9.25)', () => {
+  const away = places([]);
+  const at = (lon: number, lat: number) => { const w = away.where(lon, lat, 12_000)!; return { name: w.place?.name, inside: w.place?.inside }; };
+  it('names the town a car is in, from its limits', () => {
+    expect(at(-106.097, 39.574)).toEqual({ name: 'Frisco', inside: true });
+    expect(at(-105.513, 39.742)).toEqual({ name: 'Idaho Springs', inside: true });
+    expect(at(-104.99, 39.74)).toEqual({ name: 'Denver', inside: true });
+    // The airport is far from the middle of Denver, and in it.
+    expect(at(-104.674, 39.85)).toEqual({ name: 'Denver', inside: true });
+  });
+  it('between towns says the nearest, and nothing where there is none', () => {
+    const tunnel = at(-105.92, 39.68);
+    expect(tunnel.name).toBeTruthy();
+    expect(tunnel.inside).not.toBe(true);
+    expect(at(-30, 46.5).name).toBeUndefined();
+  });
+  it('never measures from a hidden test area', () => {
+    const a = new AroundPlaces('/nowhere', { resorts: () => [{ ...resort, row: { ...resort.row, hidden: 1 } } as never] });
+    expect(a.where(-30, 45, 5000)).toBeNull();
+  });
+});
+
 describe('around town places (0.9.24)', () => {
   it('names the nearest town outside the mountain, within reach', () => {
     const a = places([

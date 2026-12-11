@@ -6,6 +6,7 @@ import { useEffect } from 'preact/hooks';
 import { showingLive } from '../derive';
 import { map } from '../map/map';
 import { highlightTrail, trailAt } from '../map/trails';
+import { installHold, moveSpot } from '../spots';
 import { state, update } from '../store';
 import { BottomCard } from './BottomCard';
 import { Chat } from './Chat';
@@ -19,6 +20,7 @@ import { foldRiderCard, riderCardOpen, RiderSheet } from './RiderSheet';
 import { RunsLifts } from './RunsLifts';
 import { RidingNow, SaveOffer, usePlayer } from './Timeline';
 import { FollowBanner } from './Together';
+import { SpotCard } from './SpotCard';
 import { TrailCard } from './TrailCard';
 import { NoSignal, TopBar } from './TopBar';
 import { TvPick, TvView } from './TvView';
@@ -54,6 +56,7 @@ function Bottom() {
   const s = useStore();
   let body = <BottomCard />;
   if (s.panel === 'chat') body = <></>;
+  else if (s.panel === 'spot') body = <SpotCard />;
   else if (s.selected && s.riders.has(s.selected)) {
     if (!timelineShown()) body = <RiderSheet />;
     else if (riderCardOpen()) body = <RiderSheet onFold={foldRiderCard} />;
@@ -79,6 +82,8 @@ export function App() {
     const click = (e: maplibregl.MapMouseEvent) => {
       cancel();
       if (zooming || Date.now() - zoomEnded < TAP_WAIT_MS) return;
+      // Placing a pin: a tap puts it there.
+      if (state.panel === 'spot') { moveSpot(e.lngLat.lng, e.lngLat.lat); return; }
       const t = trailAt(e.point);
       pending = setTimeout(() => { pending = undefined; tapped(t); }, TAP_WAIT_MS);
     };
@@ -94,6 +99,7 @@ export function App() {
       }
     };
     // Dragging the map stops following.
+    const unhold = installHold();
     const drag = () => state.following && update({ following: false, followIds: [] });
     map.on('click', click);
     map.on('touchstart', cancel);
@@ -103,7 +109,7 @@ export function App() {
     map.on('zoomend', zoomEnd);
     map.on('dragstart', drag);
     if (new URLSearchParams(location.search).has('chat')) update({ panel: 'chat' });
-    return () => { cancel(); map.off('click', click); map.off('touchstart', cancel); map.off('mousedown', cancel); map.off('dblclick', cancel); map.off('zoomstart', zoomStart); map.off('zoomend', zoomEnd); map.off('dragstart', drag); };
+    return () => { cancel(); unhold(); map.off('click', click); map.off('touchstart', cancel); map.off('mousedown', cancel); map.off('dblclick', cancel); map.off('zoomstart', zoomStart); map.off('zoomend', zoomEnd); map.off('dragstart', drag); };
   }, []);
   const s = useStore();
   usePlayer();

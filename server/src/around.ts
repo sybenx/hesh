@@ -7,12 +7,13 @@ import type { Filing, ResortGeo } from './filing.js';
 import { distanceToEdge, haversine, inside } from './geo.js';
 import { packageDir } from './packages.js';
 import { placesInTown, type TownPlace } from './town.js';
+import { townAt, type TownAt } from './towns.js';
 
 export interface Where {
   resortId: string;
   /** Meters past that resort's boundary plus buffer (0 inside). */
   resortM: number;
-  place?: { name: string; m: number };
+  place?: TownAt;
 }
 
 export class AroundPlaces {
@@ -22,6 +23,7 @@ export class AroundPlaces {
     private packagesDir: string,
     private filing: Pick<Filing, 'resorts'>,
     private load: (path: string) => TownPlace[] = placesInTown,
+    private town: typeof townAt = townAt,
   ) {}
 
   private placesOf(id: string, version: string): TownPlace[] {
@@ -46,14 +48,17 @@ export class AroundPlaces {
 
   /** The nearest resort and, within [placeM], the nearest named place outside every resort. Null with no resorts. */
   where(lon: number, lat: number, placeM: number): Where | null {
-    const resorts = this.filing.resorts();
+    // Hidden resorts are test areas: nobody is "10 mi from" one.
+    const resorts = this.filing.resorts().filter((r) => !r.row.hidden);
     let best: Where | null = null;
     for (const r of resorts) {
       const m = this.pastEdge(r, lon, lat);
       if (!best || m < best.resortM) best = { resortId: r.row.id, resortM: m };
     }
     if (!best) return null;
-    let near: { name: string; m: number } | null = null;
+    // Inside a town's limits is that town, whatever is named nearby (0.9.25).
+    let near = this.town(lon, lat, placeM);
+    if (near?.inside) { best.place = near; return best; }
     for (const r of resorts) {
       for (const p of this.placesOf(r.row.id, r.row.package_version)) {
         const m = haversine(lat, lon, p.lat, p.lon);
@@ -74,6 +79,7 @@ export function nearPlace(w: Where, t: number): NearPlace {
   if (w.place) {
     out.name = w.place.name;
     out.name_m = Math.round(w.place.m);
+    if (w.place.inside !== undefined) out.inside = w.place.inside;
   }
   return out;
 }

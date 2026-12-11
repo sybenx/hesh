@@ -5,7 +5,8 @@
 import maplibregl from 'maplibre-gl';
 import type { Rider } from '../api';
 import { onFootAt, onFootWord, placeOf, shownSpeed, showingLive } from '../derive';
-import { riderNow, type RiderNow } from '../replay';
+import { spotWord } from '../spots';
+import { isOld, riderNow, type RiderNow } from '../replay';
 import { avatarOf, state, update, viewT } from '../store';
 import { fmt, initials, onColor } from '../ui/format';
 import { follow } from './follow';
@@ -100,13 +101,15 @@ function placeName(id: string, now: RiderNow): string {
 /**
  * The word under a single dot: how much higher or lower than you inside a
  * building, else speed while moving, else where they are, battery when low,
- * or how long since a stale one was seen.
+ * or how long ago they were there, once the position is old.
  */
 function subOf(id: string, now: RiderNow, spd: number | null, live: boolean, height: string | null): { text: string; low: boolean } {
   // The TV puts names on the dots and nothing else: no speeds side by side, no "2 h ago".
   if (state.tv) return { text: '', low: false };
   const ls = now.ls;
-  if (now.look === 'stale') return { text: live && ls ? fmt.agoShort(ls.t) : now.t ? `at ${fmt.clock(now.t)}` : '', low: false };
+  if (live && (now.look === 'stale' || isOld(now))) return { text: now.t ? fmt.agoShort(now.t) : '', low: false };
+  if (live && ls?.spot && spd == null) return { text: spotWord(ls.spot).replace(/^./, (c) => c.toLowerCase()), low: false };
+  if (now.look === 'stale') return { text: now.t ? `at ${fmt.clock(now.t)}` : '', low: false };
   if (height && live) return { text: height, low: false };
   const lowAt = state.tunables?.battery_low_pct ?? 20;
   if (live && ls?.batt != null && ls.batt <= lowAt && !(isMe(id) && state.tracker?.charging)) return { text: `${ls.batt}%`, low: true };
@@ -179,7 +182,7 @@ export function drawRiders() {
     const solo = it.now.look === 'stale' || it.id === state.selected || !!it.h?.words || raised;
     const c = solo ? undefined : clusters.find((g) => {
       const h = g[0];
-      return h.now.look !== 'stale' && h.id !== state.selected && !h.h?.words && !(h.off && !h.cable) && h.cable === it.cable && Math.hypot(h.x - it.x, h.y - it.y) < MERGE_PX;
+      return h.now.look !== 'stale' && h.id !== state.selected && !h.h?.words && !(h.off && !h.cable) && h.cable === it.cable && (!live || isOld(h.now) === isOld(it.now)) && Math.hypot(h.x - it.x, h.y - it.y) < MERGE_PX;
     });
     if (c) c.push(it);
     else clusters.push([it]);
@@ -343,7 +346,12 @@ function drawGroup(c: Item[], live: boolean): string {
   const more = members.length - shown.length;
   const speeds = members.filter((m) => m.spd != null);
   const riding = members.some((m) => m.now.look === 'riding');
-  const key = [live, riding, !!state.tv, ...members.map((m) => `${m.r.color}|${avatarOf(m.r)}|${m.r.name}|${m.spd != null ? fmt.speedParts(m.spd).n : ''}`)].join(';');
+  // Together in an old spot (lunch indoors): how long ago the oldest of them was there.
+  const ago = live && !state.tv && members.every((m) => isOld(m.now)) ? fmt.agoShort(Math.min(...members.map((m) => m.now.t!))) : '';
+  // All at one of the group's places: which. "Near" when that is all that's sure of one of them.
+  const spot = (members.find((m) => m.now.ls?.spot?.near) ?? members[0]).now.ls?.spot;
+  const at = live && !state.tv && !ago && spot && members.every((m) => m.now.ls?.spot?.id === spot.id) ? spotWord(spot).replace(/^./, (x) => x.toLowerCase()) : '';
+  const key = [live, riding, !!state.tv, ago, at, ...members.map((m) => `${m.r.color}|${avatarOf(m.r)}|${m.r.name}|${m.spd != null ? fmt.speedParts(m.spd).n : ''}`)].join(';');
   e.marker.getElement().style.zIndex = '12';
   if (key === e.key) return k;
   e.key = key;
@@ -359,7 +367,7 @@ function drawGroup(c: Item[], live: boolean): string {
     ? `<b>${esc(nameOf(speeds[0].r))}</b><i>${esc(fmt.speed(speeds[0].spd))}</i><b>· ${esc(still.length > 2 ? `${still[0]} +${still.length - 1}` : listNames(still))}</b>`
     : speeds.length
     ? `<span class="rgroup-speeds">${speeds.map((m) => `<span><i style="background:${m.r.color}"></i><b>${fmt.speedParts(m.spd).n}</b></span>`).join('')}</span><i class="u">${fmt.speedParts(0).unit}</i>`
-    : `<span class="rgroup-names">${esc(listNames(members.map((m) => nameOf(m.r))))}</span>`;
+    : `<span class="rgroup-names">${esc(listNames(members.map((m) => nameOf(m.r))))}</span>${ago || at ? `<i>${esc(ago || at)}</i>` : ''}`;
   el.innerHTML = `<div class="rgroup-pulse"></div><div class="rgroup-bg"></div>${shown.map(face).join('')}${more > 0 ? `<span class="rgroup-face more" style="left:${shown.length * FACE_STEP}px;z-index:0">+${more}</span>` : ''}<div class="rdot-label rgroup-tag">${tag}</div>`;
   return k;
 }

@@ -32,10 +32,11 @@ function wordFor(id: string, now: RiderNow, live: boolean): { text: string; tone
   if (live && ls) {
     const off = offMountainLine(now);
     if (off) return { text: off, tone: '' };
-    if (ls.stale) return { text: fmt.ago(ls.t), tone: '' };
+    if (now.look === 'stale' && now.t !== null) return { text: fmt.ago(now.t), tone: '' };
     if (ls.fault === 'location_off') return { text: 'Stopped, location off', tone: 'alert' };
     if (ls.fault) return { text: "Can't record", tone: 'alert' };
     if (ls.state === 'waiting') return { text: 'Waiting for the mountain', tone: '' };
+    if (now.look === 'stale' && ls.state !== 'stopped') return { text: 'No location yet', tone: '' };
     if (ls.state === 'paused') return { text: 'Paused', tone: '' };
     if (ls.state === 'stopped') {
       if (ls.reason === 'low_battery') return { text: ls.batt != null ? `Stopped, battery ${ls.batt}%` : 'Stopped, battery low', tone: 'alert' };

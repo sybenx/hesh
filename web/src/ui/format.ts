@@ -1,6 +1,7 @@
 import type { Rider } from '../api';
-import type { RiderNow } from '../replay';
+import { isOld, type RiderNow } from '../replay';
 import { addDays, dtf, localDate, minutes } from '../time';
+import { spotWord } from '../spots';
 import { serverNow, state } from '../store';
 
 const imperial = (() => {
@@ -143,9 +144,14 @@ export function roughTime(sec: number): string {
 export function offMountainLine(now: RiderNow): string | null {
   const ls = now.ls;
   if (!ls) return null;
+  // A place the group named (0.9.25) says it best. Never on a TV, where anyone in the room reads it.
+  if (ls.spot && !state.tv) {
+    const at = spotWord(ls.spot);
+    return !isOld(now) && ls.here_since != null && !ls.spot.near ? `${at} since ${fmt.clock(ls.here_since)}` : withAge(at, now);
+  }
   if (ls.back_at != null) return 'Back for the day';
   const h = ls.heading;
-  if (h) {
+  if (h && !ls.place) {
     // On the way says where to; heading back is to wherever they're staying.
     const word = h.direction === 'toward' ? `On the way to ${resortNameOf(h.resort_id)}` : 'Heading back';
     if (h.direction === 'toward' && h.eta_s != null) return `${word} · ${roughTime(h.eta_s)}`;
@@ -155,11 +161,17 @@ export function offMountainLine(now: RiderNow): string | null {
   // Around town (0.9.24), farther out: the town's name, never a dot.
   const p = ls.place;
   if (p) {
-    if (p.name) return p.name_m != null && p.name_m > IN_TOWN_M ? `Near ${p.name}` : `In ${p.name}`;
-    return `${fmt.far(p.resort_m)} from ${resortNameOf(p.resort_id)}`;
+    const where = p.name ? ((p.inside !== undefined ? !p.inside : p.name_m != null && p.name_m > IN_TOWN_M) ? `Near ${p.name}` : `In ${p.name}`)
+      : `${fmt.far(p.resort_m)} from ${resortNameOf(p.resort_id)}`;
+    return withAge(where, now);
   }
-  if (now.look === 'away' && ls.away) return 'Off the slopes';
+  if (now.look === 'away' && ls.away) return withAge('Off the slopes', now);
   return null;
+}
+
+/** "In Avon · seen 12 min ago": how long ago they were there, once it isn't just now. Without "seen" it reads as when they left. */
+function withAge(where: string, now: RiderNow): string {
+  return isOld(now) ? `${where} · seen ${fmt.agoShort(now.t!)}` : where;
 }
 
 /** One short line about what a rider is doing, live or at the replay time. */
@@ -176,7 +188,9 @@ export function statusLine(now: RiderNow, live: boolean): string {
   if (!ls) return 'Not out today';
   const off = offMountainLine(now);
   if (off) return off;
-  if (ls.stale) return `Last seen ${fmt.ago(ls.t)}`;
+  // When they were at the spot shown, never when the phone last checked in.
+  if (now.look === 'stale' && now.t !== null) return `Last seen ${fmt.ago(now.t)}`;
+  if (now.look === 'stale' && (ls.state === 'riding' || ls.state === 'paused')) return 'No location yet';
   const since = ls.state_since != null ? minutes(serverNow() - ls.state_since) : null;
   if (ls.state === 'paused') return since ? `On a break for ${since}` : 'Taking a break';
   if (ls.state === 'stopped') {
