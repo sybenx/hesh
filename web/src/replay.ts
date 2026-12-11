@@ -139,6 +139,8 @@ export function riderNow(id: string): RiderNow {
     if (ls?.away) return { pos: { lon: ls.away.lon, lat: ls.away.lat }, look: 'away', t: ls.away.t, spd: null, alt: null, ls };
     // Far away, in a town farther out (0.9.24) or back where they're staying (0.9.4):
     // no dot at all; the strip says so.
+    // On a trip, out on the road (0.9.26): where they are, on the main roads (map/roads.ts).
+    if (ls?.place?.lat != null && ls.place.lon != null && !state.tv) return { pos: { lon: ls.place.lon, lat: ls.place.lat }, look: 'away', t: ls.place.t, spd: null, alt: null, ls };
     if (ls?.heading || ls?.place || ls?.back_at != null) return { pos: null, look: 'away', t: ls.place?.t ?? ls.heading?.t ?? ls.back_at ?? null, spd: null, alt: null, ls };
     // Waiting (0.8): away from every mountain, so no dot; the strip says so.
     if (look === 'waiting') return { pos: null, look, t: null, spd: null, alt: null, ls };

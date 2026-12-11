@@ -1913,8 +1913,8 @@ export interface components {
          *       `travel_days` after its last one, the tracker config's
          *       `away_near_zone_km` is `travel_zone_km`, so phones keep sending
          *       `away` all the way and the group sees the town ("In Frisco",
-         *       `LastSeen.place`). The position itself still never reaches the
-         *       map past `around_dot_m`. After that the zones are as before, and
+         *       `LastSeen.place`), and where on the road (0.9.26: `place.lat`,
+         *       `place.lon`). After that the zones are as before, and
          *       an `away` from beyond them counts as a `far` report. Pings carry `away`
          *       (near zone) or `far` (far zone), with state `waiting` while
          *       Waiting and otherwise `stopped` reason `boundary`, whatever ended
@@ -2580,6 +2580,9 @@ export interface components {
             resort_id: components["schemas"]["Id"];
             /** @description Meters past that resort's boundary plus buffer. */
             resort_m: number;
+            /** @description 0.9.26: where exactly, with `lon`, so the group's map can show them on the road. Only while the group is on a trip (see `travel_days`), never at home afterwards. */
+            lat?: number;
+            lon?: number;
         };
         BatchResult: {
             /** @description Items stored by this request. */

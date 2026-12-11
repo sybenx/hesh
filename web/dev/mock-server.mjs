@@ -261,8 +261,9 @@ function aroundSeen(riderId, now) {
     if (k === 3) return { ...base, away: { ...away, t: now - 20_000, lat: 47.1822, lon: -113.1025, acc: 180 }, spot: { ...condo, near: true } };
     return { ...base, t: now, stale: false, state: 'paused', reason: undefined, state_since: now - 12 * 60_000, resort_id: RESORT_ID, fix: { t: now - 8_000, lat: 47.1893, lon: -113.1068, acc: 8 }, spot: club };
   }
-  if (DRIVE) {
-    const place = (name, inside, dt, m = 60_000) => ({ t: now - dt, ...(name ? { name, name_m: inside ? 0 : 4000, inside } : {}), resort_id: RESORT_ID, resort_m: m });
+  if (DRIVE && !(process.env.MOCK_ONE_SKIING && k === 1)) {
+    const at = [[-106.097, 39.574], [-106.094, 39.576], [-106.0, 39.67], [-105.513, 39.742], [-110.45, 38.95]][k];
+    const place = (name, inside, dt, m = 60_000) => ({ lat: at[1], lon: at[0], t: now - dt, ...(name ? { name, name_m: inside ? 0 : 4000, inside } : {}), resort_id: RESORT_ID, resort_m: m });
     return { ...base, stale: false, t: now, place: [place('Frisco', true, 20_000), place('Frisco', true, 40_000), place('Silverthorne', false, 30_000), place('Idaho Springs', true, 11 * 60_000), place(null, false, 30_000, 140_000)][k] };
   }
   if (AROUND_OLD) {
@@ -283,7 +284,7 @@ function aroundSeen(riderId, now) {
 }
 
 /** As the server does: who is at a named place is for the group only. */
-const forReader = (ls, member) => { if (member) return ls; const { spot, here_since, ...rest } = ls; return rest; };
+const forReader = (ls, member) => { if (member) return ls; const { spot, here_since, ...rest } = ls; if (rest.place) { const { lat, lon, ...p } = rest.place; rest.place = p; } return rest; };
 
 function lastSeen(riderId, now = Date.now()) {
   if (AROUND) { const a = aroundSeen(riderId, now); if (a) return a; }

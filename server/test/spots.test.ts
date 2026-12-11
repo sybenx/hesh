@@ -81,7 +81,8 @@ describe('the drive home (0.9.25)', () => {
     await ping();
     const ls = await seen(a.auth);
     expect(ls.place).toMatchObject({ name: 'Frisco', inside: true, t: frisco.t });
-    // The town, never the position.
+    // Where on the road too (0.9.26), but as a place, not a dot off the slopes.
+    expect(ls.place).toMatchObject({ lat: frisco.lat, lon: frisco.lon });
     expect(ls.away).toBeUndefined();
     expect((await seen({})).place).toBeUndefined();
 

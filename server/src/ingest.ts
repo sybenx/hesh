@@ -362,7 +362,9 @@ export class Ingest {
       // Past around_dot_m (0.9.24): the group sees the town's name, not the dot.
       const dotM = tunAway.around_dot_m ?? (TUNABLE_DEFAULTS.around_dot_m as number);
       const w = whereOf(ping.away);
-      place = w && w.resortM > dotM ? JSON.stringify(nearPlace(w, ping.away.t)) : null;
+      // On a trip (0.9.26) also where on the road they are.
+      const trip = this.nearZoneKm(group, now) > (tunAway.away_near_zone_km ?? (TUNABLE_DEFAULTS.away_near_zone_km as number));
+      place = w && w.resortM > dotM ? JSON.stringify({ ...nearPlace(w, ping.away.t), ...(trip ? { lat: ping.away.lat, lon: ping.away.lon } : {}) }) : null;
       here = this.stayedAt(group.id, here, ping.away, tunAway);
     } else if (!keepAway && ((!ping.away && ping.state !== 'waiting') || ping.far || ping.back_home || ping.state === 'riding' || ping.state === 'paused')) {
       // Riding again, the phone's last away ping (stopped, no away), or far away now: the dot goes.

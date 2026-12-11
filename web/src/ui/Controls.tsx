@@ -12,6 +12,7 @@ import { follow, setAutoCamera } from '../map/follow';
 import { riderNow } from '../replay';
 import { isLive, state, update } from '../store';
 import { unreadCount } from './Chat';
+import { onRoad } from '../map/roads';
 import { useStore } from './common';
 import { IconBookmark, IconChat, IconCompass, IconFollow, IconMountain, IconPeople } from './icons';
 
@@ -19,12 +20,15 @@ import { IconBookmark, IconChat, IconCompass, IconFollow, IconMountain, IconPeop
 export function showEveryone() {
   update({ selected: null, following: false, followIds: [] });
   const pts: [number, number][] = [];
+  const road: [number, number][] = [];
   for (const id of state.riders.keys()) {
     const n = riderNow(id);
-    if (n.pos && n.look !== 'stale') pts.push([n.pos.lon, n.pos.lat]);
+    if (n.pos && n.look !== 'stale') (onRoad(id) ? road : pts).push([n.pos.lon, n.pos.lat]);
   }
   // Room around them for the dots' name labels.
   if (pts.length) fitPoints(pts, 60);
+  // Nobody at the mountain: whoever is on the road.
+  else if (road.length) fitPoints(road, 60, 9.6);
   else fitResort();
 }
 

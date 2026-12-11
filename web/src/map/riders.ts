@@ -113,7 +113,8 @@ function subOf(id: string, now: RiderNow, spd: number | null, live: boolean, hei
   if (height && live) return { text: height, low: false };
   const lowAt = state.tunables?.battery_low_pct ?? 20;
   if (live && ls?.batt != null && ls.batt <= lowAt && !(isMe(id) && state.tracker?.charging)) return { text: `${ls.batt}%`, low: true };
-  if (now.look === 'away') return { text: 'Off the slopes', low: false };
+  // On the road the map itself says where.
+  if (now.look === 'away') return { text: ls?.place ? '' : 'Off the slopes', low: false };
   if (spd != null) return { text: fmt.speed(spd), low: false };
   return { text: placeName(id, now), low: false };
 }

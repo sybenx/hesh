@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { Rider } from '../api';
 import { shownSpeed, onFootAt, onFootWord, showingLive } from '../derive';
 import { focusOn } from '../map/map';
+import { onRoad, showOnRoad } from '../map/roads';
 import { riderNow, type Look, type RiderNow } from '../replay';
 import { state, update } from '../store';
 import { Avatar } from './common';
@@ -82,9 +83,10 @@ export function RiderStrip() {
     if (s.selected === r.id) { backToEveryone(); return; }
     // Your own chip opens your day, like anyone's (your picture up top opens You).
     const p = riderNow(r.id).pos;
+    const road = onRoad(r.id);
     update({ selected: r.id, panel: null, trail: null });
     // After their card is up, so the dot lands above it.
-    if (p) requestAnimationFrame(() => requestAnimationFrame(() => focusOn(p.lon, p.lat, 14.5)));
+    if (p) requestAnimationFrame(() => requestAnimationFrame(() => (road ? showOnRoad(road) : focusOn(p.lon, p.lat, 14.5))));
   };
   const followed = new Set(s.following ? s.followIds : []);
   // A new rider at the front (fastest now, or my own news) scrolls into view;

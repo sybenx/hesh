@@ -1017,6 +1017,7 @@ button.ev-who:active { background: var(--press); }
 .spin.is-edit > i { border-top-color: var(--blue, #2563eb); }
 /* Placing a pin: everything else on the map lets a tap through. */
 .is-placing :is(.rdot, .rgroup, .mpin, .wpin, .bpin, .spin:not(.is-edit)) { pointer-events: none; }
+.to-mountain { padding: 10px 16px; border-radius: var(--radius-pill); font: inherit; font-size: var(--fs-secondary); font-weight: 650; color: var(--text); cursor: pointer; }
 .spot-card { padding: 14px 16px; }
 .spot-card form { margin-top: 10px; }
 .spot-card .error { margin-top: 8px; }

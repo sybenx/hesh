@@ -12,6 +12,7 @@ import { drawMedia } from './map/media';
 import { drawWrecks } from './map/wrecks';
 import { drawBookmarks } from './bookmarks';
 import { drawSpots } from './spots';
+import { drawRoads } from './map/roads';
 import { serverNow, state, subscribe, update } from './store';
 import { onDayShown, startLive } from './live';
 import { App } from './ui/App';
@@ -46,6 +47,7 @@ export function startMap() {
     drawWrecks();
     drawBookmarks();
     drawSpots();
+    drawRoads();
     autoFollow();
     applyFollow();
     drawLiveEdge();

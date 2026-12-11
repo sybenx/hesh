@@ -378,13 +378,13 @@ export function fitResort(animate = true) {
 }
 
 /** `margin`: extra room on every side, in px, so dots and their labels sit clear of the edges. */
-export function fitPoints(points: [number, number][], margin = 0) {
+export function fitPoints(points: [number, number][], margin = 0, maxZoom = 16) {
   if (!points.length) return;
   if (points.length === 1) {
-    focusOn(points[0][0], points[0][1], 15, 800);
+    focusOn(points[0][0], points[0][1], Math.min(15, maxZoom), 800);
     return;
   }
-  fitRotated(points, map.getBearing(), { maxZoom: 16, duration: 900, margin });
+  fitRotated(points, map.getBearing(), { maxZoom, duration: 900, margin });
 }
 
 /**
@@ -434,6 +434,15 @@ export function atResort(lon: number, lat: number): boolean {
   const dLat = 300 / 111_320, dLon = dLat / Math.cos((lat * Math.PI) / 180);
   return lon >= resortBounds.getWest() - dLon && lon <= resortBounds.getEast() + dLon
     && lat >= resortBounds.getSouth() - dLat && lat <= resortBounds.getNorth() + dLat;
+}
+
+/** The map shows somewhere far from the resort (the drive home): over 15 km past it. */
+export function farFromResort(): boolean {
+  if (!resortBounds) return false;
+  const c = map.getCenter();
+  const dLat = 15_000 / 111_320, dLon = dLat / Math.cos((c.lat * Math.PI) / 180);
+  return c.lng < resortBounds.getWest() - dLon || c.lng > resortBounds.getEast() + dLon
+    || c.lat < resortBounds.getSouth() - dLat || c.lat > resortBounds.getNorth() + dLat;
 }
 
 /**
