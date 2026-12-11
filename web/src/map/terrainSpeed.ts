@@ -64,3 +64,22 @@ export function speedUpTerrain(map: MLMap) {
   map.on('terrain', () => { tilesGen++; if (m.terrain) patch(m.terrain); });
   map.on('sourcedata', (e) => { if (e.sourceId === 'terrain' && (e as { tile?: unknown }).tile) tilesGen++; });
 }
+
+/**
+ * Turning the 3D ground on or off moves the camera to its new height at once,
+ * but each of MapLibre's sources keeps the old ground until its next full
+ * update. A line restyled in the same frame (the replay does it every minute,
+ * the lifts whenever the ground comes or goes) has its tiles picked with that
+ * old ground: sea level seen from over the mountain, thousands of tiles
+ * instead of dozens, and the page freezes while it sorts them out. So every
+ * source hears about the ground as soon as it changes.
+ */
+export function keepGroundInStep(map: MLMap) {
+  const m = map as unknown as {
+    terrain?: unknown;
+    style?: { tileManagers?: Record<string, { terrain?: unknown }> };
+  };
+  map.on('terrain', () => {
+    for (const tiles of Object.values(m.style?.tileManagers ?? {})) tiles.terrain = m.terrain;
+  });
+}
