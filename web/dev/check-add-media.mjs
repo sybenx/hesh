@@ -139,7 +139,7 @@ try {
   ok(/doesn't know where you were/.test(await page.locator('.am-note').innerText()), 'a time off the track says it stays off the map');
   await shot('6-off-track');
   await page.locator('.am-foot button').click();
-  await page.locator('.toast', { hasText: 'All 2 added' }).waitFor({ timeout: 60_000 });
+  await page.locator('.toast', { hasText: 'Both added' }).waitFor({ timeout: 60_000 });
   m = await mine();
   ok(m.length === 3 && m.filter((x) => x.lat == null).length === 1, 'both in the day, one without a place');
 

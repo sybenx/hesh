@@ -187,7 +187,9 @@ async function videoStill(f: File): Promise<Still> {
   v.preload = 'auto';
   let durationMs: number | undefined;
   try {
-    const ready = once(v, 'loadeddata', 15_000);
+    // Asking only for the details and then one moment: phones on cell data
+    // won't load a video's pictures until it is asked to go somewhere in it.
+    const ready = once(v, 'loadedmetadata', 8_000);
     v.src = url;
     v.load(); // iPhones load nothing without being asked
     await ready;
@@ -196,6 +198,7 @@ async function videoStill(f: File): Promise<Still> {
     const seeked = once(v, 'seeked', 8_000);
     v.currentTime = Math.min(1, (v.duration || 0) / 2);
     await seeked;
+    if (v.readyState < 2) await once(v, 'loadeddata', 3_000);
     if (!v.videoWidth) throw new Error('no picture');
     return { blob: await draw(v, v.videoWidth, v.videoHeight), width: v.videoWidth, height: v.videoHeight, durationMs, shown: true };
   } catch {

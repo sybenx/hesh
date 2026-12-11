@@ -362,5 +362,5 @@ async function run() {
     running = false;
     update({ adding: null });
   }
-  if (good) toast(good > 1 ? `All ${good} added.` : last === 'video' ? 'Video added.' : 'Photo added.');
+  if (good) toast(good === 2 ? 'Both added.' : good > 1 ? `All ${good} added.` : last === 'video' ? 'Video added.' : 'Photo added.');
 }

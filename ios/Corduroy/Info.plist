@@ -20,7 +20,9 @@
 	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Take a picture for your dot on the map, or to send in chat.</string>
+	<string>Take a picture for your dot on the map, or a photo or video to share with your group.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Records the sound when you take a video to share with your group.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
