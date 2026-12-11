@@ -27,6 +27,7 @@ import { momentMarks } from './MomentCard';
 import { Bookmarks, fromLastSeen, Recording, useTracker } from './You';
 import { inApp } from './entryBridge';
 import { liftsOf } from '../dayline';
+import { AddMediaButton } from './AddMedia';
 import { LevelPicker, OnTheTv, SomethingNewButton } from './TvBits';
 import './entry.css';
 
@@ -217,6 +218,7 @@ export function DayPage() {
           <DayStrip only={id} />
           {(runs || rides.length > 0) && <Elevation id={id!} color={r!.color} />}
           {mine && <Bookmarks id={id!} />}
+          {mine && <AddMediaButton />}
           {(mine || kind === 'summary') && <SavePhotos />}
           {runs && <Runs id={id!} />}
           {id && !runs && !rides.length && s.trip && s.date && <p class="en-text">{mine ? 'No runs this day.' : `${r!.name} has no runs this day.`}</p>}

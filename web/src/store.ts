@@ -4,6 +4,7 @@ import type { StreamStatus } from './stream';
 import type { TrackerUiState } from './nativeApp';
 import type { components } from './generated/api';
 import type { Highlights } from './highlights';
+import type { Adding } from './addMedia';
 import type { ReelOn } from './reel';
 import type { ShowKind } from './reelPlan';
 
@@ -29,7 +30,9 @@ export type Panel = null | 'chat' | 'menu' | 'status' | 'trail' | 'stop'
   // entry screens (ui/EntryScreens.tsx)
   | 'invite' | 'watch-menu' | 'garmin' | 'summary' | 'compare' | 'scan' | 'numbers'
   // You's settings (the gear in You), and Play on a TV's two choices
-  | 'settings' | 'tv-pick';
+  | 'settings' | 'tv-pick'
+  // looking over picked photos and videos before adding them (ui/AddMedia.tsx)
+  | 'add-media';
 
 /** A run or lift tapped on the map (TrailCard). */
 export interface TrailPick {
@@ -127,6 +130,8 @@ export interface State {
   approveLink: string | null;
   viewer: string | null;
   toast: string | null;
+  /** Photos and videos added by hand, on their way (addMedia.ts). */
+  adding: Adding | null;
   /** inside the Android app: the tracker's state, from window.Corduroy.onTrackerState */
   tracker: TrackerUiState | null;
   /** the server's tunables (battery levels, fix rates), when known */
@@ -211,6 +216,7 @@ export const state: State = {
   approveLink: null,
   viewer: null,
   toast: null,
+  adding: null,
   tracker: null,
   tunables: null,
   followIds: [],

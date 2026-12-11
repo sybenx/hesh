@@ -4,6 +4,7 @@
 //   'you'        DayPage, your day (recording, bookmarks, photos, numbers)
 //   'numbers'    DayPage, another rider's day (their card, The group)
 //   'summary'    DayPage, the group's day for someone watching (the day picker)
+//   'add-media'  AddMedia (photos and videos picked on your day)
 //   'settings'   Settings (the gear on your day)
 //   'garmin'     Garmin (from Settings)
 //   'invite'     Invite (Share the mountain)
@@ -13,6 +14,7 @@
 //   'scan'       ScanSheet (sign in with your phone, from joining)
 // LinkSheet asks "Sign in on the other screen?" inside the app (state.approveLink).
 // CompareAsk asks once whether to compare your day, over the map or Your day.
+import { AddMedia } from './AddMedia';
 import { ComparePanel } from './Compare';
 import { CompareAsk } from './CompareAsk';
 import { DayPicker } from './DayPicker';
@@ -32,6 +34,7 @@ export function EntryScreens() {
       <WatchMenu />
       <Invite />
       <DayPage />
+      <AddMedia />
       <Settings />
       <Garmin />
       <ComparePanel />

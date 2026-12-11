@@ -412,3 +412,29 @@ button.en-group-who { background: none; border: 0; padding: 0; font: inherit; co
 .tvb-form { display: flex; gap: 8px; align-items: center; }
 .tvb-form input { flex: 1; min-width: 0; }
 .tvb-tv { display: flex; flex-direction: column; gap: 6px; }
+
+/* ------------------------------------------------------------ adding photos and videos */
+.am-block { display: flex; flex-direction: column; gap: 12px; }
+.am-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--fs-body); line-height: 1.4; }
+.am-pct { font-variant-numeric: tabular-nums; color: var(--muted); }
+.am-going { display: flex; flex-direction: column; gap: 7px; }
+.am-fill { background: var(--green); transition: width 0.3s; }
+.am-cut { font-size: var(--fs-secondary); color: var(--body-ink); }
+.am-cut .en-pill-btn { flex: none; }
+.am-title { margin: 0; }
+.am-item { display: flex; flex-direction: column; gap: 12px; }
+.am-item + .am-item { padding-top: 16px; border-top: 1px solid var(--line); }
+.am-still { display: block; width: 100%; max-height: calc(var(--app-h, 700px) * 0.42); object-fit: contain; border-radius: var(--radius-button); background: var(--viewer-bg); }
+.am-blank { display: grid; place-items: center; box-sizing: border-box; height: 180px; padding: 16px; color: #fff; font-size: var(--fs-secondary); overflow-wrap: anywhere; text-align: center; }
+.am-when { display: flex; align-items: center; gap: 8px; }
+.am-label { flex: none; font-size: var(--fs-body); font-weight: 600; margin-right: 4px; }
+.am-when select, .am-when input {
+  flex: 1; min-width: 0; height: 46px; box-sizing: border-box; padding: 0 12px; font: inherit; font-size: 16px; color: var(--text);
+  border: 1px solid var(--field-border); border-radius: var(--radius-button); background: var(--surface-solid); outline: none;
+}
+.am-when select:focus, .am-when input:focus { border-color: var(--text); }
+.am-note { margin: 0; font-size: var(--fs-secondary); line-height: 1.4; color: var(--warn); }
+/* Add stays in reach however many were picked. */
+.en-overlay:has(> .am-foot) { display: flex; flex-direction: column; }
+.en-overlay:has(> .am-foot) > .en-scroll { flex: 1; min-height: 0; height: auto; }
+.am-foot { flex: none; box-sizing: border-box; width: 100%; max-width: 440px; margin: 0 auto; padding: 10px 18px calc(14px + var(--safe-b, 0px)); }
