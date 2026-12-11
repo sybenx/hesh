@@ -2,7 +2,7 @@
 // filed under the resort that contains them, on its local date, which builds
 // the group's trips (see filing.ts); points in no resort are dropped.
 import type { DB, Seq } from './db.js';
-import type { BatchResult, Event, EventIn, FarReport, Heading, LastSeen, LiveActivity, NearPlace, Point, PressureReading, StopReason, TrackerState, Tunables } from './contract.js';
+import type { BatchResult, Event, EventIn, FarReport, Heading, LastSeen, LiveActivity, NearPlace, Point, PressureReading, Spot, StopReason, TrackerState, Tunables } from './contract.js';
 import { TUNABLE_DEFAULTS } from './contract.js';
 import { validator } from './contract.js';
 import { haversine } from './geo.js';
@@ -14,6 +14,7 @@ import { localDate } from './time.js';
 import { P } from './processing/params.js';
 import { recomputeTrip } from './admin.js';
 import { AroundPlaces, nearPlace } from './around.js';
+import { spotAt, type Spots } from './spots.js';
 import { dayOverAt, LiveMatcher, PREV_MAX_MS, PREV_MIN_MS, speedOf, type PrevFix } from './live.js';
 
 export const SRC = { phone: 0, garmin: 1, owntracks: 2 } as const;
@@ -33,6 +34,15 @@ const SESSION_GAP_MS = 6 * 3600_000;
 const DRIVE_BY_LEAD_MS = 60_000;
 /** Marks points and events kept but filed under no ride day (a drive-by, contract 0.8.2). */
 export const NO_TRIP = '';
+
+/** A distances-only report this soon after a position (0.9.25) takes nothing away from it... */
+const FAR_AS_NEW_MS = 3 * 60_000;
+/** ...nor does a later one about as far from the mountain (m): they are still there. */
+const SAME_DISTANCE_M = 150;
+/** A position this far (m) past the zone's edge still counts as in it: phones measure a little differently. */
+const ZONE_SLACK_M = 1000;
+/** Slower than this (m/s) is standing at a named place, not skiing past it. */
+const STANDING_MPS = 1.5;
 
 export interface LastSeenRow {
   rider_id: string;
@@ -55,6 +65,8 @@ export interface LastSeenRow {
   back_at?: number | null;
   /** Contract 0.9.24: LastSeen.place (JSON) while `away` is past around_dot_m. */
   place?: string | null;
+  /** Contract 0.9.25: the spot an away rider has stayed at, and since when (JSON { lat, lon, t }). */
+  here?: string | null;
   /** When the rider entered `state`; kept across pings in the same state. */
   state_since: number | null;
   /** Why the phone cannot record right now (TrackerFault); cleared by the next ping without one. */
@@ -91,6 +103,7 @@ export class Ingest {
     private filing: Filing,
     private matcher: LiveMatcher | null = null,
     private around: AroundPlaces | null = null,
+    private spots: Spots | null = null,
   ) {
     this.insertPoint = db.prepare(
       `INSERT OR IGNORE INTO points (rider_id, src, t, trip_id, day, lat, lon, alt, p, spd, acc, seq)
@@ -103,16 +116,16 @@ export class Ingest {
     this.insertLiveLog = db.prepare('INSERT OR IGNORE INTO live_log (rider_id, received_at, t, fix_t, state, batt) VALUES (?, ?, ?, ?, ?, ?)');
     this.upsertLastSeen = db.prepare(
       `INSERT INTO last_seen (rider_id, t, state, reason, low_power, batt, fix, src, anchor_lat, anchor_lon, moved_at, stale, state_since, fault,
-         resort_id, speed_mps, activity, recording_since, day_over_at, arrived_at, away, away_at, far, back_at, pressure, place)
+         resort_id, speed_mps, activity, recording_since, day_over_at, arrived_at, away, away_at, far, back_at, pressure, place, here)
        VALUES (@rider_id, @t, @state, @reason, @low_power, @batt, @fix, @src, @anchor_lat, @anchor_lon, @moved_at, 0, @state_since, @fault,
-         @resort_id, @speed_mps, @activity, @recording_since, @day_over_at, @arrived_at, @away, @away_at, @far, @back_at, @pressure, @place)
+         @resort_id, @speed_mps, @activity, @recording_since, @day_over_at, @arrived_at, @away, @away_at, @far, @back_at, @pressure, @place, @here)
        ON CONFLICT(rider_id) DO UPDATE SET t = excluded.t, state = excluded.state, reason = excluded.reason,
          low_power = excluded.low_power, batt = excluded.batt, fix = excluded.fix, src = excluded.src,
          anchor_lat = excluded.anchor_lat, anchor_lon = excluded.anchor_lon, moved_at = excluded.moved_at, stale = 0,
          state_since = excluded.state_since, fault = excluded.fault, resort_id = excluded.resort_id, speed_mps = excluded.speed_mps,
          activity = excluded.activity, recording_since = excluded.recording_since, day_over_at = excluded.day_over_at,
          arrived_at = excluded.arrived_at, away = excluded.away, away_at = excluded.away_at, far = excluded.far, back_at = excluded.back_at,
-         pressure = excluded.pressure, place = excluded.place`,
+         pressure = excluded.pressure, place = excluded.place, here = excluded.here`,
     );
   }
 
@@ -326,20 +339,37 @@ export class Ingest {
     let place = prev?.place ?? null;
     // Around town (0.9.24): any stop, not only leaving the ski area.
     const awayAllowed = !ping.fix && (ping.state === 'waiting' || ping.state === 'stopped');
+    let here = prev?.here ?? null;
+    let keepAway = false;
     const tunAway = this.store.tunables(group);
     const awayMaxAcc = tunAway.away_max_accuracy_m ?? (TUNABLE_DEFAULTS.away_max_accuracy_m as number);
+    const whereOf = (p: Point) => this.around?.where(p.lon, p.lat, tunAway.around_place_m ?? (TUNABLE_DEFAULTS.around_place_m as number)) ?? null;
+    // From beyond the zone in force (the trip is over, the phone's settings are old): distances only.
+    if (ping.away) {
+      const w = whereOf(ping.away);
+      if (w && w.resortM > this.nearZoneKm(group, now) * 1000 + ZONE_SLACK_M) {
+        ping = { ...ping, away: undefined, far: { t: ping.away.t, resort_id: w.resortId, resort_m: w.resortM } };
+      }
+    } // A waiting phone's check sends only distances, between its around-town positions (0.9.25):
+    // they don't take away a position that is just as new, or that they agree with.
+    else if (ping.far && awayAllowed && prev?.away && this.sameSpot(JSON.parse(prev.away) as Point, ping.far, whereOf)) {
+      ping = { ...ping, far: undefined, away: undefined };
+      keepAway = true;
+    }
     if (ping.away && awayAllowed && validTime(ping.away.t, now) && !(ping.away.acc !== undefined && ping.away.acc > awayMaxAcc)) {
       away = JSON.stringify(ping.away);
       awayAt = now;
       // Past around_dot_m (0.9.24): the group sees the town's name, not the dot.
       const dotM = tunAway.around_dot_m ?? (TUNABLE_DEFAULTS.around_dot_m as number);
-      const w = this.around?.where(ping.away.lon, ping.away.lat, tunAway.around_place_m ?? (TUNABLE_DEFAULTS.around_place_m as number)) ?? null;
+      const w = whereOf(ping.away);
       place = w && w.resortM > dotM ? JSON.stringify(nearPlace(w, ping.away.t)) : null;
-    } else if ((!ping.away && ping.state !== 'waiting') || ping.far || ping.back_home || ping.state === 'riding' || ping.state === 'paused') {
+      here = this.stayedAt(group.id, here, ping.away, tunAway);
+    } else if (!keepAway && ((!ping.away && ping.state !== 'waiting') || ping.far || ping.back_home || ping.state === 'riding' || ping.state === 'paused')) {
       // Riding again, the phone's last away ping (stopped, no away), or far away now: the dot goes.
       away = null;
       awayAt = null;
       place = null;
+      here = null;
     }
     // Far reports (0.9.4): distances only, kept for the heading.
     const windowMs = (tunAway.heading_window_min ?? (TUNABLE_DEFAULTS.heading_window_min as number)) * 60_000;
@@ -382,6 +412,7 @@ export class Ingest {
       far: far.length ? JSON.stringify(far) : null,
       back_at: backAt,
       place,
+      here,
     };
     const tun = this.store.tunables(group);
     const at = Math.min(ping.t ?? now, now);
@@ -534,7 +565,38 @@ export class Ingest {
    * resort. `away` only with [members] (0.9.4): a reader holding this group's token.
    */
   view(row: LastSeenRow, tun: StaleTunables, now = Date.now(), members = false): LastSeen {
-    return lastSeenView(row, tun, now, this.fixToday(row, now), members);
+    const groupId = members ? this.store.getRider(row.rider_id)?.group_id : undefined;
+    return lastSeenView(row, tun, now, this.fixToday(row, now), members, groupId ? this.spots?.list(groupId) : []);
+  }
+
+  /** The zone phones are told to send positions in: all the way home while the group is on a trip (0.9.25). */
+  nearZoneKm(group: GroupRow, now = Date.now()): number {
+    const tun = this.store.tunables(group);
+    const num = (k: 'away_near_zone_km' | 'travel_zone_km' | 'travel_days') => tun[k] ?? (TUNABLE_DEFAULTS[k] as number);
+    const on = this.store.tripsOf(group.id).some((t) => {
+      const tz = this.store.getResort(t.resort_id)?.timezone ?? 'UTC';
+      return t.start_date <= localDate(now, tz) && localDate(now - num('travel_days') * 86_400_000, tz) <= t.end_date;
+    });
+    return on ? Math.max(num('travel_zone_km'), num('away_near_zone_km')) : num('away_near_zone_km');
+  }
+
+  /** Whether a distances-only report says nothing the last position doesn't. */
+  private sameSpot(away: Point, far: FarReport, whereOf: (p: Point) => ReturnType<AroundPlaces['where']>): boolean {
+    if (far.t - away.t <= FAR_AS_NEW_MS) return true;
+    const w = whereOf(away);
+    return !!w && w.resortId === far.resort_id && Math.abs(w.resortM - far.resort_m) <= SAME_DISTANCE_M + (away.acc ?? 0);
+  }
+
+  /** Where and since when they have stayed put: near one spot, or at the same named place. */
+  private stayedAt(groupId: string, had: string | null, p: Point, tun: Tunables): string {
+    const spots = this.spots?.list(groupId) ?? [];
+    const at = had ? JSON.parse(had) as { lat: number; lon: number; t: number } : null;
+    const stillM = Math.max(tun.around_still_m ?? (TUNABLE_DEFAULTS.around_still_m as number), p.acc ?? 0);
+    if (at && at.t <= p.t) {
+      const named = spotAt(spots, p);
+      if (haversine(at.lat, at.lon, p.lat, p.lon) <= stillM || (named && spotAt(spots, at)?.id === named.id)) return had!;
+    }
+    return JSON.stringify({ lat: p.lat, lon: p.lon, t: p.t });
   }
 
   /** A ping to every open map: group members get `away`, everyone else never does. */
@@ -585,7 +647,7 @@ export class Ingest {
         state_since: prev?.state === 'stopped' && prev.state_since !== null ? prev.state_since : Math.min(p.t, now),
         fault: null, resort_id: prev?.resort_id ?? null, speed_mps: null, activity: null, recording_since: null, day_over_at: null, arrived_at: null,
       };
-      this.upsertLastSeen.run({ away: null, away_at: null, far: null, back_at: null, pressure: null, place: null, ...row });
+      this.upsertLastSeen.run({ away: null, away_at: null, far: null, back_at: null, pressure: null, place: null, here: null, ...row });
       this.broadcastPing(group.id, row, tun, now);
       return;
     }
@@ -607,7 +669,7 @@ export class Ingest {
     };
     const session = this.session(prev, state, Math.min(p.t, now), now);
     Object.assign(row, this.liveFields(state, p, before, this.filing.resortAt(p.lon, p.lat), prev, session.since, tun, now));
-    this.upsertLastSeen.run({ away: null, away_at: null, far: null, back_at: null, pressure: null, place: null, ...row });
+    this.upsertLastSeen.run({ away: null, away_at: null, far: null, back_at: null, pressure: null, place: null, here: null, ...row });
     this.broadcastPing(group.id, row, tun, now);
   }
 
@@ -639,7 +701,7 @@ export class Ingest {
   }
 }
 
-export type StaleTunables = Pick<Tunables, 'stale_after_s' | 'paused_stale_after_s' | 'away_hide_after_s' | 'height_recent_s'>;
+export type StaleTunables = Pick<Tunables, 'stale_after_s' | 'paused_stale_after_s' | 'away_hide_after_s' | 'height_recent_s' | 'around_settle_min'>;
 
 /**
  * The rider's latest barometer reading after a ping (contract 0.9.15): the
@@ -690,6 +752,17 @@ export function headingOf(far: FarReport[], state: TrackerState): Heading | null
   return out;
 }
 
+/**
+ * Driving away from where they slept as well as from the mountain (0.9.25):
+ * the drive home, not "heading back". Only how far they are is sure.
+ */
+export function goingHome(far: FarReport[]): boolean {
+  const first = far[0], last = far[far.length - 1];
+  return far.length > 1 && last.resort_m - first.resort_m >= HEADING_MIN_CHANGE_M
+    && first.lodging_m !== undefined && last.lodging_m !== undefined
+    && last.lodging_m - first.lodging_m >= HEADING_MIN_CHANGE_M;
+}
+
 function inDriveBy(list: Array<[number, number]>, t: number): boolean {
   return list.some(([s, e]) => t >= s && t <= e);
 }
@@ -700,7 +773,7 @@ export function isStale(row: { t: number; state: string }, tun: StaleTunables, n
   return now - row.t > limitS * 1000;
 }
 
-export function lastSeenView(row: LastSeenRow, tun: StaleTunables, now = Date.now(), fixDay?: (t: number) => boolean, members = false): LastSeen {
+export function lastSeenView(row: LastSeenRow, tun: StaleTunables, now = Date.now(), fixDay?: (t: number) => boolean, members = false, spots: Spot[] = []): LastSeen {
   const out: LastSeen = {
     rider_id: row.rider_id,
     t: row.t,
@@ -723,17 +796,27 @@ export function lastSeenView(row: LastSeenRow, tun: StaleTunables, now = Date.no
     if (now - r.t <= recentMs) out.pressure = r;
   }
   if (members && row.away && row.away_at !== null && row.away_at !== undefined) {
-    const hideMs = (tun.away_hide_after_s ?? (TUNABLE_DEFAULTS.away_hide_after_s as number)) * 1000;
-    if (now - row.away_at < hideMs) {
-      // Around town (0.9.24): past around_dot_m, the town's name instead of the dot.
-      if (row.place) out.place = JSON.parse(row.place) as NearPlace;
-      else out.away = JSON.parse(row.away) as Point;
-    }
+    // However old (0.9.25): it is still newer than the last spot on the mountain, and it says when it was taken.
+    // Around town (0.9.24): past around_dot_m, the town's name instead of the dot.
+    if (row.place) out.place = JSON.parse(row.place) as NearPlace;
+    else out.away = JSON.parse(row.away) as Point;
+    const at = JSON.parse(row.away) as Point;
+    const here = row.here ? JSON.parse(row.here) as { t: number } : null;
+    const settleMs = (tun.around_settle_min ?? (TUNABLE_DEFAULTS.around_settle_min as number)) * 60_000;
+    if (here && at.t - here.t >= settleMs) out.here_since = here.t;
+    const spot = spotAt(spots, at);
+    if (spot) out.spot = spot;
+  } else if (members && out.fix && !row.far && !row.back_at && (row.state !== 'riding' || (row.speed_mps ?? out.fix.spd ?? 0) < STANDING_MPS)) {
+    // At the clubhouse on the mountain: standing there, not skiing past.
+    const spot = spotAt(spots, out.fix);
+    if (spot) out.spot = spot;
   }
   if (members && row.far) {
     const hideMs = (tun.away_hide_after_s ?? (TUNABLE_DEFAULTS.away_hide_after_s as number)) * 1000;
-    const h = headingOf(JSON.parse(row.far) as FarReport[], row.state);
-    if (h && now - row.t < hideMs) out.heading = h;
+    const far = JSON.parse(row.far) as FarReport[];
+    const h = headingOf(far, row.state);
+    if (h && goingHome(far)) out.place = { t: h.t, resort_id: h.resort_id, resort_m: far[far.length - 1].resort_m };
+    else if (h && now - row.t < hideMs) out.heading = h;
   }
   if (members && row.back_at !== null && row.back_at !== undefined) out.back_at = row.back_at;
   if (row.state === 'riding' && !out.stale) {

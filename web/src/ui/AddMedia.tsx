@@ -45,12 +45,18 @@ export function AddMediaButton() {
       )}
       {!a && cut.length > 0 && (
         <div class="am-line am-cut">
-          <span>{one ? `Your ${cut[0].body.kind} stopped partway. Add the same ${cut[0].body.kind} again to finish.` : `${cut.length} stopped partway. Add the same ones again to finish.`}</span>
+          <span>{one ? `Your ${clock(cut[0].body.taken_at)} ${cut[0].body.kind} stopped partway. Add it again to finish.` : `${cut.length} stopped partway. Add the same ones again to finish.`}</span>
           <button type="button" class="en-pill-btn" onClick={() => void removeUnfinished()}>Remove</button>
         </div>
       )}
     </div>
   );
+}
+
+/** "8:24 AM" on the mountain's clock, to say which one. */
+function clock(t: number): string {
+  const day = rideDays().find((d) => localDate(t, d.trip.resort.timezone) === d.date);
+  return dtf('en-US', { hour: 'numeric', minute: '2-digit', timeZone: day?.trip.resort.timezone }).format(t);
 }
 
 /** "13:42" on the resort's clock, what a time field holds. */

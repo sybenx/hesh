@@ -243,10 +243,36 @@ function battery(riderId, t) {
 }
 
 // MOCK_AROUND=1 (contract 0.9.24): three riders off the mountain, around town.
-const AROUND = process.env.MOCK_AROUND === '1';
+const AROUND = !!process.env.MOCK_AROUND;
+// MOCK_AROUND=spots (0.9.25): the group's places, and who is at them. 'drive': towns on the way home.
+const SPOTS = [];
+const SPOTS_ON = process.env.MOCK_AROUND === 'spots';
+const DRIVE = process.env.MOCK_AROUND === 'drive';
+if (SPOTS_ON) SPOTS.push({ id: '5a5a0000-0000-4000-8000-000000000001', name: 'Condo', lat: 47.1812, lon: -113.1010 }, { id: '5a5a0000-0000-4000-8000-000000000002', name: 'Clubhouse', lat: 47.1893, lon: -113.1068 });
+// MOCK_AROUND=old: phones that checked in a minute ago with positions from a while ago.
+const AROUND_OLD = process.env.MOCK_AROUND === 'old';
 function aroundSeen(riderId, now) {
   const k = RIDERS.findIndex((r) => r.id === riderId);
   const base = { rider_id: riderId, t: now - 60_000, state: 'stopped', reason: 'boundary', state_since: now - 3 * 3600_000, batt: battery(riderId, now), stale: true };
+  if (SPOTS_ON && k !== 1) {
+    const [condo, club] = [{ id: SPOTS[0].id, name: 'Condo' }, { id: SPOTS[1].id, name: 'Clubhouse' }];
+    const away = { t: now - 9 * 60_000, lat: 47.1812, lon: -113.1010, acc: 20 };
+    if (k === 0 || k === 2) return { ...base, away, spot: condo, here_since: now - (k ? 40 : 95) * 60_000 };
+    if (k === 3) return { ...base, away: { ...away, t: now - 20_000, lat: 47.1822, lon: -113.1025, acc: 180 }, spot: { ...condo, near: true } };
+    return { ...base, t: now, stale: false, state: 'paused', reason: undefined, state_since: now - 12 * 60_000, resort_id: RESORT_ID, fix: { t: now - 8_000, lat: 47.1893, lon: -113.1068, acc: 8 }, spot: club };
+  }
+  if (DRIVE) {
+    const place = (name, inside, dt, m = 60_000) => ({ t: now - dt, ...(name ? { name, name_m: inside ? 0 : 4000, inside } : {}), resort_id: RESORT_ID, resort_m: m });
+    return { ...base, stale: false, t: now, place: [place('Frisco', true, 20_000), place('Frisco', true, 40_000), place('Silverthorne', false, 30_000), place('Idaho Springs', true, 11 * 60_000), place(null, false, 30_000, 140_000)][k] };
+  }
+  if (AROUND_OLD) {
+    const p = point(riderId, dayStart + 3600_000);
+    if (k === 0) return { ...base, stale: false, fix: { ...p, t: now - 290 * 60_000 } };
+    if (k === 1) return { ...base, fix: { ...p, t: now - 280 * 60_000 } };
+    if (k === 2) return { ...base, away: { t: now - 12 * 60_000, lat: +(p.lat - 0.012).toFixed(6), lon: p.lon, acc: 35 } };
+    if (k === 3) return { ...base, place: { t: now - 14 * 60_000, name: 'Avon', name_m: 600, resort_id: RESORT_ID, resort_m: 9800 } };
+    return { ...base, t: now, stale: false, state: 'paused', reason: undefined, state_since: now - 25 * 60_000, fix: { ...p, t: now - 6 * 60_000 } };
+  }
   if (k === 2) {
     const p = point(riderId, dayStart + 3600_000);
     return { ...base, away: { t: now - 60_000, lat: +(p.lat - 0.012).toFixed(6), lon: p.lon, acc: 35 } };
@@ -255,6 +281,9 @@ function aroundSeen(riderId, now) {
   if (k === 4) return { ...base, stale: false, heading: { direction: 'back', resort_id: RESORT_ID, t: now - 30_000, distance_m: 25_700, eta_s: 1500 } };
   return null;
 }
+
+/** As the server does: who is at a named place is for the group only. */
+const forReader = (ls, member) => { if (member) return ls; const { spot, here_since, ...rest } = ls; return rest; };
 
 function lastSeen(riderId, now = Date.now()) {
   if (AROUND) { const a = aroundSeen(riderId, now); if (a) return a; }
@@ -276,7 +305,9 @@ function lastSeen(riderId, now = Date.now()) {
 
 function trackFor(riderId, from, to, step = Number(process.env.MOCK_STEP_MS || 3000)) {
   const tr = { rider_id: riderId, t: [], lat: [], lon: [], alt: [], spd: [], src: [] };
-  const end = Math.min(to, STOP_AT[riderId] ?? to);
+  // MOCK_AROUND=old: no track newer than the old position.
+  const old = SPOTS_ON ? Date.now() - 100 * 60_000 : AROUND_OLD || DRIVE ? Date.now() - 300 * 60_000 : to;
+  const end = Math.min(to, old, STOP_AT[riderId] ?? to);
   for (let t = Math.ceil(from / step) * step; t <= end; t += step) {
     const p = point(riderId, t);
     tr.t.push(t); tr.lat.push(p.lat); tr.lon.push(p.lon); tr.alt.push(p.alt); tr.spd.push(p.spd); tr.src.push(0);
@@ -616,7 +647,7 @@ function day(date, since, req) {
     messages: MESSAGES.filter((m) => inDay(m.t) && (!since || m.t > Number(since))),
     stats,
     ...(compare.length ? { compare } : {}),
-    ...(isToday ? { last_seen: simulated().map((r) => lastSeen(r.id, now)) } : {}),
+    ...(isToday ? { last_seen: simulated().map((r) => forReader(lastSeen(r.id, now), !!riderFor(req))) } : {}),
     processed_until: now - 15 * 60_000,
     moments: MOMENTS.filter((m) => inDay(m.t)),
     notes: NOTES.filter((n) => inDay(n.t)).sort((a, b) => a.t - b.t),
@@ -641,6 +672,8 @@ const clients = new Set();
 // still looks open), fail page loads with a status, or slow every API call.
 const frozen = new WeakSet();
 const CONTROL = { navigateStatus: 0, slowMs: 0 };
+/** Streams opened with the group's token. */
+const members = new WeakSet();
 function send(res, type, data) {
   if (frozen.has(res)) return;
   res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
@@ -914,6 +947,20 @@ const server = createServer(async (req, res) => {
       for (const c of clients) send(c, 'day_updated', { trip_id: t.id, date: t.days[t.days.length - 1], rider_id: riderFor(req) });
       return json(res, 200, tripOut(t));
     }
+    if (p === '/api/spots' && req.method === 'POST') {
+      if (!riderFor(req)) return err(res, 401, 'unauthorized', 'no token');
+      const b = (await readBody(req)) || {};
+      if (!String(b.name ?? '').trim()) return err(res, 422, 'invalid', 'name');
+      const s = { id: b.id, name: b.name.trim(), lat: b.lat, lon: b.lon };
+      const i = SPOTS.findIndex((x) => x.id === s.id);
+      if (i >= 0) SPOTS[i] = s; else SPOTS.push(s);
+      return json(res, 200, s);
+    }
+    if (p.startsWith('/api/spots/') && req.method === 'DELETE') {
+      const i = SPOTS.findIndex((x) => x.id === p.slice(11));
+      if (i >= 0) SPOTS.splice(i, 1);
+      res.writeHead(204); return res.end();
+    }
     if (p === '/api/notes' && req.method === 'POST') {
       const who = riderFor(req);
       if (!who) return err(res, 401, 'unauthorized', 'no token');
@@ -1098,8 +1145,9 @@ const server = createServer(async (req, res) => {
     if (p === '/api/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
       const cur = currentTrip();
-      send(res, 'snapshot', { server_time: Date.now(), ...(cur ? { trip: cur } : {}), riders: RIDERS, last_seen: cur && cur.id === TRIP_ID ? simulated().map((r) => lastSeen(r.id)) : [] });
+      send(res, 'snapshot', { server_time: Date.now(), ...(cur ? { trip: cur } : {}), riders: RIDERS, ...(riderFor(req) ? { spots: SPOTS } : {}), last_seen: cur && cur.id === TRIP_ID ? simulated().map((r) => forReader(lastSeen(r.id), !!riderFor(req))) : [] });
       clients.add(res);
+      if (riderFor(req)) members.add(res);
       req.on('close', () => clients.delete(res));
       return;
     }
@@ -1163,7 +1211,7 @@ setInterval(() => {
     if (STALE.has(r.id)) continue;
     if (PAUSED.has(r.id) && tick % Math.round(45000 / PING_MS) !== 0) continue;
     const ping = lastSeen(r.id, now);
-    for (const c of clients) send(c, 'ping', { ping });
+    for (const c of clients) send(c, 'ping', { ping: forReader(ping, members.has(c)) });
   }
 }, PING_MS);
 setInterval(() => { for (const c of clients) if (!frozen.has(c)) c.write(': keepalive\n\n'); }, Number(process.env.MOCK_KEEPALIVE_MS || 20_000));

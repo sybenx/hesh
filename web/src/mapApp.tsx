@@ -11,6 +11,7 @@ import { setHideClosed, setStatusShown } from './map/status';
 import { drawMedia } from './map/media';
 import { drawWrecks } from './map/wrecks';
 import { drawBookmarks } from './bookmarks';
+import { drawSpots } from './spots';
 import { serverNow, state, subscribe, update } from './store';
 import { onDayShown, startLive } from './live';
 import { App } from './ui/App';
@@ -44,6 +45,7 @@ export function startMap() {
     drawMedia();
     drawWrecks();
     drawBookmarks();
+    drawSpots();
     autoFollow();
     applyFollow();
     drawLiveEdge();

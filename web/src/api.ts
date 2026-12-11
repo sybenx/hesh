@@ -25,6 +25,7 @@ export type ResortSummary = S['ResortSummary'];
 export type ResortStatus = S['ResortStatus'];
 export type Moment = S['Moment'];
 export type Note = S['Note'];
+export type Spot = S['Spot'];
 export type RiderLevel = S['RiderLevel'];
 
 /** Optional `?group=<id>` on the page URL is passed through to group-scoped reads. */
@@ -101,6 +102,8 @@ export const api = {
   // Rider level, "did something new" and what the TV leaves out (contract 0.9.20).
   setLevel: (id: string, level: RiderLevel) => sendJson<Rider>('PATCH', `/api/riders/${encodeURIComponent(id)}`, { level }),
   postNote: (n: S['NoteIn']) => sendJson<Note>('POST', '/api/notes', n),
+  putSpot: (s: Spot) => sendJson<Spot>('POST', '/api/spots', s),
+  removeSpot: (id: string) => sendJson<void>('DELETE', `/api/spots/${encodeURIComponent(id)}`),
   removeNote: (id: string) => sendJson<void>('DELETE', `/api/notes/${encodeURIComponent(id)}`),
   setTvHidden: (tripId: string, keys: string[]) => sendJson<Trip>('PUT', `/api/trips/${encodeURIComponent(tripId)}/tv-hidden`, { keys }),
   removeRider: (id: string) => sendJson<void>('DELETE', `/api/riders/${encodeURIComponent(id)}`),

@@ -9,6 +9,7 @@ import { map, refitIfUntouched, showResort } from './map/map';
 import { applyStatus } from './map/status';
 import { openOnViewer, resetAutoFollow } from './map/follow';
 import { setMomentSource } from './map/director';
+import { setSpots } from './spots';
 import { showingLive } from './derive';
 import { autoSavePackage, checkSaved, setPrimer } from './offline';
 import { keepTrying } from './retry';
@@ -439,6 +440,7 @@ function onEvent(e: StreamEvent) {
       if (e.server_time) state.clockSkew = e.server_time - Date.now();
       if (e.riders) { for (const r of e.riders) state.riders.set(r.id, r); }
       if (e.last_seen) { state.lastSeen.clear(); for (const ls of e.last_seen) state.lastSeen.set(ls.rider_id, ls); }
+      state.spots = e.spots ?? [];
       snapshots++;
       // The group's current trip, unless the viewer picked another to look at.
       if (e.trip && !(state.lookResort && !state.trip) && (!state.userPickedTrip || !state.trip || state.trip.id === e.trip.id)) {
@@ -518,6 +520,10 @@ function onEvent(e: StreamEvent) {
       if (!m || !state.trip || e.trip_id !== state.trip.id || e.date !== state.date) break;
       setMoments([...state.moments.filter((x) => x.id !== m.id), m]);
       changed();
+      break;
+    }
+    case 'spots': {
+      if (e.spots) setSpots(e.spots);
       break;
     }
     case 'day_updated': {

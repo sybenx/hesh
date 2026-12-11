@@ -529,6 +529,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/spots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The group's own named places (0.9.25), "Condo", "Clubhouse".
+         * @description For the group only: `401` without a rider token. Also in the stream's
+         *     `snapshot`, and as a `spots` event after every change, to the same
+         *     readers.
+         */
+        get: operations["listSpots"];
+        put?: never;
+        /**
+         * Add a named place, or change one (0.9.25). Anyone in the group.
+         * @description The client makes the `id`. Sending an `id` the group already has
+         *     replaces its name and position. At most 50 in a group.
+         */
+        post: operations["putSpot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spots/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a named place (0.9.25). Anyone in the group. */
+        delete: operations["removeSpot"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/media": {
         parameters: {
             query?: never;
@@ -1862,7 +1908,14 @@ export interface components {
          *       It stops for good only when the phone leaves the group or
          *       "Track automatically" is turned off; riding again pauses it, and
          *       it picks up when the tracker leaves `riding`/`paused`. A phone
-         *       with no resort in its config sends nothing. Pings carry `away`
+         *       with no resort in its config sends nothing.
+         *       The drive home (0.9.25): from a trip's first day until
+         *       `travel_days` after its last one, the tracker config's
+         *       `away_near_zone_km` is `travel_zone_km`, so phones keep sending
+         *       `away` all the way and the group sees the town ("In Frisco",
+         *       `LastSeen.place`). The position itself still never reaches the
+         *       map past `around_dot_m`. After that the zones are as before, and
+         *       an `away` from beyond them counts as a `far` report. Pings carry `away`
          *       (near zone) or `far` (far zone), with state `waiting` while
          *       Waiting and otherwise `stopped` reason `boundary`, whatever ended
          *       the last session. The server decides how much of `away` the map
@@ -1877,7 +1930,7 @@ export interface components {
          *       item without a location is sent without one. Originals are copied
          *       for upload only when they may be sent (wifi, or the cell toggle),
          *       one at a time, never filling the phone.
-         *     - **Added by hand (0.9.25):** the rider can pick any photo or video
+         *     - **Added by hand (0.9.26):** the rider can pick any photo or video
          *       from the phone and add it (a video from another camera, say). None
          *       of the rules above apply to it, and it uploads over any network,
          *       since the rider asked for it right then. `taken_at` is the time
@@ -2110,10 +2163,20 @@ export interface components {
              */
             around_dot_m: number;
             /**
-             * @description Around town (0.9.24), server side: the nearest named town, village or neighbourhood within this distance of an `away` position names it in `LastSeen.place`.
-             * @default 5000
+             * @description Around town (0.9.24), server side: the nearest named town, village or neighbourhood within this distance of an `away` position names it in `LastSeen.place`. 0.9.25: 12 km (was 5), for between towns on the highway.
+             * @default 12000
              */
             around_place_m: number;
+            /**
+             * @description The drive home (0.9.25), server side: the `away_near_zone_km` phones get while the group is on a trip.
+             * @default 5000
+             */
+            travel_zone_km: number;
+            /**
+             * @description The drive home (0.9.25), server side: for this many days after the trip's last day, in the resort's time zone.
+             * @default 2
+             */
+            travel_days: number;
             /**
              * @description Away (0.9.5): at or above this speed (72 km/h, 45 mph) on the last two locations counts as open road.
              * @default 20
@@ -2125,8 +2188,11 @@ export interface components {
              */
             away_near_km: number;
             /**
-             * @description Server side (0.9.5). An `away` position older than this is no
-             *     longer shown.
+             * @description Server side (0.9.5). `LastSeen.heading` from `far` reports older
+             *     than this is no longer shown. Until 0.9.24 it hid an old `away`
+             *     too, which put the dot back at the rider's last spot on the
+             *     mountain; since 0.9.25 `away` and `place` stay while they are the
+             *     newest position known that day, and the map says how old they are.
              * @default 1800
              */
             away_hide_after_s: number;
@@ -2462,7 +2528,10 @@ export interface components {
             /**
              * @description 0.9.24: the latest report's straight-line distance, for "25 km
              *     away": to the resort (toward), or to the lodging when heading
-             *     back and the lodging is known, else to the resort.
+             *     back and the lodging is known, else to the resort. 0.9.25: none
+             *     of this for someone driving away from the lodging as well as the
+             *     resort (home): they get a `place` without a name, "40 mi from
+             *     Vail".
              */
             distance_m?: number;
             /**
@@ -2471,6 +2540,29 @@ export interface components {
              *     heading back with no lodging known.
              */
             eta_s?: number;
+        };
+        /**
+         * @description A place the group named on the map (0.9.25): the condo, the
+         *     clubhouse, where the car is. Only ever sent to the group.
+         */
+        Spot: {
+            id: components["schemas"]["Id"];
+            name: string;
+            lat: number;
+            lon: number;
+        };
+        /**
+         * @description The group's named place a rider is at (0.9.25), worked out by the
+         *     server from the position shown (`away`, else `fix` when not moving).
+         */
+        AtSpot: {
+            id: components["schemas"]["Id"];
+            name: string;
+            /**
+             * @description True when the position is too rough, or another named place too
+             *     close, to be sure: "Near the condo", not "At the condo".
+             */
+            near?: boolean;
         };
         /**
          * @description Around town (0.9.24): the place an `away` position is in or near,
@@ -2485,8 +2577,10 @@ export interface components {
             t: components["schemas"]["TimeMs"];
             /** @description The nearest named town, village or neighbourhood within `around_place_m`. */
             name?: string;
-            /** @description Meters from the position to that place's point, for "In Avon" (close) or "Near Avon". With `name` only. */
+            /** @description Meters from the position to that place's point, for "In Avon" (close) or "Near Avon". With `name` only. 0.9.25: for a town whose limits are known, to those limits, 0 inside. */
             name_m?: number;
+            /** @description 0.9.25: whether the position is inside the town's limits. Absent when they are not known (then `name_m` decides). */
+            inside?: boolean;
             /** @description The nearest resort. */
             resort_id: components["schemas"]["Id"];
             /** @description Meters past that resort's boundary plus buffer. */
@@ -2879,7 +2973,11 @@ export interface components {
         /** @description A rider's latest live ping, as the map shows it. */
         LastSeen: {
             rider_id: components["schemas"]["Id"];
-            /** @description When the last ping arrived. */
+            /**
+             * @description When the last ping arrived. Never the time of a position: phones
+             *     keep checking in with no new one. "Last seen" and "ago" use the
+             *     `t` of the position shown (`fix`, `away` or `place`).
+             */
             t: components["schemas"]["TimeMs"];
             state: components["schemas"]["TrackerState"];
             /** @description When the rider entered `state` (for "On a break for 12 min"). Absent if unknown. */
@@ -2912,8 +3010,10 @@ export interface components {
             pressure?: components["schemas"]["PressureReading"];
             /**
              * @description Where the rider is after leaving the ski area (0.9.5): the latest
-             *     `LivePing.away`, younger than `away_hide_after_s`. Sent only to
-             *     readers whose token is from this group; never to anyone else.
+             *     `LivePing.away`, with the time it was taken in its `t` (0.9.25:
+             *     however old, that day). Sent only to readers whose token is from
+             *     this group, on the stream and in the day (0.9.25) alike; never to
+             *     anyone else.
              *     Near zone only. The map shows a dot there ("Off the slopes") with no line, no
              *     speed and no follow. 0.9.24: only while the position is at most
              *     `around_dot_m` past the nearest resort's boundary plus buffer;
@@ -2947,6 +3047,20 @@ export interface components {
              *     same lifetime as `away`; never with `away`.
              */
             place?: components["schemas"]["NearPlace"];
+            /**
+             * @description The group's named place the rider is at (0.9.25). Same readers as
+             *     `away`: this group's token only. Comes before every other word
+             *     for where they are, however far out.
+             */
+            spot?: components["schemas"]["AtSpot"];
+            /**
+             * @description Since when an `away` or `place` rider has stayed where they are
+             *     (0.9.25), once that is `around_settle_min` or more: "At the condo
+             *     since 6:10 PM". A settled phone is quiet for
+             *     `around_heartbeat_s`, so its position counts as current until it
+             *     misses one. Same readers as `away`.
+             */
+            here_since?: components["schemas"]["TimeMs"];
             /**
              * @description When the rider got back to their lodging today (0.9.5, a ping
              *     with `back_home`). Same readers as `away`. The map says
@@ -3136,10 +3250,13 @@ export interface components {
          *       when a rider's day was processed, that happened at most
          *       `moment_live_s` ago. Sent once per moment id; the day's `moments`
          *       has the whole list.
+         *     - `spots` (0.9.25): `spots`. The group's named places changed: the
+         *       whole list. Only to connections with this group's token; their
+         *       `snapshot` has `spots` too.
          */
         StreamEvent: {
             /** @enum {string} */
-            type: "snapshot" | "ping" | "event" | "media" | "media_removed" | "message" | "rider" | "day_updated" | "resort_status" | "resort" | "moment";
+            type: "snapshot" | "ping" | "event" | "media" | "media_removed" | "message" | "rider" | "day_updated" | "resort_status" | "resort" | "moment" | "spots";
             server_time?: components["schemas"]["TimeMs"];
             trip?: components["schemas"]["Trip"];
             riders?: components["schemas"]["Rider"][];
@@ -3156,6 +3273,7 @@ export interface components {
             rider_id?: components["schemas"]["Id"];
             resort_id?: components["schemas"]["Id"];
             moment?: components["schemas"]["Moment"];
+            spots?: components["schemas"]["Spot"][];
         };
         FitImportResult: {
             /**
@@ -4135,6 +4253,78 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listSpots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        spots: components["schemas"]["Spot"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    putSpot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Spot"];
+            };
+        };
+        responses: {
+            /** @description Stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Spot"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+        };
+    };
+    removeSpot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
         };
     };

@@ -1,6 +1,6 @@
 // GET /api/trips/{id}/days/{date}: everything the timeline needs for one day.
 import type { DB } from './db.js';
-import type { Day, DayCompare, DayStats, Event, LastSeen, Segment, Track } from './contract.js';
+import type { Day, DayCompare, DayStats, Event, LastSeen, Segment, Spot, Track } from './contract.js';
 import { eventView, lastSeenView, type EventRow, type Ingest, type LastSeenRow } from './ingest.js';
 import type { Filing } from './filing.js';
 import type { RiderRow, Store, TripRow } from './store.js';
@@ -38,7 +38,7 @@ function withWatch(st: DayStats, w: WatchRow | undefined, rider: RiderRow | unde
   return st;
 }
 
-export function buildDay(db: DB, store: Store, trip: TripRow, date: string, cursor: number, since: number | null, riderFilter: string | null, now = Date.now(), media: DayMedia = { media: [], removed: [], zipUrl: null }, reader: Reader = NOBODY): Day {
+export function buildDay(db: DB, store: Store, trip: TripRow, date: string, cursor: number, since: number | null, riderFilter: string | null, now = Date.now(), media: DayMedia = { media: [], removed: [], zipUrl: null }, reader: Reader = NOBODY, spots: Spot[] = []): Day {
   const resort = store.getResort(trip.resort_id)!;
   const group = store.getGroup(trip.group_id)!;
   const riders = store.ridersOf(group.id);
@@ -188,7 +188,8 @@ export function buildDay(db: DB, store: Store, trip: TripRow, date: string, curs
     for (const row of rows) {
       if (riderFilter && row.rider_id !== riderFilter) continue;
       if (!isToday(row.t)) continue;
-      ls.push(lastSeenView(row, tun, now, isToday));
+      // The group's own get `away` and the rest, as on the stream: this goes over what the stream sent.
+      ls.push(lastSeenView(row, tun, now, isToday, reader.groupId === group.id, spots));
     }
     day.last_seen = ls;
   }

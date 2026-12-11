@@ -87,11 +87,25 @@ describe('away (0.9.4)', () => {
     expect(await snapAway()).toBeUndefined();
   });
 
-  it('hides an old away position', async () => {
+  it('keeps an old away position, with the time it was taken (0.9.25)', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
-    await live(a.auth, { t: Date.now(), batt: 79, state: 'waiting', away: { t: Date.now(), lat: NEAR.lat, lon: NEAR.lon } });
-    t.ctx.db.prepare('UPDATE last_seen SET away_at = ?').run(Date.now() - 31 * 60_000);
-    expect((await frames(a.auth, (d) => d.length > 0))[0].last_seen[0]?.away).toBeUndefined();
+    const at = Date.now();
+    await live(a.auth, { t: at, batt: 79, state: 'waiting', away: { t: at, lat: NEAR.lat, lon: NEAR.lon } });
+    t.ctx.db.prepare('UPDATE last_seen SET away_at = ?').run(at - 31 * 60_000);
+    expect((await frames(a.auth, (d) => d.length > 0))[0].last_seen[0].away).toMatchObject({ t: at, lat: NEAR.lat });
+  });
+
+  it('the day says where a rider is off the slopes too, to the group only (0.9.25)', async () => {
+    const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    const rode = Date.now() - 60_000;
+    await live(a.auth, { t: rode, batt: 80, state: 'riding', resort_id: t.resort.id, fix: { t: rode, lat: IN.lat, lon: IN.lon } });
+    await live(a.auth, { t: Date.now(), batt: 79, state: 'stopped', reason: 'boundary', away: { t: Date.now() - 100, lat: NEAR.lat, lon: NEAR.lon } });
+    const day = async (headers: Record<string, string>) =>
+      (await t.app.inject({ url: `/api/trips/${t.trip.id}/days/${t.today}`, headers })).json().last_seen[0];
+    expect((await day(a.auth)).away).toMatchObject({ lat: NEAR.lat });
+    const watcher = await day({});
+    expect(watcher.away).toBeUndefined();
+    expect(watcher.fix.t).toBe(rode);
   });
 });
 

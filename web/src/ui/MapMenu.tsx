@@ -10,6 +10,7 @@ import { cachePackage, canSaveOffline, pkgKey } from '../offline';
 import { state, update } from '../store';
 import { useEscape, useStore } from './common';
 import { playOnTv } from './TvView';
+import { openSpot } from '../spots';
 import { IconDownload } from './icons';
 import { DiffMark } from './TrailCard';
 
@@ -83,6 +84,12 @@ export function MapMenu() {
         {pkg && !saved && canSaveOffline() && (
           <button class="btn wide" disabled={saving} onClick={() => void cachePackage(pkg)}>
             {!saving && <IconDownload size={18} />} {saving ? 'Saving the map for no signal' : 'Save the map for no signal'}
+          </button>
+        )}
+        {s.me && (
+          <button class="menu-row menu-tv" onClick={() => { const c = map.getCenter(); openSpot({ lat: c.lat, lon: c.lng }); }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.800 12 21 12 21z" /><path d="M12 6.800v5.400M9.300 9.500h5.400" /></svg>
+            Add a place
           </button>
         )}
         {s.riders.size > 0 && (

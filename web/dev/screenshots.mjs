@@ -146,6 +146,77 @@ try {
       await tapChip(page, 'Jun');
       await shot('around-dot', 1500);
     });
+    // Phones still checking in, positions from a while ago: the time is the position's, not the check-in's.
+    stopMock();
+    await startMock('full', { MOCK_AROUND: 'old' });
+    await session('phone', PHONE, '/', async (page, shot) => {
+      await shot('around-old', 1500);
+      const text = await page.locator('.strip').first().innerText();
+      ok(/4 h 40 min ago/.test(text), 'around: an old spot says when they were there, not when the phone checked in');
+      ok(!/\b1 min ago/.test(text), 'around: no check-in time passes for a position');
+      ok(/Off the slopes · seen 12 min ago/.test(text), 'around: an older dot off the slopes says how old');
+      ok(/In Avon · seen 14 min ago/.test(text), 'around: an older town says how old');
+      const tags = (await page.locator('.rdot-label').allTextContents()).join(' | ');
+      ok(/6 min ago/.test(tags), `around: an old spot on a break says how old (${tags})`);
+      await tapChip(page, 'Jun');
+      await shot('around-old-dot', 1500);
+    });
+    // Towns on the drive home (0.9.25).
+    stopMock();
+    await startMock('full', { MOCK_AROUND: 'drive' });
+    await session('phone', PHONE, '/', async (page, shot) => {
+      await shot('around-drive', 1200);
+      const text = await page.locator('.strip').first().innerText();
+      for (const w of ['In Frisco', 'Near Silverthorne', 'In Idaho Springs · seen 11 min ago', '87 mi from Juniper Ridge']) ok(text.includes(w), `around: the drive home says "${w}"`);
+    });
+    // The group's places.
+    stopMock();
+    await startMock('full', { MOCK_AROUND: 'spots' });
+    await session('phone', PHONE, '/', async (page, shot) => {
+      await page.waitForTimeout(2500);
+      ok(await page.locator('.spin').count() === 0 && !/condo|clubhouse/i.test(await page.locator('body').innerText()), 'places: a watcher sees no pins and no names');
+    });
+    await session('phone', PHONE, '/#token=dev-token', async (page, shot) => {
+      await shot('places', 1200);
+      const text = await page.locator('.strip').first().innerText();
+      ok(/At the condo since /.test(text), 'places: says who is at the condo and since when');
+      ok(/Near the condo/.test(text), 'places: only near when the phone cannot tell');
+      ok(/At the clubhouse/.test(text), 'places: says who is at the clubhouse');
+      ok(await page.locator('.spin').count() === 2, 'places: both pins show');
+      // A slow drag, on a phone too busy to notice at first, only moves the map.
+      const cdp0 = await page.context().newCDPSession(page);
+      const at = (type, x, y) => cdp0.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+      await at('touchStart', 200, 520);
+      void page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 900); });
+      for (let i = 1; i <= 8; i++) await at('touchMove', 200, 520 - i * 8);
+      await at('touchEnd');
+      await page.waitForTimeout(900);
+      ok(await page.locator('.spot-card').count() === 0, 'places: dragging the map never adds one');
+      // Hold a finger on the map, name it, save.
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+      await touch('touchStart', 60, 560);
+      await page.waitForTimeout(1100);
+      await touch('touchEnd');
+      await page.locator('.spot-card input').waitFor({ timeout: 3000 });
+      ok(await page.evaluate(() => document.activeElement?.matches('.spot-card input')), 'places: the name box is ready to type in');
+      await page.locator('.spot-card input').fill('Car');
+      await shot('places-new', 500);
+      await page.getByRole('button', { name: 'Save' }).click();
+      await page.waitForTimeout(400);
+      ok(await page.locator('.spin', { hasText: 'Car' }).count() === 1 && await page.locator('.spot-card').count() === 0, 'places: holding the map adds one');
+      await page.locator('.spin', { hasText: 'Car' }).click();
+      await shot('places-edit', 400);
+      await page.getByRole('button', { name: 'Delete' }).click();
+      await page.getByRole('button', { name: 'Yes, delete for everyone' }).click();
+      await page.waitForTimeout(400);
+      ok(await page.locator('.spin', { hasText: 'Car' }).count() === 0, 'places: and deletes it');
+      await page.locator('[aria-label="Map look, offline and runs"]').click();
+      await shot('places-menu', 400);
+      await page.getByRole('button', { name: 'Add a place' }).click();
+      await page.waitForTimeout(400);
+      ok(await page.locator('.spot-card').count() === 1, 'places: the map menu adds one too');
+    });
     stopMock();
     await startMock('full');
   }

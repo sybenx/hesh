@@ -77,6 +77,7 @@ function SoFar({ id, T }: { id: string; T: number }) {
 
 /** What they are doing at the time shown: "Riding Sunday Stroll", "On Juniper Express". */
 function statusOf(id: string, now: ReturnType<typeof riderNow>, live: boolean): string {
+  if (live && now.ls?.spot) return statusLine(now, true);
   const place = now.look === 'riding' ? placeOf(id, now) : null;
   const foot = now.look === 'riding' && !live ? onFootWord(onFootAt(id, now.t ?? 0)) : null;
   return foot ?? (place ? (place.kind === 'lift' ? `On ${place.name}` : `Riding ${place.name}`) : statusLine(now, live));

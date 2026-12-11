@@ -112,6 +112,13 @@ function lastSpd(tr: RiderTrack | undefined, ls: LastSeen | undefined, t: number
   return tr && n >= 0 && tr.t[n] === t ? tr.spd[n] : null;
 }
 
+/** Live: the position shown is old enough that it has to say how old (`t` is when it was taken). */
+export function isOld(now: RiderNow): boolean {
+  // Settled in one spot (0.9.25), the phone is quiet until it moves or its next check is due.
+  const quietMs = now.ls?.here_since != null ? ((state.tunables?.around_heartbeat_s ?? 900) + 300) * 1000 : state.staleAfterMs;
+  return now.t !== null && serverNow() - now.t > quietMs;
+}
+
 /** What the map shows for one rider right now (live) or at the replay time. */
 export function riderNow(id: string): RiderNow {
   const tr = state.tracks.get(id);
@@ -132,11 +139,13 @@ export function riderNow(id: string): RiderNow {
     if (ls?.away) return { pos: { lon: ls.away.lon, lat: ls.away.lat }, look: 'away', t: ls.away.t, spd: null, alt: null, ls };
     // Far away, in a town farther out (0.9.24) or back where they're staying (0.9.4):
     // no dot at all; the strip says so.
-    if (ls?.heading || ls?.place || ls?.back_at != null) return { pos: null, look: 'away', t: ls.t, spd: null, alt: null, ls };
+    if (ls?.heading || ls?.place || ls?.back_at != null) return { pos: null, look: 'away', t: ls.place?.t ?? ls.heading?.t ?? ls.back_at ?? null, spd: null, alt: null, ls };
     // Waiting (0.8): away from every mountain, so no dot; the strip says so.
-    if (look === 'waiting') return { pos: null, look, t: ls?.t ?? null, spd: null, alt: null, ls };
-    // Riding: the dot moves smoothly between the phone's positions.
+    if (look === 'waiting') return { pos: null, look, t: null, spd: null, alt: null, ls };
+    // The phone checks in but has sent no new position for a while: out of date, as when looking back.
     const now = serverNow();
+    if ((look === 'riding' || look === 'away') && t !== null && now - t > state.staleAfterMs) look = 'stale';
+    // Riding: the dot moves smoothly between the phone's positions.
     if (look === 'riding' && pos && t !== null && now - t < GLIDE_FOR_MS) pos = glide(id, tr, { lon: pos.lon, lat: pos.lat, t, spd: lastSpd(tr, ls, t) }, now, performance.now());
     else forgetGlide(id);
     return { pos, look, t, spd: look === 'riding' ? (ls?.speed_mps ?? ls?.fix?.spd ?? null) : null, alt: ls?.fix?.alt ?? (tr?.alt[tr.alt.length - 1] ?? null), ls };

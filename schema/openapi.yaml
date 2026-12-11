@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.9.25
+  version: 0.9.26
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -29,7 +29,7 @@ info:
       day. Events and media are filed under the trip the rider is on that
       day (phones send the session's `resort_id` so this works even before
       any point arrives). Media a rider adds from a day they recorded
-      nothing themselves goes under the group's trip that day (0.9.25). Points outside every resort are accepted and
+      nothing themselves goes under the group's trip that day (0.9.26). Points outside every resort are accepted and
       counted as `dropped`; media taken on no ride day is refused at
       registration (`outside_trip`). Messages are always kept; outside a ride
       day they have no `trip_id` and are read with `GET /api/messages`.
@@ -703,6 +703,66 @@ paths:
         "204": { description: "Removed." }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/spots:
+    get:
+      tags: [read]
+      operationId: listSpots
+      summary: The group's own named places (0.9.25), "Condo", "Clubhouse".
+      description: |
+        For the group only: `401` without a rider token. Also in the stream's
+        `snapshot`, and as a `spots` event after every change, to the same
+        readers.
+      security: [{ riderToken: [] }]
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [spots]
+                properties:
+                  spots: { type: array, items: { $ref: "#/components/schemas/Spot" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [tracking]
+      operationId: putSpot
+      summary: Add a named place, or change one (0.9.25). Anyone in the group.
+      description: |
+        The client makes the `id`. Sending an `id` the group already has
+        replaces its name and position. At most 50 in a group.
+      security: [{ riderToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Spot" }
+      responses:
+        "200":
+          description: Stored.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Spot" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /api/spots/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [tracking]
+      operationId: removeSpot
+      summary: Remove a named place (0.9.25). Anyone in the group.
+      security: [{ riderToken: [] }]
+      responses:
+        "204": { description: "Removed." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   # ---------------------------------------------------------------- media
@@ -2426,7 +2486,14 @@ components:
           It stops for good only when the phone leaves the group or
           "Track automatically" is turned off; riding again pauses it, and
           it picks up when the tracker leaves `riding`/`paused`. A phone
-          with no resort in its config sends nothing. Pings carry `away`
+          with no resort in its config sends nothing.
+          The drive home (0.9.25): from a trip's first day until
+          `travel_days` after its last one, the tracker config's
+          `away_near_zone_km` is `travel_zone_km`, so phones keep sending
+          `away` all the way and the group sees the town ("In Frisco",
+          `LastSeen.place`). The position itself still never reaches the
+          map past `around_dot_m`. After that the zones are as before, and
+          an `away` from beyond them counts as a `far` report. Pings carry `away`
           (near zone) or `far` (far zone), with state `waiting` while
           Waiting and otherwise `stopped` reason `boundary`, whatever ended
           the last session. The server decides how much of `away` the map
@@ -2441,7 +2508,7 @@ components:
           item without a location is sent without one. Originals are copied
           for upload only when they may be sent (wifi, or the cell toggle),
           one at a time, never filling the phone.
-        - **Added by hand (0.9.25):** the rider can pick any photo or video
+        - **Added by hand (0.9.26):** the rider can pick any photo or video
           from the phone and add it (a video from another camera, say). None
           of the rules above apply to it, and it uploads over any network,
           since the rider asked for it right then. `taken_at` is the time
@@ -2551,15 +2618,20 @@ components:
         around_settle_min: { type: integer, default: 5, description: "Around town (0.9.24): ...for this long is settled: the stream stops until the phone moves." }
         around_heartbeat_s: { type: integer, default: 900, description: "Around town (0.9.24): while settled or on low battery, one check and live ping this often." }
         around_dot_m: { type: number, default: 3000, description: "Around town (0.9.24), server side: an `away` position at most this far past the nearest resort's boundary plus buffer is shown as a dot; farther out, only `LastSeen.place`." }
-        around_place_m: { type: number, default: 5000, description: "Around town (0.9.24), server side: the nearest named town, village or neighbourhood within this distance of an `away` position names it in `LastSeen.place`." }
+        around_place_m: { type: number, default: 12000, description: "Around town (0.9.24), server side: the nearest named town, village or neighbourhood within this distance of an `away` position names it in `LastSeen.place`. 0.9.25: 12 km (was 5), for between towns on the highway." }
+        travel_zone_km: { type: number, default: 5000, description: "The drive home (0.9.25), server side: the `away_near_zone_km` phones get while the group is on a trip." }
+        travel_days: { type: integer, default: 2, description: "The drive home (0.9.25), server side: for this many days after the trip's last day, in the resort's time zone." }
         away_road_speed_mps: { type: number, default: 20, description: "Away (0.9.5): at or above this speed (72 km/h, 45 mph) on the last two locations counts as open road." }
         away_near_km: { type: number, default: 3, description: "Away (0.9.5): within this distance past the left resort's boundary plus buffer, always the fast pace." }
         away_hide_after_s:
           type: integer
           default: 1800
           description: |
-            Server side (0.9.5). An `away` position older than this is no
-            longer shown.
+            Server side (0.9.5). `LastSeen.heading` from `far` reports older
+            than this is no longer shown. Until 0.9.24 it hid an old `away`
+            too, which put the dot back at the rider's last spot on the
+            mountain; since 0.9.25 `away` and `place` stay while they are the
+            newest position known that day, and the map says how old they are.
         height_recent_s:
           type: integer
           default: 420
@@ -2759,7 +2831,10 @@ components:
           description: |
             0.9.24: the latest report's straight-line distance, for "25 km
             away": to the resort (toward), or to the lodging when heading
-            back and the lodging is known, else to the resort.
+            back and the lodging is known, else to the resort. 0.9.25: none
+            of this for someone driving away from the lodging as well as the
+            resort (home): they get a `place` without a name, "40 mi from
+            Vail".
         eta_s:
           type: integer
           minimum: 0
@@ -2767,6 +2842,34 @@ components:
             Rough seconds to the resort (toward) or the lodging (back).
             Absent until two reports show steady progress, while stopped, or
             heading back with no lodging known.
+
+    Spot:
+      type: object
+      description: |
+        A place the group named on the map (0.9.25): the condo, the
+        clubhouse, where the car is. Only ever sent to the group.
+      required: [id, name, lat, lon]
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string, minLength: 1, maxLength: 40 }
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lon: { type: number, minimum: -180, maximum: 180 }
+
+    AtSpot:
+      type: object
+      description: |
+        The group's named place a rider is at (0.9.25), worked out by the
+        server from the position shown (`away`, else `fix` when not moving).
+      required: [id, name]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+        near:
+          type: boolean
+          description: |
+            True when the position is too rough, or another named place too
+            close, to be sure: "Near the condo", not "At the condo".
 
     NearPlace:
       type: object
@@ -2781,7 +2884,8 @@ components:
       properties:
         t: { $ref: "#/components/schemas/TimeMs", description: "When the location was taken." }
         name: { type: string, description: "The nearest named town, village or neighbourhood within `around_place_m`." }
-        name_m: { type: number, minimum: 0, description: "Meters from the position to that place's point, for \"In Avon\" (close) or \"Near Avon\". With `name` only." }
+        name_m: { type: number, minimum: 0, description: "Meters from the position to that place's point, for \"In Avon\" (close) or \"Near Avon\". With `name` only. 0.9.25: for a town whose limits are known, to those limits, 0 inside." }
+        inside: { type: boolean, description: "0.9.25: whether the position is inside the town's limits. Absent when they are not known (then `name_m` decides)." }
         resort_id: { $ref: "#/components/schemas/Id", description: "The nearest resort." }
         resort_m: { type: number, minimum: 0, description: "Meters past that resort's boundary plus buffer." }
 
@@ -3218,7 +3322,12 @@ components:
       required: [rider_id, t, state, stale]
       properties:
         rider_id: { $ref: "#/components/schemas/Id" }
-        t: { $ref: "#/components/schemas/TimeMs", description: "When the last ping arrived." }
+        t:
+          $ref: "#/components/schemas/TimeMs"
+          description: |
+            When the last ping arrived. Never the time of a position: phones
+            keep checking in with no new one. "Last seen" and "ago" use the
+            `t` of the position shown (`fix`, `away` or `place`).
         state: { $ref: "#/components/schemas/TrackerState" }
         state_since:
           $ref: "#/components/schemas/TimeMs"
@@ -3256,8 +3365,10 @@ components:
           $ref: "#/components/schemas/Point"
           description: |
             Where the rider is after leaving the ski area (0.9.5): the latest
-            `LivePing.away`, younger than `away_hide_after_s`. Sent only to
-            readers whose token is from this group; never to anyone else.
+            `LivePing.away`, with the time it was taken in its `t` (0.9.25:
+            however old, that day). Sent only to readers whose token is from
+            this group, on the stream and in the day (0.9.25) alike; never to
+            anyone else.
             Near zone only. The map shows a dot there ("Off the slopes") with no line, no
             speed and no follow. 0.9.24: only while the position is at most
             `around_dot_m` past the nearest resort's boundary plus buffer;
@@ -3292,6 +3403,20 @@ components:
             position is past `around_dot_m` but still in the near zone, as a
             place name ("In Avon") and never a position. Same readers and
             same lifetime as `away`; never with `away`.
+        spot:
+          $ref: "#/components/schemas/AtSpot"
+          description: |
+            The group's named place the rider is at (0.9.25). Same readers as
+            `away`: this group's token only. Comes before every other word
+            for where they are, however far out.
+        here_since:
+          $ref: "#/components/schemas/TimeMs"
+          description: |
+            Since when an `away` or `place` rider has stayed where they are
+            (0.9.25), once that is `around_settle_min` or more: "At the condo
+            since 6:10 PM". A settled phone is quiet for
+            `around_heartbeat_s`, so its position counts as current until it
+            misses one. Same readers as `away`.
         back_at:
           $ref: "#/components/schemas/TimeMs"
           description: |
@@ -3500,11 +3625,14 @@ components:
           when a rider's day was processed, that happened at most
           `moment_live_s` ago. Sent once per moment id; the day's `moments`
           has the whole list.
+        - `spots` (0.9.25): `spots`. The group's named places changed: the
+          whole list. Only to connections with this group's token; their
+          `snapshot` has `spots` too.
       required: [type]
       properties:
         type:
           type: string
-          enum: [snapshot, ping, event, media, media_removed, message, rider, day_updated, resort_status, resort, moment]
+          enum: [snapshot, ping, event, media, media_removed, message, rider, day_updated, resort_status, resort, moment, spots]
         server_time: { $ref: "#/components/schemas/TimeMs" }
         trip: { $ref: "#/components/schemas/Trip" }
         riders: { type: array, items: { $ref: "#/components/schemas/Rider" } }
@@ -3520,6 +3648,7 @@ components:
         rider_id: { $ref: "#/components/schemas/Id" }
         resort_id: { $ref: "#/components/schemas/Id" }
         moment: { $ref: "#/components/schemas/Moment" }
+        spots: { type: array, items: { $ref: "#/components/schemas/Spot" } }
 
     # ------------------------------------------------------------ imports
 

@@ -25,7 +25,7 @@ export type Phase = 'loading' | 'ready' | 'no-trip' | 'error';
  * lift), 'stop' (Done for the day?). Entry side (ui/EntryScreens.tsx):
  * 'join', 'you', 'group', 'days', 'invite', 'watch-menu', 'garmin', 'summary', 'compare', 'numbers'.
  */
-export type Panel = null | 'chat' | 'menu' | 'status' | 'trail' | 'stop'
+export type Panel = null | 'chat' | 'menu' | 'status' | 'trail' | 'stop' | 'spot'
   | 'join' | 'you' | 'group' | 'days'
   // entry screens (ui/EntryScreens.tsx)
   | 'invite' | 'watch-menu' | 'garmin' | 'summary' | 'compare' | 'scan' | 'numbers'
@@ -83,6 +83,10 @@ export interface State {
   dayLoading: boolean;
   riders: Map<string, Rider>;
   lastSeen: Map<string, LastSeen>;
+  /** the group's named places (0.9.25); none for a watcher */
+  spots: import('./api').Spot[];
+  /** the place being added or changed (panel 'spot') */
+  spotEdit: (import('./api').Spot & { isNew: boolean }) | null;
   tracks: Map<string, RiderTrack>;
   stats: Map<string, DayStats>;
   segments: Map<string, Segment[]>;
@@ -187,6 +191,8 @@ export const state: State = {
   dayLoading: false,
   riders: new Map(),
   lastSeen: new Map(),
+  spots: [],
+  spotEdit: null,
   tracks: new Map(),
   stats: new Map(),
   segments: new Map(),
