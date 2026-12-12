@@ -19,7 +19,7 @@ import { TopRecordCard } from './RecordCards';
 import { foldRiderCard, riderCardOpen, RiderSheet } from './RiderSheet';
 import { RunsLifts } from './RunsLifts';
 import { RidingNow, SaveOffer, usePlayer } from './Timeline';
-import { FollowBanner } from './Together';
+import { BackToMountain, FollowBanner } from './Together';
 import { SpotCard } from './SpotCard';
 import { TrailCard } from './TrailCard';
 import { NoSignal, TopBar } from './TopBar';
@@ -124,6 +124,7 @@ export function App() {
         <NoSignal />
         <TopRecordCard />
         <FollowBanner />
+        <BackToMountain />
         <RidingNow />
         <SaveOffer />
       </div>

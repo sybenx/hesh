@@ -1,6 +1,8 @@
 // Together: "Keeping Maya and Sam in view" under the top bar while the map follows
 // a group (or one rider), with a way to stop.
+import { useEffect, useState } from 'preact/hooks';
 import { stopFollowing } from '../map/follow';
+import { farFromResort, fitResort, map } from '../map/map';
 import { listNames } from '../map/riders';
 import { useStore } from './common';
 import { IconClose } from './icons';
@@ -21,4 +23,17 @@ export function FollowBanner() {
       <button class="icon-btn small" aria-label="Stop moving the map" onClick={stopFollowing}><IconClose size={15} /></button>
     </div>
   );
+}
+
+/** Out on the drive home with no card open: the way back. */
+export function BackToMountain() {
+  const s = useStore();
+  const [far, setFar] = useState(false);
+  useEffect(() => {
+    const on = () => setFar(farFromResort());
+    map.on('moveend', on);
+    return () => { map.off('moveend', on); };
+  }, []);
+  if (!far || !s.pkg || s.selected || s.panel || s.following) return null;
+  return <button type="button" class="banner glass to-mountain" onClick={() => fitResort()}>Back to the mountain</button>;
 }

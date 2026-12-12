@@ -169,6 +169,33 @@ try {
       const text = await page.locator('.strip').first().innerText();
       for (const w of ['In Frisco', 'Near Silverthorne', 'In Idaho Springs · seen 11 min ago', '87 mi from Juniper Ridge']) ok(text.includes(w), `around: the drive home says "${w}"`);
     });
+    await session('phone', PHONE, '/#token=dev-token', async (page, shot) => {
+      await page.waitForTimeout(1500);
+      const away = () => page.evaluate(() => window.corduroyMap.getCenter().lng);
+      ok(Math.abs(await away() + 113.1) < 0.2, 'road: the map still opens on the mountain');
+      await page.locator('.chip', { hasText: 'Idaho Springs' }).click();
+      await page.waitForFunction(() => window.corduroyMap.getLayer('far-roads') && window.corduroyMap.areTilesLoaded(), undefined, { timeout: 15000 });
+      await page.waitForTimeout(1800);
+      ok(Math.abs(await away() + 105.513) < 0.3, 'road: tapping someone driving goes to them');
+      await shot('road', 500);
+      await page.locator('[aria-label="Close"]').first().click();
+      await page.waitForTimeout(1800);
+      await shot('road-all', 300);
+      ok(await page.locator('.rgroup').count() === 1, 'road: closing shows everyone on the road, a shared car as one');
+      await page.getByRole('button', { name: 'Back to the mountain' }).click();
+      await page.waitForTimeout(1800);
+      ok(Math.abs(await away() + 113.1) < 0.2 && await page.getByRole('button', { name: 'Back to the mountain' }).count() === 0, 'road: one tap goes back to the mountain');
+      await page.locator('.chip', { hasText: 'Leo' }).click();
+      await page.waitForTimeout(2200);
+      await shot('road-empty', 300);
+      await page.mouse.click(60, 150);
+      await page.locator('[aria-label="Close"]').first().click().catch(() => {});
+      await page.waitForTimeout(1500);
+      await page.locator('[role=slider], input[type=range]').first().focus();
+      for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowLeft');
+      await page.waitForTimeout(2200);
+      ok(Math.abs(await away() + 113.1) < 0.2, 'road: looking back goes to the mountain');
+    });
     // The group's places.
     stopMock();
     await startMock('full', { MOCK_AROUND: 'spots' });

@@ -118,14 +118,16 @@ const HOLD_MS = 550;
 const HOLD_MOVE_PX = 4;
 /** A busy phone hears about the finger moving late: the hold counts only once it has caught up. */
 const HOLD_SURE_MS = 80;
+/** A held finger that then moves this far was dragging the map all along. */
+const UNHOLD_PX = 16;
 
 /** Hold a finger on the map (or right-click) to add a place there. */
 export function installHold(): () => void {
   const el = map.getCanvasContainer();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let from: [number, number] | null = null;
-  /** The finger that opened the card is still down. */
-  let held = false;
+  /** Where the finger that opened the card is, while it is still down. */
+  let held: [number, number] | null = null;
   const stop = () => { clearTimeout(timer); timer = undefined; from = null; };
   const add = (x: number, y: number) => {
     if (!state.me || state.tv || state.panel === 'spot') return false;
@@ -142,24 +144,29 @@ export function installHold(): () => void {
       const f = from;
       stop();
       if (!add(f[0], f[1])) return;
-      held = true;
+      held = f;
       navigator.vibrate?.(15);
     }), ms);
   };
   const start = (e: TouchEvent) => {
     stop();
-    held = false;
+    held = null;
     if (e.touches.length !== 1 || e.target !== map.getCanvas()) return;
     from = [e.touches[0].clientX, e.touches[0].clientY];
     due(HOLD_MS, false);
   };
   const move = (e: TouchEvent) => {
+    // Still going: a drag that began slowly, not a hold. The card goes again.
+    if (held && (e.touches.length !== 1 || Math.hypot(e.touches[0].clientX - held[0], e.touches[0].clientY - held[1]) > UNHOLD_PX)) {
+      held = null;
+      if (state.spotEdit?.isNew) update({ panel: null, spotEdit: null });
+    }
     if (from && (e.touches.length !== 1 || Math.hypot(e.touches[0].clientX - from[0], e.touches[0].clientY - from[1]) > HOLD_MOVE_PX)) stop();
   };
   const end = (e: TouchEvent) => {
     stop();
     if (!held) return;
-    held = false;
+    held = null;
     // No tap follows: it would move the new pin, and take the keyboard away.
     e.preventDefault();
     document.querySelector<HTMLInputElement>('.spot-card input')?.focus();
