@@ -1,5 +1,5 @@
 // A rider's photos and videos from the whole trip, under the buttons on
-// their card (RiderSheet.tsx): the first row peeks out, pull the card up
+// their card (RiderSheet.tsx), newest first like their runs: the first row peeks out, pull the card up
 // for the rest. Save all downloads every original at once.
 import { useEffect, useState } from 'preact/hooks';
 import { api, type Media } from '../api';
@@ -20,7 +20,7 @@ export function useRiderPhotos(id: string | null): RiderPhotos | null {
     if (!tripId || !id) return;
     let live = true;
     api.tripMedia(tripId, id).then(
-      (r) => live && setGot({ key, v: { list: r.media.filter((m) => m.preview_url), zip: r.zip_url } }),
+      (r) => live && setGot({ key, v: { list: r.media.filter((m) => m.preview_url).reverse(), zip: r.zip_url } }),
       () => live && setGot((g) => (g?.key === key ? g : { key, v: { list: [], zip: null } })),
     );
     return () => { live = false; };

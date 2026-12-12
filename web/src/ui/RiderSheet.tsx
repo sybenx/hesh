@@ -129,13 +129,14 @@ const PEEK = 56;
 
 /**
  * At rest the card ends just past the buttons with the first photos peeking
- * out; scrolling into them pulls it up as tall as the screen allows, and
- * scrolling back to the top lets it settle again.
+ * out; scrolling into them pulls it up as tall as the screen allows. A
+ * scroll or drag down once back at the top lets it settle again.
  */
 function usePull(id: string | null, has: boolean) {
   const body = useRef<HTMLDivElement>(null);
   const [rest, setRest] = useState<number | null>(null);
   const [pulled, setPulled] = useState(false);
+  const touchY = useRef<number | null>(null);
   useLayoutEffect(() => {
     const el = body.current;
     // Someone else's card starts at rest, scrolled to the top.
@@ -152,10 +153,21 @@ function usePull(id: string | null, has: boolean) {
     for (const c of el.children) ro.observe(c);
     return () => ro.disconnect();
   }, [id, has]);
-  const onScroll = () => setPulled((body.current?.scrollTop ?? 0) > 2);
+  const pull = (on: boolean) => { if (on !== pulled) setPulled(on); };
+  // Scrolling into the photos pulls it up. Reaching the top again does not
+  // let it down on its own (the browser also scrolls back as the card grows):
+  // like a phone's own sheets, one more scroll or drag down at the top does.
+  const onScroll = () => { if ((body.current?.scrollTop ?? 0) > 2) pull(true); };
+  const atTop = () => (body.current?.scrollTop ?? 0) <= 0;
+  const onWheel = (e: WheelEvent) => { if (pulled && e.deltaY < 0 && atTop()) pull(false); };
+  const onTouchStart = (e: TouchEvent) => { touchY.current = e.touches[0]?.clientY ?? null; };
+  const onTouchMove = (e: TouchEvent) => {
+    const y0 = touchY.current, y = e.touches[0]?.clientY;
+    if (pulled && y0 != null && y != null && y - y0 > 24 && atTop()) { touchY.current = null; pull(false); }
+  };
   // Pulled: as tall as everything in it (the card's own limit stops it short of the top bar).
   const style = has && rest != null ? { maxHeight: `${pulled ? body.current?.scrollHeight ?? rest : rest}px` } : undefined;
-  return { body, pulled, onScroll, style };
+  return { body, pulled, style, handlers: { onScroll, onWheel, onTouchStart, onTouchMove } };
 }
 
 /** `onFold`: looking back, a chevron folds the card back over the timeline. */
@@ -183,7 +195,7 @@ export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
         {onFold && <button class="icon-btn" aria-label="Show less" aria-expanded={true} onClick={onFold}><IconChevron dir="down" size={18} /></button>}
         <button class="icon-btn" aria-label="Close" onClick={onFold ? closeRider : onRoad(id) ? leaveRoad : () => update({ selected: null })}><IconClose size={18} /></button>
       </div>
-      <div class="sheet-body" ref={pull.body} onScroll={pull.onScroll} style={pull.style}>
+      <div class="sheet-body" ref={pull.body} {...pull.handlers} style={pull.style}>
         {(now.pos || photos?.zip) && (
           <div class="metrics">
             {now.look === 'riding' && (now.spd ?? 0) >= 0.5 && (

@@ -147,9 +147,29 @@ try {
       await shot('rider-photo-open', 800);
       ok(/of 9/.test(await page.locator('.viewer-count').innerText().catch(() => '')), 'the viewer steps through all of his photos');
       await page.keyboard.press('Escape');
-      await page.locator('.sheet-body').evaluate((el) => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')); });
-      await page.waitForTimeout(500);
+      await page.locator('.sheet-body').evaluate((el) => { el.scrollTop = 0; });
+      const b0 = await page.locator('.sheet-body').boundingBox();
+      await page.mouse.move(b0.x + b0.width / 2, b0.y + 40);
+      await page.mouse.wheel(0, -120);
+      await page.waitForTimeout(600);
       ok(Math.abs((await sheet.boundingBox()).height - restH) < 4, 'back at the top the card settles again');
+      // Only a few photos (Maya's 4): pulled up it all fits, and it must stay up, not bounce.
+      await tapChip(page, 'Maya');
+      await page.locator('.rider-photos img').first().waitFor({ timeout: 5000 }).catch(() => {});
+      const body = await page.locator('.sheet-body').boundingBox();
+      await page.mouse.move(body.x + body.width / 2, body.y + body.height - 30);
+      for (let k = 0; k < 6; k++) { await page.mouse.wheel(0, 120); await page.waitForTimeout(60); }
+      await page.waitForTimeout(1200);
+      ok(await page.locator('.card.sheet.pulled').count() === 1, 'a few photos: pulled up, the card stays up');
+      const last = await page.locator('.rider-photos li').last().boundingBox();
+      const c2 = await sheet.boundingBox();
+      ok(last && last.y + last.height <= c2.y + c2.height + 1, 'a few photos: the last one shows whole');
+      const save = await page.locator('.save-all').boundingBox();
+      ok(save && save.y >= c2.y && save.y + save.height <= c2.y + c2.height, 'pulled up, Save all stays in view');
+      await shot('rider-photos-few', 400);
+      for (let k = 0; k < 3; k++) { await page.mouse.wheel(0, -120); await page.waitForTimeout(60); }
+      await page.waitForTimeout(600);
+      ok(await page.locator('.card.sheet.pulled').count() === 0, 'a few photos: scrolling back down lets it settle');
     });
     await session('desktop', DESKTOP, '/', async (page, shot) => {
       await shot('live');
