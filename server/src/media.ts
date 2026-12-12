@@ -392,6 +392,34 @@ export class MediaService {
     return rows.filter((m) => this.visible(m, viewer) && this.complete(m, 'original'));
   }
 
+  // ------------------------------------------------------------ trip (0.9.28)
+
+  /** Every item of a trip this viewer sees, oldest first, maybe one rider's. */
+  private tripRows(tripId: string, viewer: Viewer, rider: string | null): MediaRow[] {
+    const rf = rider ? ' AND rider_id = @rider' : '';
+    const rows = this.db.prepare(`SELECT * FROM media WHERE trip_id = @trip AND deleted = 0${rf} ORDER BY taken_at`).all({ trip: tripId, rider }) as MediaRow[];
+    return rows.filter((m) => this.visible(m, viewer));
+  }
+
+  /** A trip's media for one rider's card, and the zip of their originals. */
+  forTrip(tripId: string, viewer: Viewer, rider: string | null): { media: Media[]; zip_url: string | null } {
+    const rows = this.tripRows(tripId, viewer, rider);
+    const originals = rows.filter((m) => this.complete(m, 'original'));
+    let zip: string | null = null;
+    if (originals.length) {
+      const q = new URLSearchParams();
+      if (rider) q.set('rider', rider);
+      if (originals.some((m) => !this.isPublic(m))) q.set('sig', this.sign(`tripzip|${tripId}|${rider ?? ''}`));
+      zip = `/api/trips/${tripId}/media.zip${q.size ? `?${q}` : ''}`;
+    }
+    return { media: rows.map((m) => this.view(m)), zip_url: zip };
+  }
+
+  /** Items whose originals go in the trip's zip for this viewer. */
+  tripZipItems(tripId: string, viewer: Viewer, rider: string | null): MediaRow[] {
+    return this.tripRows(tripId, viewer, rider).filter((m) => this.complete(m, 'original'));
+  }
+
   fileStat(m: MediaRow, v: Variant): { path: string; size: number } | null {
     if (!this.complete(m, v)) return null;
     const p = this.path(m.id, v);
