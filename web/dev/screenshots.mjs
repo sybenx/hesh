@@ -126,6 +126,31 @@ try {
       await tapChip(page, 'Ava');
       await shot('stale', 1500);
     });
+    // A rider's photos from the whole trip: the first row peeks under the buttons, pull up for all.
+    await session('phone', PHONE, '/', async (page, shot) => {
+      await tapChip(page, 'Theo');
+      await page.locator('.rider-photos img').first().waitFor({ timeout: 5000 }).catch(() => {});
+      ok(await page.locator('.rider-photos li').count() >= 9, "Theo's card shows his photos from the whole trip");
+      ok(await page.locator('.metrics .save-all').count() === 1, 'Save all sits on the battery line');
+      const sheet = page.locator('.card.sheet');
+      const restH = (await sheet.boundingBox()).height;
+      const grid = await page.locator('.rider-photos').boundingBox();
+      const card = await sheet.boundingBox();
+      ok(grid.y < card.y + card.height && grid.y + 30 < card.y + card.height + 8, 'the first photos peek out under the buttons');
+      await shot('rider-photos', 600);
+      await page.locator('.sheet-body').evaluate((el) => { el.scrollTop = 40; el.dispatchEvent(new Event('scroll')); });
+      await page.waitForTimeout(500);
+      ok((await sheet.boundingBox()).height > restH + 100, 'scrolling into the photos pulls the card up');
+      await page.locator('.sheet-body').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      await shot('rider-photos-up', 500);
+      await page.locator('.rider-photos button').first().click();
+      await shot('rider-photo-open', 800);
+      ok(/of 9/.test(await page.locator('.viewer-count').innerText().catch(() => '')), 'the viewer steps through all of his photos');
+      await page.keyboard.press('Escape');
+      await page.locator('.sheet-body').evaluate((el) => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')); });
+      await page.waitForTimeout(500);
+      ok(Math.abs((await sheet.boundingBox()).height - restH) < 4, 'back at the top the card settles again');
+    });
     await session('desktop', DESKTOP, '/', async (page, shot) => {
       await shot('live');
       await tapChip(page, 'Maya');

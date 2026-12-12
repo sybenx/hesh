@@ -871,6 +871,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/trips/{id}/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 0.9.28: every photo and video of a trip, oldest first, for one rider's card. Same visibility rule as the day.
+         * @description Items on the map only (preview complete, visible to this caller).
+         *     `rider` narrows it to one person. `zip_url` downloads the same items'
+         *     originals; null when none of them has its original yet.
+         */
+        get: operations["getTripMedia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trips/{id}/media.zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 0.9.28: every original of a trip (or one rider's, with `rider`) as a zip, streamed.
+         * @description Use `TripMedia.zip_url`; it carries `sig` when it includes private media.
+         */
+        get: operations["downloadTripMedia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/resorts/{id}/package": {
         parameters: {
             query?: never;
@@ -2725,6 +2771,15 @@ export interface components {
             preview: components["schemas"]["VariantStatus"];
             /** @description Absent until the original is declared. */
             original?: components["schemas"]["VariantStatus"];
+        };
+        /** @description 0.9.28: a trip's photos and videos for one rider's card, and the zip of their originals. */
+        TripMedia: {
+            media: components["schemas"]["Media"][];
+            /**
+             * Format: uri-reference
+             * @description Downloads every original listed that is complete. Null when none is. Use as given.
+             */
+            zip_url: string | null;
         };
         Media: {
             id: components["schemas"]["Id"];
@@ -4817,6 +4872,58 @@ export interface operations {
                 id: components["parameters"]["TripId"];
                 /** @description Local date in the resort's timezone. */
                 date: components["parameters"]["LocalDate"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Zip archive. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getTripMedia: {
+        parameters: {
+            query?: {
+                rider?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["TripId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripMedia"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    downloadTripMedia: {
+        parameters: {
+            query?: {
+                rider?: string;
+                /** @description Signature the server puts in URLs it returns for private media. Opaque; never built by clients. */
+                sig?: components["parameters"]["Sig"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["TripId"];
             };
             cookie?: never;
         };
