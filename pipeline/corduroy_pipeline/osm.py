@@ -326,7 +326,7 @@ def wooded_areas(clip: Path, work: Path, area: ogr.Geometry, simplify_m: float =
     run(["osmium", "tags-filter", "-O", "-o", filt, clip, "wr/natural=wood", "wr/landuse=forest"])
     h = _Woods()
     h.apply_file(str(filt), locations=True)
-    feats, union = [], None
+    feats, shapes = [], ogr.Geometry(ogr.wkbMultiPolygon)
     for cls, oid, gj in h.items:
         g = geo.from_geojson(gj)
         if not g.IsValid():
@@ -340,8 +340,11 @@ def wooded_areas(clip: Path, work: Path, area: ogr.Geometry, simplify_m: float =
             g = g.GetGeometryRef(0).Clone()
         feats.append({"type": "Feature", "properties": {"osm_id": oid, "class": cls},
                       "geometry": json.loads(g.ExportToJson(["COORDINATE_PRECISION=6"]))})
-        union = g if union is None else union.Union(g)
+        for p in ([g] if g.GetGeometryName() == "POLYGON" else g):
+            shapes.AddGeometry(p)
     feats.sort(key=lambda f: f["properties"]["osm_id"])
+    # All at once: adding one at a time took 7 minutes for Park City's 1,500.
+    union = shapes.UnaryUnion() if feats else None
     return {"fc": _fc(feats), "union": union, "broken": h.broken}
 
 

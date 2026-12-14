@@ -52,7 +52,7 @@ export interface TrackerUiState {
   alerts_off: boolean;
   /** The phone limits Hesh in the background (battery optimization, restricted, no background refresh). False from an app that does not say. */
   limited: boolean;
-  /** Location works only while Hesh is on screen, so it can't start by itself (0.9.29). False from an app that does not say. */
+  /** Location works only while Hesh is on screen, so it can't start by itself (0.9.29). Worked out for an Android app that does not say (onlyOpen below). */
   only_open: boolean;
 }
 
@@ -119,6 +119,16 @@ function skiArea(x: unknown): { id: string; name: string } | null {
   return typeof id === 'string' && id && typeof name === 'string' && name.trim() ? { id, name: name.trim() } : null;
 }
 
+/**
+ * Android up to 0.6.0 sends no `only_open`. There `setup_needed` means location
+ * all the time, notifications or battery is missing, and the last two have their
+ * own fields, so with both fine it is location. Not on an iPhone, where missing
+ * motion access sets it too.
+ */
+function onlyOpen(o: Record<string, unknown>): boolean {
+  return o.setup_needed === true && o.alerts_off === false && o.limited === false && appPlatform() === 'android';
+}
+
 /** Read a TrackerUiState from the app's JSON; anything unreadable is null. */
 export function parseTrackerState(json: unknown): TrackerUiState | null {
   let o: Record<string, unknown>;
@@ -142,7 +152,7 @@ export function parseTrackerState(json: unknown): TrackerUiState | null {
     auto_track: typeof o.auto_track === 'boolean' ? o.auto_track : null,
     alerts_off: o.alerts_off === true,
     limited: o.limited === true,
-    only_open: o.only_open === true,
+    only_open: typeof o.only_open === 'boolean' ? o.only_open : onlyOpen(o),
   };
 }
 

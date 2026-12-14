@@ -3,7 +3,7 @@
 // Stop: "At <ski area>?" (SkiAreaCard), Start skiing (MapStart, only when auto
 // start can't run), Waiting, AutoStopped at the bottom; BatterySaver,
 // BatteryStop, LocationOff, Limited and AlertsOff under the top bar.
-import { addSkiArea, inApp, openLocationSettings, openSetup, skipSkiArea, startAnyway, startSkiing, type TrackerUiState } from '../nativeApp';
+import { addSkiArea, appInfo, appPlatform, inApp, openLocationSettings, openSetup, skipSkiArea, startAnyway, startSkiing, type TrackerUiState } from '../nativeApp';
 import { state, update } from '../store';
 import { useStore } from './common';
 import { fmt } from './format';
@@ -202,7 +202,8 @@ export function TopRecordCard() {
     );
   }
   // Location only while Hesh is open: it can't start by itself, so a day goes missing. Once a day until it's fixed.
-  if (t.only_open) {
+  // Not with Track automatically off: then tapping Start is what they chose.
+  if (t.only_open && appInfo()?.auto_track !== false) {
     const key = `onlyopen:${s.today}`;
     if (!s.dismissed.has(key)) {
       return (
@@ -211,7 +212,9 @@ export function TopRecordCard() {
             <span class="rec-ico warn"><IconLocationOff size={20} /></span>
             <span class="grow-col">
               <b class="rec-title">Hesh can't start by itself</b>
-              <small class="rec-text">Allow location all the time and you won't need to tap Start.</small>
+              <small class="rec-text">{appPlatform() === 'ios'
+                ? 'Tap Fix it and set Location to Always. Then you won\'t need to tap Start.'
+                : 'Tap Fix it, then Allow next to Location, and choose "Allow all the time". Then you won\'t need to tap Start.'}</small>
             </span>
           </div>
           <div class="card-actions bare">

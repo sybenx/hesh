@@ -250,7 +250,12 @@ fun SetupScreen(request: SetupRequest, name: String?, onStart: () -> Unit, onDon
                 Text(lead(r.required), color = BodyInk, fontSize = 16.sp, lineHeight = 23.sp)
             }
             Column {
-                SetupRow("Location, all the time", "So your dot keeps moving with the phone in your pocket.", r.location, ::allowLocation)
+                SetupRow(
+                    "Location, all the time",
+                    // Android's own page opens next and doesn't say which choice Hesh needs.
+                    if (!r.location && Health.hasLocation(context)) "Choose \"Allow all the time\" so your day records by itself."
+                    else "So your dot keeps moving with the phone in your pocket.",
+                    r.location, ::allowLocation)
                 SetupRow("Notifications", "Group messages wait until you stop, so your pocket stays quiet on a run.", r.notifications, ::allowNotifications)
                 SetupRow("Keep running in the background", "So the phone doesn't pause Hesh halfway down a run.", r.keepRunning, ::allowKeepRunning)
                 SetupRow("Photos you take while skiing", "They show up on the map where you took them.", r.photos, ::allowPhotos)

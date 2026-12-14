@@ -148,6 +148,18 @@ async function main() {
     ok(await page.locator('.top-card', { hasText: 'may stop Hesh' }).count() === 0, 'limited: nothing while not recording');
     await tracker(page, { state: 'idle', limited: false, alerts_off: false, only_open: true });
     await shot('only-open');
+    // Android 0.6.0 sends no only_open: worked out from what it does send, and only when notifications and battery are fine.
+    const old = (o) => page.evaluate((x) => window.Corduroy.onTrackerState(JSON.stringify({ v: 1, state: 'idle', ...x })), o);
+    const card = page.locator('.top-card', { hasText: "Hesh can't start by itself" });
+    await old({ setup_needed: true, alerts_off: true, limited: false });
+    await page.waitForTimeout(200);
+    ok(await card.count() === 0, 'old app, notifications missing: not blamed on location');
+    await old({ setup_needed: true });
+    await page.waitForTimeout(200);
+    ok(await card.count() === 0, 'older app that says too little: no guess');
+    await old({ setup_needed: true, alerts_off: false, limited: false });
+    await page.waitForTimeout(200);
+    ok(await card.count() === 1, 'old app, only location missing: the card shows');
     ok(await page.locator('.top-card', { hasText: "Hesh can't start by itself" }).count() === 1, 'location only while open: says so before the day, not after');
     await page.locator('.top-card .btn', { hasText: 'Fix it' }).click();
     ok((await page.evaluate(() => window.__calls)).filter((c) => c === 'openSetup').length === 2, 'Fix it opens the app setup');
