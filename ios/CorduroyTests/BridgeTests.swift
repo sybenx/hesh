@@ -28,7 +28,7 @@ final class BridgeTests: XCTestCase {
         let o = ui(MachineState())
         XCTAssertEqual(o["state"] as? String, "idle")
         for k in ["v", "state", "resort_id", "since_ms", "stop_reason", "stopped_at_ms", "battery_pct", "charging", "low_power",
-                  "day_ends_at_ms", "setup_needed", "ski_area", "auto_track", "alerts_off", "limited"] {
+                  "day_ends_at_ms", "setup_needed", "ski_area", "auto_track", "alerts_off", "limited", "only_open"] {
             XCTAssertNotNil(o[k], k)
         }
         XCTAssertEqual(o["alerts_off"] as? Bool, false)

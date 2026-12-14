@@ -265,7 +265,8 @@ final class MapApp: NSObject, ObservableObject {
             locationOn: t.locationServicesEnabled,
             locationAllowed: SetupChecks.canStart(t) && t.preciseLocation,
             setupNeeded: SetupChecks.needed(services), skiArea: area, autoTrack: t.autoStarts,
-            alertsOff: !SetupChecks.notifications(services.notifier), limited: !SetupChecks.keepRunning(t))
+            alertsOff: !SetupChecks.notifications(services.notifier), limited: !SetupChecks.keepRunning(t),
+            onlyOpen: t.authStatus == .authorizedWhenInUse)
         return TrackerUi.string(input)
     }
 
@@ -665,7 +666,8 @@ struct ShareContent: Identifiable {
 /// Share log: the rolling log with a short summary of the phone and settings on top.
 @MainActor
 enum AppLog {
-    static func file() -> URL? {
+    /// A short summary of the phone and settings.
+    static func header() -> String {
         let services = AppServices.shared
         let tracker = services.tracker
         let model = services.model
@@ -692,9 +694,14 @@ enum AppLog {
             header += "Tunables \(String(decoding: data, as: UTF8.self))\n"
         }
         header += "----\n"
+        return header
+    }
+
+    static func file() -> URL? {
+        let services = AppServices.shared
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("hesh-log.txt")
         do {
-            try Data((header + services.log.fullText()).utf8).write(to: url, options: .atomic)
+            try Data((header() + services.log.fullText()).utf8).write(to: url, options: .atomic)
             return url
         } catch {
             return nil
