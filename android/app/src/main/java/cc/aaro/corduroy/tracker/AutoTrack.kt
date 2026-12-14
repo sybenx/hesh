@@ -97,14 +97,14 @@ object AutoTrack {
 
     /** The lifts closed with the phone still near a resort (0.9.1): start when it heads out the next morning. */
     @SuppressLint("MissingPermission")
-    fun markHereIfNear(c: Context) {
+    fun markHereIfNear(c: Context, why: String = "lifts closed") {
         val app = c.applicationContext
         if (!enabled(app)) return
         val cfg = Prefs(app).config() ?: return
         LocationServices.getFusedLocationProviderClient(app).lastLocation.addOnSuccessListener { loc ->
             if (loc == null) return@addOnSuccessListener
             val r = AutoStartRules.near(cfg, loc.latitude, loc.longitude) ?: return@addOnSuccessListener
-            DebugLog.log("Auto start: lifts closed near ${r.name}; starting again once you head out")
+            DebugLog.log("Auto start: $why near ${r.name}; starting again once you head out")
             markSpot(app, loc.latitude, loc.longitude)
         }
     }

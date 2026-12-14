@@ -129,6 +129,8 @@ enum TrackerOutput: Equatable {
     case event(EventIn)
     /// Show the "tracking ended" notification (never for STOP).
     case notifyStop(StopReason, at: Int64)
+    /// Waiting ended back at the lodging: maybe only lunch, so watch for heading out again.
+    case backAtLodging
     case transition(from: TrackerState, to: TrackerState, note: TransitionNote)
     case lowPowerChanged(Bool)
     case log(String)
@@ -1387,6 +1389,7 @@ struct TrackerMachine {
         if prev != .waiting { emit(.event(stateEvent(t: at))) }
         sendPing(now, backHome: backHome)
         // Back at the lodging (0.9.4): nothing new for the rider to see.
+        if backHome { emit(.backAtLodging) }
         if r != .user && !backHome { emit(.notifyStop(r, at: at)) }
         if r == .boundary { emit(.leftResort(s.sessionResort)) }
     }

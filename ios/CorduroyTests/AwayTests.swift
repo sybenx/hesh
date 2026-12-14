@@ -135,6 +135,7 @@ final class AwayTests: XCTestCase {
         XCTAssertEqual(h.m.s.stopReason, .dayOver)
         XCTAssertEqual(h.pings.last?.backHome, true)
         XCTAssertTrue(h.notifies.isEmpty, "the rider sees nothing new")
+        XCTAssertEqual(h.out.filter { if case .backAtLodging = $0 { return true } else { return false } }.count, 1, "watched for heading out again")
     }
 
     func testWaitingAtLodgingRightAfterStartKeepsWaiting() {
