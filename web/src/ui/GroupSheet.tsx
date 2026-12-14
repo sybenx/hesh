@@ -126,7 +126,7 @@ export function GroupSheet() {
                 const row = (
                   <>
                     <Avatar r={r} size={36} />
-                    <span class="en-row-text"><b>{r.name}{isMe ? ' (you)' : ''}</b>{r.organizer && <small>Organizer</small>}{note && <small class="gs-phone">{note.text}</small>}{phones && !notes.has(r.id) && <small>Hesh isn't on their phone</small>}</span>
+                    <span class="en-row-text"><b>{r.name}{isMe ? ' (you)' : ''}</b>{r.organizer && <small>Organizer</small>}{note && <small class="gs-phone">{isMe ? note.text.replace(/their/g, 'your') : note.text}</small>}{phones && !notes.has(r.id) && <small>Hesh isn't on their phone</small>}</span>
                     {canAct && <span class={`en-row-end gs-chev${on ? ' on' : ''}`}><IcChevronDown /></span>}
                   </>
                 );

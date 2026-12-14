@@ -1007,8 +1007,8 @@ try {
 
       const row = (name) => gs.locator('.gs-list li', { hasText: name });
       ok(await row('Theo').locator('.gs-phone', { hasText: "Won't start unless they open Hesh" }).count() === 1, "a phone that can't start by itself says so on its rider");
-      ok(await row('Jun').locator('.gs-phone', { hasText: 'Hesh expired' }).count() === 1, 'an iPhone whose install ran out says so');
-      ok(await row('Ava').locator('.gs-phone', { hasText: 'Phone last checked in' }).count() === 1, 'a quiet phone says since when');
+      ok(await row('Jun').locator('.gs-phone', { hasText: 'Hesh stopped working' }).count() === 1, 'an iPhone whose install ran out says so');
+      ok(await row('Ava').locator('.gs-phone', { hasText: 'Nothing from their phone since' }).count() === 1, 'a quiet phone says since when');
       ok(await row('Maya').locator('.gs-phone').count() === 0, 'a phone that is ready says nothing');
       ok(await gs.locator('.gs-actions').count() === 0, "a rider's actions stay hidden until their row is tapped");
       await row('Theo').locator('.en-row').click();

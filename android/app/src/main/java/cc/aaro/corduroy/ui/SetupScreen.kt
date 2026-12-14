@@ -86,7 +86,6 @@ private const val NO_QUESTION_MS = 500L
 private data class Rows(val location: Boolean, val notifications: Boolean, val keepRunning: Boolean, val photos: Boolean) {
     /** Rows recording all day depends on that are still missing. */
     val required get() = listOf(location, notifications, keepRunning).count { !it }
-    val all get() = required + if (photos) 0 else 1
 }
 
 private fun rows(c: Context) = Rows(SetupChecks.location(c), SetupChecks.notifications(c), SetupChecks.keepRunning(c), SetupChecks.photos(c))
@@ -271,8 +270,8 @@ fun SetupScreen(request: SetupRequest, name: String?, onStart: () -> Unit, onDon
                     .clickable(role = Role.Button, onClick = ::close),
                 contentAlignment = Alignment.Center,
             ) { Text("Open the map", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight(650)) }
-            if (r.all > 0) {
-                Text("You can do this later from You.", color = Muted, fontSize = 13.5.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            if (r.required > 0) { // Settings offers Finish setting up only then; photos alone are extra
+                Text("You can finish this later in Settings (tap your picture on the map).", color = Muted, fontSize = 13.5.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }
         }
     }

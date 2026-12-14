@@ -15,23 +15,25 @@ const SETUP = 'On their phone, open Hesh, go to Settings and tap Finish setting 
 const PROBLEMS: Array<[GroupPhone['problems'][number], PhoneNote]> = [
   ['location_off', { text: 'Location is turned off', fix: 'Turn on location in their phone\'s settings.' }],
   ['no_permission', { text: 'Hesh can\'t use location', fix: SETUP }],
-  ['approximate_location', { text: 'Location is too rough to record', fix: SETUP }],
+  ['approximate_location', { text: 'Only a rough location is allowed', fix: SETUP }],
   ['only_while_open', { text: 'Won\'t start unless they open Hesh', fix: SETUP }],
   ['background_limited', { text: 'May stop recording with the screen off', fix: SETUP }],
   ['auto_off', { text: 'Track automatically is off', fix: 'On their phone, open Hesh, go to Settings and turn on Track automatically.' }],
   ['notifications_off', { text: 'Notifications are off', fix: SETUP }],
 ];
 
+const shortDay = (t: number) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const day = (t: number) => new Date(t).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
 /** Null when the phone is ready. */
 export function phoneNote(p: GroupPhone, now: number): PhoneNote | null {
   const reinstall = 'Install Hesh on their iPhone again with the cable. Nothing recorded is lost.';
-  if (p.works_until !== undefined && p.works_until <= now) return { text: `Hesh expired ${day(p.works_until)}`, fix: reinstall };
-  if (p.heard_at === undefined) return { text: 'Phone hasn\'t checked in lately', fix: 'Open Hesh on their phone.' };
-  if (now - p.heard_at > QUIET_MS[p.platform]) return { text: `Phone last checked in ${day(p.heard_at)}`, fix: 'Open Hesh on their phone.' };
+  const reinstallBy = 'Before then, install Hesh on their iPhone again with the cable. Nothing recorded is lost.';
+  if (p.works_until !== undefined && p.works_until <= now) return { text: `Hesh stopped working ${day(p.works_until)}`, fix: reinstall };
+  if (p.heard_at === undefined) return { text: 'Nothing from their phone lately', fix: 'Open Hesh on their phone.' };
+  if (now - p.heard_at > QUIET_MS[p.platform]) return { text: `Nothing from their phone since ${shortDay(p.heard_at)}`, fix: 'Open Hesh on their phone.' };
   if (p.checked_at === undefined) return { text: 'Needs the latest Hesh', fix: p.platform === 'ios' ? reinstall : 'Open Hesh on their phone to update it.' };
   for (const [k, note] of PROBLEMS) if (p.problems.includes(k)) return note;
-  if (p.works_until !== undefined && p.works_until - now < ENDS_SOON_MS) return { text: `Hesh expires ${day(p.works_until)}`, fix: reinstall };
+  if (p.works_until !== undefined && p.works_until - now < ENDS_SOON_MS) return { text: `Hesh stops working ${day(p.works_until)}`, fix: reinstallBy };
   return null;
 }
