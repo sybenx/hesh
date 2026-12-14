@@ -164,7 +164,7 @@ h2, p { margin: 0; }
 .metrics { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
 .metric + .metric { border-left: 1px solid var(--line); padding-left: 12px; }
 .metric-v { font-size: var(--fs-title); font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; display: flex; align-items: center; }
-.metric-l { font-size: var(--fs-caption); color: var(--muted); margin-top: 2px; }
+.metric-l { font-size: var(--fs-caption); color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .batt { display: inline-flex; align-items: center; gap: 5px; }
 .batt.low { color: var(--red); }
 .today { margin-top: 12px; font-size: var(--fs-secondary); color: var(--muted); }
@@ -1140,3 +1140,19 @@ button.ev-who:active { background: var(--press); }
 .tv-order-row span { display: flex; align-items: center; padding-right: 2vh; font-weight: 600; opacity: 0.85; white-space: nowrap; }
 .tv-order-row.is-off { opacity: 0.6; }
 .hl-days > .hl-label { grid-column: 1 / -1; margin: 0; padding: 0; border: 0; }
+
+/* a rider's photos from the whole trip, under the buttons on their card */
+.sheet-body { transition: max-height 0.25s cubic-bezier(0.2, 0.9, 0.3, 1); }
+.card.sheet.pulled { max-height: calc(var(--app-h, 700px) - var(--ui-top, 70px) - 40px); }
+.metrics:has(.metric-save) { display: flex; }
+.metrics:has(.metric-save) .metric { flex: 1 1 0; min-width: 0; }
+.metrics .metric.metric-save { flex: none; display: flex; align-items: center; border-left: 0; padding-left: 10px; }
+.metric-save:first-child { margin-left: auto; }
+.save-all { flex: none; height: 40px; padding: 0 12px; gap: 6px; font-size: var(--fs-secondary); text-decoration: none; color: inherit; white-space: nowrap; }
+.rider-photos { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; border-radius: 10px; overflow: hidden; }
+.rider-photos button { position: relative; display: block; width: 100%; aspect-ratio: 1; padding: 0; border: 0; background: rgba(20, 26, 36, 0.06); cursor: pointer; }
+.rider-photos img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.rp-play { position: absolute; right: 6px; bottom: 6px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: rgba(13, 15, 19, 0.55); color: #fff; }
+.rp-play svg { width: 12px; height: 12px; }
+/* pulled up over the photos: the battery line (and Save all) stays in view */
+.sheet.pulled .metrics { position: sticky; top: 0; z-index: 1; background: #fff; padding-bottom: 10px; box-shadow: 0 6px 6px -6px rgba(20, 26, 36, 0.12); }

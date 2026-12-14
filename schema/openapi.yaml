@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.9.29
+  version: 0.9.30
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -1233,6 +1233,53 @@ paths:
       description: Use the day's `media_zip_url`; it carries `sig` when it includes private media.
       security: [{}, { riderToken: [] }]
       parameters:
+        - $ref: "#/components/parameters/Sig"
+      responses:
+        "200":
+          description: Zip archive.
+          content:
+            application/zip: { schema: { type: string, format: binary } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/trips/{id}/media:
+    parameters:
+      - $ref: "#/components/parameters/TripId"
+    get:
+      tags: [read, media]
+      operationId: getTripMedia
+      summary: "0.9.28: every photo and video of a trip, oldest first, for one rider's card. Same visibility rule as the day."
+      description: |
+        Items on the map only (preview complete, visible to this caller).
+        `rider` narrows it to one person. `zip_url` downloads the same items'
+        originals; null when none of them has its original yet.
+      security: [{}, { riderToken: [] }]
+      parameters:
+        - name: rider
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TripMedia" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/trips/{id}/media.zip:
+    parameters:
+      - $ref: "#/components/parameters/TripId"
+    get:
+      tags: [read, media]
+      operationId: downloadTripMedia
+      summary: "0.9.28: every original of a trip (or one rider's, with `rider`) as a zip, streamed."
+      description: Use `TripMedia.zip_url`; it carries `sig` when it includes private media.
+      security: [{}, { riderToken: [] }]
+      parameters:
+        - name: rider
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
         - $ref: "#/components/parameters/Sig"
       responses:
         "200":
@@ -3130,6 +3177,19 @@ components:
         original:
           $ref: "#/components/schemas/VariantStatus"
           description: Absent until the original is declared.
+
+    TripMedia:
+      type: object
+      description: "0.9.28: a trip's photos and videos for one rider's card, and the zip of their originals."
+      required: [media, zip_url]
+      properties:
+        media:
+          type: array
+          items: { $ref: "#/components/schemas/Media" }
+        zip_url:
+          type: [string, "null"]
+          format: uri-reference
+          description: Downloads every original listed that is complete. Null when none is. Use as given.
 
     Media:
       type: object

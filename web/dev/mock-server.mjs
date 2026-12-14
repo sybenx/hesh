@@ -544,6 +544,9 @@ function seedMedia() {
   };
   add(0, zoned(y, 10, 15), 'photo', 205);
   add(1, zoned(y, 13, 40), 'photo', 30);
+  // More of Theo's from yesterday, for the photos on his card (the whole trip).
+  [[9, 40, 190], [10, 5, 60], [11, 20, 340], [11, 55, 120], [12, 30, 15], [14, 10, 260], [15, 0, 95]]
+    .forEach(([h, mi, hue], k) => add(1, zoned(y, h, mi), k === 3 ? 'video' : 'photo', hue));
   add(0, dayStart + 52 * 60_000, 'photo', 210);
   add(1, dayStart + 101 * 60_000, 'video', 190);
   add(2, dayStart + 128 * 60_000, 'photo', 150);
@@ -1063,6 +1066,19 @@ const server = createServer(async (req, res) => {
         return json(res, 200, { trip: tripOut(tr), date: m[2], cursor: String(Date.now()), riders: RIDERS, tracks: [], segments: [], events: [], media: [], messages: [], stats: [], processed_until: Date.now(), media_zip_url: null });
       }
       return json(res, 200, day(m[2], url.searchParams.get('since'), req));
+    }
+    // One rider's photos and videos for the whole trip (0.9.28).
+    m = p.match(/^\/api\/trips\/([^/]+)\/media$/);
+    if (m) {
+      const who = url.searchParams.get('rider');
+      const list = visibleMedia(req).filter((x) => !who || x.rider_id === who).sort((a, b) => a.taken_at - b.taken_at);
+      const q = new URLSearchParams(who ? { rider: who } : {});
+      if (list.some((x) => !x.public)) q.set('sig', 'dev');
+      return json(res, 200, { media: list, zip_url: list.some((x) => x.original_url) ? `/api/trips/${m[1]}/media.zip${q.size ? `?${q}` : ''}` : null });
+    }
+    if (/^\/api\/trips\/[^/]+\/media\.zip$/.test(p)) {
+      res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="Hesh.zip"' });
+      return res.end(zipEmpty());
     }
     m = p.match(/^\/api\/trips\/([^/]+)\/days\/(\d{4}-\d{2}-\d{2})\/media\.zip$/);
     if (m) {

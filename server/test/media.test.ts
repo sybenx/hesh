@@ -311,6 +311,43 @@ describe('media files', () => {
     expect((await t.app.inject(`/api/trips/${t.trip.id}/days/2020-01-01/media.zip`)).statusCode).toBe(404);
   });
 
+  it("lists and zips one rider's photos for the whole trip (0.9.28)", async () => {
+    const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    await rode(t, a);
+    const b = await join(t, 'Bob', DEFAULT_PALETTE[1]);
+    await rode(t, b);
+    const older = await photo(a, { taken_at: Date.now() - 86_400_000 - 60_000 });
+    const priv = await photo(a, { public: false });
+    const bobs = await photo(b);
+    const pending = await photo(a, { original: false });
+    const list = `/api/trips/${t.trip.id}/media?rider=${a.rider.id}`;
+
+    // Someone watching sees Ann's public items; the group sees all of hers, oldest first.
+    let res = (await t.app.inject(list)).json();
+    expect(res.media.map((m: { id: string }) => m.id)).toEqual([older.id, pending.id]);
+    expect(res.zip_url).toBe(`/api/trips/${t.trip.id}/media.zip?rider=${a.rider.id}`);
+    res = (await t.app.inject({ url: list, headers: b.auth })).json();
+    expect(res.media.map((m: { id: string }) => m.id)).toContain(priv.id);
+    expect(res.media.map((m: { id: string }) => m.id)).not.toContain(bobs.id);
+    expect(res.media[0].id).toBe(older.id);
+    expect(res.zip_url).toMatch(/media\.zip\?rider=.+&sig=/);
+
+    let zip = await t.app.inject(res.zip_url);
+    expect(zip.statusCode).toBe(200);
+    expect(zip.rawPayload.includes(older.original)).toBe(true);
+    expect(zip.rawPayload.includes(priv.original)).toBe(true);
+    expect(zip.rawPayload.includes(bobs.original)).toBe(false);
+    expect(zip.headers['content-disposition']).toContain('Hesh Ann');
+    // Without the signature, only the public ones.
+    zip = await t.app.inject(`/api/trips/${t.trip.id}/media.zip?rider=${a.rider.id}`);
+    expect(zip.rawPayload.includes(older.original)).toBe(true);
+    expect(zip.rawPayload.includes(priv.original)).toBe(false);
+    // A signature for Ann does not open Bob's private items.
+    expect((await t.app.inject(`/api/trips/${t.trip.id}/media.zip?rider=${b.rider.id}&sig=${res.zip_url.split('sig=')[1]}`)).rawPayload.includes(bobs.original)).toBe(true);
+    expect((await t.app.inject(`/api/trips/${randomUUID()}/media`)).statusCode).toBe(404);
+    expect((await t.app.inject(`/api/trips/${t.trip.id}/media?rider=${randomUUID()}`)).json()).toEqual({ media: [], zip_url: null });
+  });
+
   it('leaves out originals missing on disk and survives a broken file', async () => {
     const { mkdirSync, rmSync } = await import('node:fs');
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
