@@ -210,8 +210,8 @@ export function TopRecordCard() {
           <div class="rec-row bare">
             <span class="rec-ico warn"><IconLocationOff size={20} /></span>
             <span class="grow-col">
-              <b class="rec-title">Hesh only records while it's open</b>
-              <small class="rec-text">Let it use your location all the time and it records your whole day.</small>
+              <b class="rec-title">Hesh can't start by itself</b>
+              <small class="rec-text">Allow location all the time and you won't need to tap Start.</small>
             </span>
           </div>
           <div class="card-actions bare">

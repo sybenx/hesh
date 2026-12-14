@@ -57,7 +57,6 @@ export function GroupSheet() {
   const current = groupCode() ?? '';
   const day = (t: number) => new Date(t).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const notes = new Map((phones ?? []).map((p) => [p.rider_id, phoneNote(p, serverNow(), day)]));
-  const allReady = notes.size > 0 && [...notes.values()].every((n) => !n);
 
   const run = async (key: string, fn: () => Promise<unknown>, done?: string) => {
     setBusy(key); setError(null);
@@ -118,7 +117,6 @@ export function GroupSheet() {
 
           <div class="en-field">
             <span>Riders</span>
-            {allReady && <p class="en-muted gs-ready">Every phone is ready to record.</p>}
             <ul class="gs-list">
               {riders.map((r) => {
                 const isMe = r.id === meId;
@@ -129,7 +127,7 @@ export function GroupSheet() {
                 const row = (
                   <>
                     <Avatar r={r} size={36} />
-                    <span class="en-row-text"><b>{r.name}{isMe ? ' (you)' : ''}</b>{r.organizer && <small>Organizer</small>}{note && <small class="gs-phone">{note.text}</small>}</span>
+                    <span class="en-row-text"><b>{r.name}{isMe ? ' (you)' : ''}</b>{r.organizer && <small>Organizer</small>}{note && <small class="gs-phone">{note.text}</small>}{phones && !notes.has(r.id) && <small>Hesh isn't on their phone</small>}</span>
                     {canAct && <span class={`en-row-end gs-chev${on ? ' on' : ''}`}><IcChevronDown /></span>}
                   </>
                 );
