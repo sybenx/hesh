@@ -7,7 +7,7 @@ import { api, HttpError, type Event, type Media, type Rider } from '../api';
 import { setToken } from '../auth';
 import { afterGroupChange } from '../live';
 import { enablePush, isHomeScreenApp, isIphone, pushState, pushSupported } from '../push';
-import { avatarOf, state, toast, update } from '../store';
+import { avatarOf, serverNow, state, toast, update } from '../store';
 import { Avatar, useEscape, useStore } from './common';
 import { fmt, shownMedia } from './format';
 import { bookmarkPlace, bookmarkPos, bookmarksOf, replayBookmark } from '../bookmarks';
@@ -15,6 +15,7 @@ import { segmentAt } from '../derive';
 import { trackAt } from '../replay';
 import { runName, runsOf } from '../dayline';
 import { IconPlay } from './icons';
+import { phoneNote } from '../phones';
 import { resortName } from './RecordCards';
 import {
   appAllowPhotos, appInfo, appInstallUpdate, appOpenSetup, appSetAutoTrack, appSetCellUpload, appShareLog, appSignOut,
@@ -149,6 +150,12 @@ export function Settings() {
 
   // The app re-sends its state on resume (a permission answered): read its info again too.
   useEffect(() => { if (open) setInfo(appInfo()); }, [open, tracker]);
+
+  const [notReady, setNotReady] = useState(0);
+  useEffect(() => {
+    if (!open || !me?.organizer) return;
+    api.groupPhones().then((r) => setNotReady(r.phones.filter((p) => phoneNote(p, serverNow())).length), () => setNotReady(0));
+  }, [open, me?.organizer]);
 
   if (!open || !me) return null;
   const colors = palette.includes(me.color) ? palette : [me.color, ...palette];
@@ -324,7 +331,7 @@ export function Settings() {
                 onClick={() => appOpenSetup()} end={<span class="en-row-end"><IcNext /></span>} />
             )}
             {me.organizer && (
-              <Row icon={<IcPeople />} title="Group settings" detail="Name, code and riders"
+              <Row icon={<IcPeople />} title="Group settings" detail={notReady ? `${notReady} ${notReady === 1 ? "phone isn't" : "phones aren't"} ready to record` : 'Name, code and riders'}
                 onClick={() => update({ panel: 'group' })} end={<span class="en-row-end"><IcNext /></span>} />
             )}
           </div>

@@ -34,3 +34,6 @@ Test fixtures for run and lift status matching.
   16:03 local), trimmed, riders and ids left out, with the lift, run and
   building shapes near them from the map package. Same OSM licence as above.
   Used by `processing/beginner.test.ts`.
+- `park-city-status-2026-12-14.json`: Park City's public status page (names,
+  open or status, area; one snapshot, 14 December 2026) and the names of its
+  runs and lifts in the map package. Same OSM licence as above.

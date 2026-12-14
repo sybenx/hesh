@@ -985,6 +985,8 @@ try {
       await page.waitForSelector('button.en-me', { timeout: 10_000 });
       await page.locator('button.en-me').click();
       await page.locator('.yb-gear').click();
+      await page.locator('.en-overlay .en-row', { hasText: "4 phones aren't ready to record" }).waitFor({ timeout: 8000 }).catch(() => {});
+      ok(await page.locator('.en-overlay .en-row', { hasText: "4 phones aren't ready to record" }).count() === 1, 'Settings says how many phones need a look');
       await page.locator('.en-overlay .en-row', { hasText: 'Group settings' }).click();
       const gs = page.locator('.en-overlay[aria-label="Group settings"]');
       await gs.waitFor();

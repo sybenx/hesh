@@ -213,8 +213,8 @@ export function TopRecordCard() {
             <span class="grow-col">
               <b class="rec-title">Hesh can't start by itself</b>
               <small class="rec-text">{appPlatform() === 'ios'
-                ? 'Tap Fix it and set Location to Always. Then you won\'t need to tap Start.'
-                : 'Tap Fix it, then Allow next to Location, and choose "Allow all the time". Then you won\'t need to tap Start.'}</small>
+                ? 'Tap Fix it and set Location to Always.'
+                : 'Tap Fix it, then Allow next to Location, and choose "Allow all the time".'}</small>
             </span>
           </div>
           <div class="card-actions bare">

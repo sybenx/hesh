@@ -55,8 +55,7 @@ export function GroupSheet() {
   const riders = [...s.riders.values()].sort((a, b) => Number(b.organizer) - Number(a.organizer) || a.name.localeCompare(b.name));
   const organizers = riders.filter((x) => x.organizer).length;
   const current = groupCode() ?? '';
-  const day = (t: number) => new Date(t).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const notes = new Map((phones ?? []).map((p) => [p.rider_id, phoneNote(p, serverNow(), day)]));
+  const notes = new Map((phones ?? []).map((p) => [p.rider_id, phoneNote(p, serverNow())]));
 
   const run = async (key: string, fn: () => Promise<unknown>, done?: string) => {
     setBusy(key); setError(null);

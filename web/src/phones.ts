@@ -22,8 +22,10 @@ const PROBLEMS: Array<[GroupPhone['problems'][number], PhoneNote]> = [
   ['notifications_off', { text: 'Notifications are off', fix: SETUP }],
 ];
 
-/** Null when the phone is ready. `day` words a time as a date ("Wed, Dec 9"). */
-export function phoneNote(p: GroupPhone, now: number, day: (t: number) => string): PhoneNote | null {
+const day = (t: number) => new Date(t).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+
+/** Null when the phone is ready. */
+export function phoneNote(p: GroupPhone, now: number): PhoneNote | null {
   const reinstall = 'Install Hesh on their iPhone again with the cable. Nothing recorded is lost.';
   if (p.works_until !== undefined && p.works_until <= now) return { text: `Hesh expired ${day(p.works_until)}`, fix: reinstall };
   if (p.heard_at === undefined) return { text: 'Phone hasn\'t checked in lately', fix: 'Open Hesh on their phone.' };
