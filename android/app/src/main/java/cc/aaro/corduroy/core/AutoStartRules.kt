@@ -1,6 +1,8 @@
 package cc.aaro.corduroy.core
 
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
 
 /**
  * Auto start all day (contract 0.9.1): which resort's auto start geofence a
@@ -79,6 +81,13 @@ sealed class AutoCheck {
 
     /** Near and within the hours, but Android won't let it start from the background without "Allow all the time". */
     data class NeedsAllTheTime(val resort: ResortInfo) : AutoCheck()
+
+    /**
+     * No position, because without "Allow all the time" Android gives none in
+     * the background: the phone can't tell it is at a resort, so it would never
+     * start, and never say why (all week at Vail, December 2026).
+     */
+    data object BlindWithoutAllTheTime : AutoCheck()
 }
 
 /**
@@ -94,7 +103,9 @@ object AutoCheckRules {
         if (i.running) return AutoCheck.Running
         if (i.quietToday) return AutoCheck.Quiet
         val cfg = i.config ?: return AutoCheck.Unknown
-        if (i.lat == null || i.lon == null) return AutoCheck.Unknown
+        if (i.lat == null || i.lon == null) {
+            return if (!i.foreground && !i.background) AutoCheck.BlindWithoutAllTheTime else AutoCheck.Unknown
+        }
         val r = AutoStartRules.near(cfg, i.lat, i.lon) ?: return AutoCheck.NotNear
         if (!AutoStartRules.inHours(r, i.now, cfg.tunables)) return AutoCheck.Held(r)
         if (!i.foreground && Preflight.backgroundBlocker(i.fine, true, i.background, i.sdk) != null) return AutoCheck.NeedsAllTheTime(r)
@@ -107,6 +118,15 @@ object AutoCheckRules {
 
     /** A notice the rider gets at most once a day: true when today's has not been shown yet. */
     fun noticeDue(shownOn: String, today: String): Boolean = shownOn != today
+
+    /** Where the phone is isn't known, so it may be nowhere near a mountain: at most once a week, in the daytime. */
+    const val BLIND_EVERY_DAYS = 7L
+
+    fun blindNoticeDue(shownOn: String, now: LocalDateTime): Boolean {
+        if (now.hour !in 8..20) return false
+        val last = runCatching { LocalDate.parse(shownOn) }.getOrNull() ?: return true
+        return last > now.toLocalDate() || last.plusDays(BLIND_EVERY_DAYS) <= now.toLocalDate()
+    }
 }
 
 /** The phone's log for the server (contract 0.9.12, POST /api/device/log). */

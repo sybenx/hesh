@@ -55,6 +55,20 @@ class AutoCheckRulesTest {
         assertEquals(AutoCheck.Quiet, AutoCheckRules.decide(base.copy(quietToday = true)))
         assertEquals(AutoCheck.Unknown, AutoCheckRules.decide(base.copy(lat = null, lon = null)))
         assertEquals(AutoCheck.Unknown, AutoCheckRules.decide(base.copy(config = null)))
+    }
+
+    /** One phone at Vail, December 2026: "no position" every 15 minutes for a week, and nobody was told. */
+    @Test fun noPositionInTheBackgroundWithoutAllTheTimeIsAProblemToTell() {
+        val blind = base.copy(lat = null, lon = null, background = false, foreground = false)
+        assertEquals(AutoCheck.BlindWithoutAllTheTime, AutoCheckRules.decide(blind))
+        // With "all the time", or on screen, a missing position is only bad luck.
+        assertEquals(AutoCheck.Unknown, AutoCheckRules.decide(blind.copy(background = true)))
+        assertEquals(AutoCheck.Unknown, AutoCheckRules.decide(blind.copy(foreground = true)))
+        val noon = java.time.LocalDateTime.of(2026, 12, 14, 12, 0)
+        assertEquals(true, AutoCheckRules.blindNoticeDue("", noon))
+        assertEquals(false, AutoCheckRules.blindNoticeDue("2026-12-08", noon))
+        assertEquals(true, AutoCheckRules.blindNoticeDue("2026-12-07", noon))
+        assertEquals(false, AutoCheckRules.blindNoticeDue("", noon.withHour(3)))
         // Home, 10 km away.
         assertEquals(AutoCheck.NotNear, AutoCheckRules.decide(base.copy(lat = 45.19)))
     }

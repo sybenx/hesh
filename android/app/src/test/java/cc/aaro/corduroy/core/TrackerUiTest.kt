@@ -23,7 +23,7 @@ class TrackerUiTest {
     private val keys = setOf(
         "v", "state", "resort_id", "since_ms", "stop_reason", "stopped_at_ms",
         "battery_pct", "charging", "low_power", "day_ends_at_ms", "setup_needed", "ski_area", "auto_track",
-        "alerts_off", "limited",
+        "alerts_off", "limited", "only_open",
     )
 
     @Test fun idleWhenNeverStarted() {
@@ -41,6 +41,8 @@ class TrackerUiTest {
         assertFalse(o.getBoolean("auto_track"))
         assertFalse(o.getBoolean("alerts_off"))
         assertFalse(o.getBoolean("limited"))
+        assertFalse(o.getBoolean("only_open"))
+        assertTrue(state(Session()) { it.copy(onlyOpen = true) }.getBoolean("only_open"))
     }
 
     @Test fun offersTheSkiAreaAndSaysWhetherAutoStartIsOn() {

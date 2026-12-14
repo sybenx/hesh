@@ -19,16 +19,19 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import cc.aaro.corduroy.BuildConfig
 import cc.aaro.corduroy.R
 import cc.aaro.corduroy.core.AutoCheck
 import cc.aaro.corduroy.core.AutoCheckInput
 import cc.aaro.corduroy.core.AutoCheckRules
 import cc.aaro.corduroy.core.DeviceLogRules
+import cc.aaro.corduroy.core.PhoneHealth
 import cc.aaro.corduroy.core.Tunables
 import cc.aaro.corduroy.data.Api
 import cc.aaro.corduroy.data.Prefs
 import cc.aaro.corduroy.log.DebugLog
 import cc.aaro.corduroy.ui.MainActivity
+import cc.aaro.corduroy.ui.SetupChecks
 import cc.aaro.corduroy.ui.debugLogHeader
 import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.LocationServices
@@ -68,6 +71,7 @@ object AutoCheckRunner {
             } finally {
                 busy = false
             }
+            PhoneHealthSender.sendIfDue(app)
             DeviceLogSender.sendIfDue(app)
         }
     }
@@ -112,6 +116,10 @@ object AutoCheckRunner {
                 DebugLog.log("Auto check ($where): near ${decision.resort.name}, before the hours")
                 // As a geofence entry before the hours does: start once the phone heads out.
                 if (prefs.autoSpot.isEmpty() && here != null) AutoTrack.markSpot(c, here.latitude, here.longitude)
+            }
+            AutoCheck.BlindWithoutAllTheTime -> {
+                DebugLog.log("Auto check ($where): no position without Allow all the time; it can't start by itself")
+                if (AutoCheckRules.blindNoticeDue(prefs.permNoticeDate, java.time.LocalDateTime.now())) permissionNotice(c, prefs, allowedAtAll = true)
             }
             is AutoCheck.NeedsAllTheTime -> {
                 DebugLog.log("Auto check ($where): near ${decision.resort.name} but can't start without Allow all the time")
@@ -227,8 +235,47 @@ class AutoCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
         runCatching { AutoCheckRunner.run(c, foreground = false) }
             .onFailure { DebugLog.log("Auto check failed: ${it.javaClass.simpleName} ${it.message}") }
         runCatching { Around.ensure(c, "15-minute check") }
+        PhoneHealthSender.sendIfDue(c)
         DeviceLogSender.sendIfDue(c)
         return Result.success()
+    }
+}
+
+/** Whether this phone is set up to record by itself (contract 0.9.29), for the group's organizers. Never on the main thread. */
+object PhoneHealthSender {
+    private val lock = Any()
+
+    /** Blocking. At once when something changed, else every 30 minutes. A failure is tried again at the next check. */
+    fun sendIfDue(c: Context) {
+        val prefs = Prefs(c)
+        val token = prefs.token ?: return
+        synchronized(lock) {
+            val problems = PhoneHealth.problems(
+                PhoneHealth.Input(
+                    locationOn = Health.locationOn(c),
+                    fine = Health.hasLocation(c),
+                    coarse = Health.hasCoarse(c),
+                    background = Health.hasBackground(c),
+                    keepRunning = SetupChecks.keepRunning(c),
+                    notifications = SetupChecks.notifications(c),
+                    autoTrack = prefs.autoTrack,
+                ),
+            )
+            val version = BuildConfig.VERSION_NAME
+            val key = "$version:${problems.joinToString(",")}"
+            val now = System.currentTimeMillis()
+            if (!PhoneHealth.due(prefs.healthSent, prefs.healthSentAt, key, now)) return
+            try {
+                val r = Api(prefs.server, token).phoneHealth(PhoneHealth.json(now, version, problems))
+                if (r.ok) {
+                    if (key != prefs.healthSent) DebugLog.log("Phone check sent: ${problems.joinToString().ifEmpty { "all set" }}")
+                    prefs.healthSent = key
+                    prefs.healthSentAt = now
+                } else DebugLog.log("Phone check not sent: HTTP ${r.code}")
+            } catch (e: Exception) {
+                DebugLog.log("Phone check not sent: ${Api.problem(e)}")
+            }
+        }
     }
 }
 
