@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { DB } from './db.js';
 import { getMeta, setMeta } from './db.js';
 import { checkCode, hashCode, normalizeCode } from './auth.js';
-import type { GeoJsonPolygon, Group, ResortSummary, Rider, RiderLevel, Trip, Tunables } from './contract.js';
+import type { GeoJsonPolygon, Group, GroupPhone, PhoneHealth, ResortSummary, Rider, RiderLevel, Trip, Tunables } from './contract.js';
 import { TUNABLE_DEFAULTS } from './contract.js';
 import { dayRange, addDays, localDate } from './time.js';
 
@@ -15,7 +15,7 @@ export const DEFAULT_PALETTE = [
 
 export interface GroupRow { id: string; name: string; code_salt: string; code_hash: string; palette: string; tunables: string; created_at: number; code?: string | null }
 export interface RiderRow { id: string; group_id: string; name: string; color: string; avatar_path: string | null; media_public: number; organizer: number; created_at: number; updated_at: number; compare?: number | null; share_hr?: number; moment_alerts?: number; level?: string | null }
-export interface DeviceRow { id: string; rider_id: string; platform: string; device_name: string | null; token_hash: string; created_at: number }
+export interface DeviceRow { id: string; rider_id: string; platform: string; device_name: string | null; token_hash: string; created_at: number; last_used_at?: number | null; health?: string | null }
 export interface ResortRow { id: string; name: string; timezone: string; lifts_close: string; buffer_m: number; boundary: string; package_version: string; hidden: number; status_url: string | null; ski_area_id?: string | null; map_building?: number; created_at: number; updated_at: number }
 export interface TripRow { id: string; group_id: string; resort_id: string; start_date: string; end_date: string; created_at: number; tv_hidden?: string | null }
 
@@ -210,6 +210,42 @@ export class Store {
 
   setDeviceTokenHash(id: string, hash: string): void {
     this.db.prepare('UPDATE devices SET token_hash = ? WHERE id = ?').run(hash, id);
+  }
+
+  /** The phone's tracker reached the server (0.9.29). Written at most once a minute. */
+  heardFrom(device: DeviceRow, now = Date.now()): void {
+    if (device.last_used_at && now - device.last_used_at < 60_000) return;
+    this.db.prepare('UPDATE devices SET last_used_at = ? WHERE id = ?').run(now, device.id);
+  }
+
+  setPhoneHealth(deviceId: string, health: PhoneHealth): void {
+    this.db.prepare('UPDATE devices SET health = ? WHERE id = ?').run(JSON.stringify(health), deviceId);
+  }
+
+  /** One phone per rider who has the app: the one heard from last, else the newest (0.9.29). */
+  groupPhones(groupId: string): GroupPhone[] {
+    const rows = this.db.prepare(
+      `SELECT d.* FROM devices d JOIN riders r ON r.id = d.rider_id
+       WHERE r.group_id = ? AND d.platform IN ('android', 'ios')
+       ORDER BY COALESCE(d.last_used_at, 0) DESC, d.created_at DESC`,
+    ).all(groupId) as DeviceRow[];
+    const seen = new Set<string>();
+    const out: GroupPhone[] = [];
+    for (const d of rows) {
+      if (seen.has(d.rider_id)) continue;
+      seen.add(d.rider_id);
+      const h = d.health ? (JSON.parse(d.health) as PhoneHealth) : null;
+      const p: GroupPhone = { rider_id: d.rider_id, platform: d.platform as GroupPhone['platform'], problems: h?.problems ?? [] };
+      if (d.device_name) p.device_name = d.device_name;
+      if (d.last_used_at) p.heard_at = d.last_used_at;
+      if (h) {
+        p.checked_at = h.t;
+        p.app_version = h.app_version;
+        if (h.works_until !== undefined) p.works_until = h.works_until;
+      }
+      out.push(p);
+    }
+    return out;
   }
 
   deleteDevice(id: string): void {
