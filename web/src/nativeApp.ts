@@ -52,6 +52,8 @@ export interface TrackerUiState {
   alerts_off: boolean;
   /** The phone limits Hesh in the background (battery optimization, restricted, no background refresh). False from an app that does not say. */
   limited: boolean;
+  /** Location works only while Hesh is on screen, so it can't start by itself (0.9.29). False from an app that does not say. */
+  only_open: boolean;
 }
 
 /** The app's own details, for its rows in You. */
@@ -140,6 +142,7 @@ export function parseTrackerState(json: unknown): TrackerUiState | null {
     auto_track: typeof o.auto_track === 'boolean' ? o.auto_track : null,
     alerts_off: o.alerts_off === true,
     limited: o.limited === true,
+    only_open: o.only_open === true,
   };
 }
 

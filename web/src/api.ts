@@ -22,6 +22,7 @@ export type JoinRequest = S['JoinRequest'];
 export type JoinResponse = S['JoinResponse'];
 export type ApiErrorBody = S['Error'];
 export type ResortSummary = S['ResortSummary'];
+export type GroupPhone = S['GroupPhone'];
 export type ResortStatus = S['ResortStatus'];
 export type Moment = S['Moment'];
 export type Note = S['Note'];
@@ -97,6 +98,7 @@ export const api = {
   putAvatar: (img: Blob) => sendBytes<Rider>('PUT', '/api/me/avatar', img, img.type || 'image/jpeg'),
   deleteAvatar: () => sendJson<void>('DELETE', '/api/me/avatar'),
   // Organizers (contract 0.6)
+  groupPhones: () => getJson<{ phones: GroupPhone[] }>('/api/group/phones'),
   updateGroup: (u: { name?: string; code?: string }) => sendJson<Group>('PATCH', withGroup('/api/group'), u),
   setOrganizer: (id: string, organizer: boolean) => sendJson<Rider>('PATCH', `/api/riders/${encodeURIComponent(id)}`, { organizer }),
   // Rider level, "did something new" and what the TV leaves out (contract 0.9.20).

@@ -2,8 +2,9 @@
 // it) with the group's name and code, riders, trips and mountains. A rider's
 // or trip's actions open with a tap on its row.
 import { useEffect, useState } from 'preact/hooks';
-import { api, HttpError, type ResortSummary, type Rider, type Trip } from '../api';
+import { api, HttpError, type GroupPhone, type ResortSummary, type Rider, type Trip } from '../api';
 import { afterGroupChange } from '../live';
+import { phoneNote } from '../phones';
 import { serverNow, state, toast, update } from '../store';
 import { localDate, rangeLabel } from '../time';
 import { Avatar, useEscape, useStore } from './common';
@@ -32,6 +33,7 @@ export function GroupSheet() {
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [resorts, setResorts] = useState<ResortSummary[] | null>(null);
+  const [phones, setPhones] = useState<GroupPhone[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -44,6 +46,7 @@ export function GroupSheet() {
     if (!open) return;
     setName(s.me?.group.name ?? ''); setCode(groupCode() ?? ''); setError(null); setConfirm(null); setPicked(null);
     api.resorts().then((r) => setResorts([...r.resorts].sort((a, b) => a.name.localeCompare(b.name))), () => setResorts([]));
+    api.groupPhones().then((r) => setPhones(r.phones), () => setPhones(null));
     void afterGroupChange();
   }, [open]);
 
@@ -52,6 +55,9 @@ export function GroupSheet() {
   const riders = [...s.riders.values()].sort((a, b) => Number(b.organizer) - Number(a.organizer) || a.name.localeCompare(b.name));
   const organizers = riders.filter((x) => x.organizer).length;
   const current = groupCode() ?? '';
+  const day = (t: number) => new Date(t).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  const notes = new Map((phones ?? []).map((p) => [p.rider_id, phoneNote(p, serverNow(), day)]));
+  const allReady = notes.size > 0 && [...notes.values()].every((n) => !n);
 
   const run = async (key: string, fn: () => Promise<unknown>, done?: string) => {
     setBusy(key); setError(null);
@@ -112,16 +118,18 @@ export function GroupSheet() {
 
           <div class="en-field">
             <span>Riders</span>
+            {allReady && <p class="en-muted gs-ready">Every phone is ready to record.</p>}
             <ul class="gs-list">
               {riders.map((r) => {
                 const isMe = r.id === meId;
                 const canOrg = !isMe || organizers > 1;
                 const canAct = canOrg || !isMe;
                 const on = picked === 'r' + r.id;
+                const note = notes.get(r.id);
                 const row = (
                   <>
                     <Avatar r={r} size={36} />
-                    <span class="en-row-text"><b>{r.name}{isMe ? ' (you)' : ''}</b>{r.organizer && <small>Organizer</small>}</span>
+                    <span class="en-row-text"><b>{r.name}{isMe ? ' (you)' : ''}</b>{r.organizer && <small>Organizer</small>}{note && <small class="gs-phone">{note.text}</small>}</span>
                     {canAct && <span class={`en-row-end gs-chev${on ? ' on' : ''}`}><IcChevronDown /></span>}
                   </>
                 );
@@ -130,6 +138,7 @@ export function GroupSheet() {
                     {canAct
                       ? <button type="button" class="en-row" aria-expanded={on} onClick={() => toggle('r' + r.id)}>{row}</button>
                       : <div class="en-row">{row}</div>}
+                    {on && note && <p class="en-text gs-fix">{isMe ? note.fix.replace(/their/g, 'your') : note.fix}</p>}
                     {on && (
                       <div class="en-inline-actions gs-actions">
                         {canOrg && (

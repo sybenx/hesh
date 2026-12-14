@@ -401,6 +401,9 @@ button.en-group-who { background: none; border: 0; padding: 0; font: inherit; co
 .en-join-other { display: flex; gap: 8px; margin-top: 2px; }
 .en-join-other .en-mid { text-decoration: none; font-size: var(--fs-secondary); }
 .gs-hidden { color: var(--muted); }
+.en-row-text small.gs-phone { color: var(--warn); }
+.gs-fix { margin: 0 0 10px 48px; }
+.gs-ready { margin: 0; }
 .en-chip-btn.tone-danger { color: var(--red); }
 
 /* The TV's bits on the phone (TvBits.tsx). */

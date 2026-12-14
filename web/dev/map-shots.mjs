@@ -146,6 +146,11 @@ async function main() {
     ok((await page.evaluate(() => window.__calls)).includes('openSetup'), 'Allow notifications opens the app setup');
     await tracker(page, { state: 'idle', limited: true, alerts_off: false });
     ok(await page.locator('.top-card', { hasText: 'may stop Hesh' }).count() === 0, 'limited: nothing while not recording');
+    await tracker(page, { state: 'idle', limited: false, alerts_off: false, only_open: true });
+    await shot('only-open');
+    ok(await page.locator('.top-card', { hasText: "Hesh only records while it's open" }).count() === 1, 'location only while open: says so before the day, not after');
+    await page.locator('.top-card .btn', { hasText: 'Fix it' }).click();
+    ok((await page.evaluate(() => window.__calls)).filter((c) => c === 'openSetup').length === 2, 'Fix it opens the app setup');
   });
 
   if (want('live')) await session('live', { app: { state: 'recording', since_ms: Date.now() - 3600_000 } }, async (page, shot) => {

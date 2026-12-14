@@ -65,6 +65,7 @@ export function fromLastSeen(id: string): TrackerUiState | null {
     auto_track: null,
     alerts_off: false,
     limited: false,
+    only_open: false,
   };
 }
 
