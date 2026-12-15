@@ -1,7 +1,7 @@
 // The camera director: who the map shows when nobody is steering it.
 //
-// It drives the map when you are just watching (live, the replay, and later
-// the TV). It prefers someone on a run over someone on a lift, and never
+// It drives the map on the TV (the map's Keep skiers in view button keeps
+// everyone in view instead, map/follow.ts). It prefers someone on a run over someone on a lift, and never
 // shows anyone off the slopes or standing around. Riders together share one
 // shot. Each shot is held long enough to enjoy: it changes when its riders
 // stop riding and someone else is, never back and forth. A quiet stretch

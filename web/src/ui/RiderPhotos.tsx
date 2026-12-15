@@ -34,7 +34,10 @@ export function SaveAll({ zip }: { zip: string }) {
 
 export function PhotoGrid({ list }: { list: Media[] }) {
   if (!list.length) return null;
+  const what = list.some((m) => m.kind === 'video') ? 'Photos and videos' : 'Photos';
   return (
+    <>
+    <h3 class="label rp-head">{what} · {list.length}</h3>
     <ul class="rider-photos" aria-label="Photos and videos">
       {list.map((m) => (
         <li key={m.id}>
@@ -45,6 +48,7 @@ export function PhotoGrid({ list }: { list: Media[] }) {
         </li>
       ))}
     </ul>
+    </>
   );
 }
 

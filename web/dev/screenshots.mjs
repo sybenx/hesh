@@ -117,6 +117,19 @@ try {
   await startMock('full');
 
   if (want('live')) {
+    // Keep skiers in view keeps everyone skiing in view together, not one at a time.
+    await session('phone', PHONE, '/', async (page, shot) => {
+      const btn = page.locator('.controls button[aria-label="Keep skiers in view"]');
+      if ((await btn.getAttribute('aria-pressed')) !== 'true') await btn.click();
+      await page.waitForTimeout(4000);
+      const ids = await page.evaluate(() => window.corduroyStore.state.followIds.length);
+      ok(ids >= 3, `Keep skiers in view keeps everyone skiing in view (${ids})`);
+      ok(await page.locator('.follow-banner', { hasText: `Keeping all ${ids} skiers in view` }).count() === 1, 'the banner says how many');
+      await page.waitForTimeout(8000);
+      ok(await page.evaluate(() => window.corduroyStore.state.followIds.length) === ids, 'still everyone a few seconds later');
+      await shot('keep-everyone', 300);
+      await btn.click();
+    });
     await session('phone', PHONE, '/', async (page, shot) => {
       await shot('live');
       await tapChip(page, 'Theo');
@@ -137,6 +150,7 @@ try {
       const grid = await page.locator('.rider-photos').boundingBox();
       const card = await sheet.boundingBox();
       ok(grid.y < card.y + card.height && grid.y + 30 < card.y + card.height + 8, 'the first photos peek out under the buttons');
+      ok(/^photos( and videos)? · \d+$/i.test(await page.locator('.rp-head').innerText()), 'the photos have a heading with how many');
       await shot('rider-photos', 600);
       await page.locator('.sheet-body').evaluate((el) => { el.scrollTop = 40; el.dispatchEvent(new Event('scroll')); });
       await page.waitForTimeout(500);

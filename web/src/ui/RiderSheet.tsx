@@ -178,6 +178,7 @@ export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
   const photos = useRiderPhotos(id);
   const pull = usePull(id, !!photos?.list.length);
   if (!r || !id) return null;
+  const isMe = id === s.me?.rider.id;
   const live = showingLive();
   const now = riderNow(id);
   const ls = now.ls;
@@ -189,7 +190,7 @@ export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
       <div class="sheet-head">
         <Avatar r={r} size={44} look={now.look === 'riding' ? undefined : now.look} />
         <div class="sheet-title">
-          <h2>{r.id === state.me?.rider.id ? 'You' : r.name}</h2>
+          <h2>{isMe ? 'You' : r.name}</h2>
           <p class={`status is-${now.look}`}>{status}</p>
         </div>
         {onFold && <button class="icon-btn" aria-label="Show less" aria-expanded={true} onClick={onFold}><IconChevron dir="down" size={18} /></button>}
@@ -224,7 +225,8 @@ export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
         {/* For a learner's parent: what no phone can tell ("Rode the chairlift alone"). */}
         {s.me && (r.level === 'first_time' || r.level === 'a_few_times') && (st?.run_count ?? 0) > 0 && <SomethingNewButton rider={r} class="sheet-more" />}
         <div class="sheet-actions">
-          {live && now.pos && (
+          {/* On your own card there is nobody to follow or message. */}
+          {!isMe && live && now.pos && (
             <button class={`btn${following ? ' primary' : ''}`} aria-pressed={following}
               onClick={() => (following ? update({ following: false, followIds: [] }) : follow([id]))}>
               <IconFollow size={18} /> {following ? 'Following' : 'Follow'}
@@ -235,7 +237,7 @@ export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
               {s.playing ? <IconPause /> : <IconPlay />} {s.playing ? 'Pause' : 'Replay'}
             </button>
           )}
-          <button class="btn" onClick={() => update({ panel: 'chat', selected: null })}><IconChat size={18} /> Message</button>
+          {!isMe && <button class="btn" onClick={() => update({ panel: 'chat', selected: null })}><IconChat size={18} /> Message</button>}
         </div>
         {photos && <PhotoGrid list={photos.list} />}
       </div>

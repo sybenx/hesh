@@ -1,5 +1,6 @@
 // Together: "Keeping Maya and Sam in view" under the top bar while the map follows
-// a group (or one rider), with a way to stop.
+// a group (or one rider), "Keeping all 4 skiers in view" with Keep skiers in
+// view on, with a way to stop.
 import { useEffect, useState } from 'preact/hooks';
 import { stopFollowing } from '../map/follow';
 import { farFromResort, fitResort, map } from '../map/map';
@@ -16,7 +17,9 @@ export function FollowBanner() {
   if (!riders.length) return null;
   const meId = s.me?.rider.id;
   const names = riders.map((r) => (r.id === meId ? 'you' : r.name));
-  const text = `Keeping ${listNames(names)} in view`;
+  // Keep skiers in view with three or more out: how many, not a long list of names.
+  const all = s.followAuto && s.autoCamera && !s.tv && names.length >= 3;
+  const text = all ? `Keeping all ${names.length} skiers in view` : `Keeping ${listNames(names)} in view`;
   return (
     <div class="follow-banner glass" role="status">
       <span class="follow-text">{text}</span>

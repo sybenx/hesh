@@ -1,8 +1,10 @@
 // The camera following one rider or a group (a merged bubble tapped on the
 // map, a rider card's Follow, Follow me, or on its own).
 //
-// On its own, watching live or playing the replay, the director
-// (map/director.ts) picks who to show. A tapped rider is shown while their
+// With Keep skiers in view on, watching live or playing the replay, the map
+// keeps everyone who is skiing in view together, drifting as they spread out
+// or bunch up. On the TV the director (map/director.ts) picks who to show
+// instead, one group at a time. A tapped rider is shown while their
 // card is open. Dragging the map or a picked run hands the camera to the
 // viewer until they let go. Playing the day's highlights, it follows whoever
 // is on the one playing.
@@ -52,8 +54,9 @@ export function setAutoCamera(on: boolean) {
 
 // ---------------------------------------------------------------- on its own
 //
-// With Follow riders on, the director (map/director.ts) picks who to show,
-// live and while the replay plays. Off, the map never moves by itself, except
+// With Keep skiers in view on, everyone skiing stays in view, live and while
+// the replay plays (on the TV the director picks instead). Off, the map never
+// moves by itself, except
 // that playing the replay follows whoever is on a run, as it always has.
 // A tapped rider, a drag of the map, the timeline or a run picked always
 // wins: the camera steps aside, and comes back once the viewer has let go.
@@ -98,6 +101,17 @@ function replayTargets(): string[] {
   for (const [id, segs] of state.segments) {
     if (!state.riders.has(id) || !riderNow(id).pos) continue;
     if (segs.some((g) => g.type !== 'idle' && g.type !== 'walk' && g.type !== 'hop' && g.start <= T && T <= g.end)) out.push(id);
+  }
+  return out;
+}
+
+/** Keep skiers in view: everyone skiing at the map's time (moving, or stopped
+ *  for a moment), not someone not seen lately, off the mountain or on the drive home. */
+function everyoneSkiing(): string[] {
+  const out: string[] = [];
+  for (const id of state.riders.keys()) {
+    const n = riderNow(id);
+    if (n.pos && (n.look === 'riding' || n.look === 'paused') && !onRoad(id)) out.push(id);
   }
   return out;
 }
@@ -171,25 +185,35 @@ export function autoFollow() {
     return;
   }
   if (!auto) {
-    // The replay without Follow riders: whoever is on a run, as before.
+    // The replay without Keep skiers in view: whoever is on a run, as before.
     const ids = replayTargets();
     if (ids.length || !state.followAuto) take(ids);
+    return;
+  }
+  if (!state.tv) {
+    // Keep skiers in view: all of them at once; nobody skiing, the whole mountain.
+    const ids = everyoneSkiing();
+    if (!ids.length) { goWide(); return; }
+    wide = false;
+    take(ids);
     return;
   }
   const shot = pickShot();
   // Nothing worth a shot yet: hold where the camera is.
   if (!shot) return;
-  if (shot.wide) {
-    if (state.followAuto && state.following && !state.followIds.length && wide) return;
-    update({ followAuto: true, following: true, followIds: [] });
-    restart();
-    cam = null;
-    wide = true;
-    fitResort(true);
-    return;
-  }
+  if (shot.wide) { goWide(); return; }
   wide = false;
   take(shot.ids);
+}
+
+/** The whole mountain, on its own. */
+function goWide() {
+  if (state.followAuto && state.following && !state.followIds.length && wide) return;
+  update({ followAuto: true, following: true, followIds: [] });
+  restart();
+  cam = null;
+  wide = true;
+  fitResort(true);
 }
 
 /** The camera is on the whole mountain. */
@@ -197,6 +221,8 @@ let wide = false;
 
 // ---------------------------------------------------------------- the camera
 
+/** Framing several riders: this much room (px) at each edge, so the name tags under their dots fit. */
+const NAME_ROOM_PX = 70;
 /** How far ahead of a moving rider the map leaves room. */
 const AHEAD_S = 30;
 /** Room around them: this much plus a stretch that grows with speed. */
@@ -293,6 +319,8 @@ export function applyFollow(first = false) {
   pts.push(offset(mid, -room, -room), offset(mid, room, room));
 
   const now = map.getZoom();
+  // Two or more: room at the edges for the name tags under their dots.
+  const margin = here.length > 1 ? NAME_ROOM_PX : 0;
   const f = frameRotated(pts, map.getBearing(), maxZoom(), (fit) => {
     const target = Math.max(MIN_ZOOM, Math.min(maxZoom(), fit));
     lastTarget = target;
@@ -300,7 +328,7 @@ export function applyFollow(first = false) {
     // Out at once when they would leave the screen, in only on a clear change.
     if (first || want < now - ZOOM_OUT_SLACK || want > now + ZOOM_IN_SLACK) return want;
     return Math.min(now, fit + zoomNudge);
-  });
+  }, margin);
   if (!f) return;
   map.easeTo({ center: f.center, zoom: f.zoom, duration: first ? 800 : 900, freezeElevation: true });
 }
@@ -474,7 +502,7 @@ function shotZoom(rs: ReturnType<typeof riders>): number {
   const room = Math.max(MIN_ROOM_M, Math.min(MAX_ROOM_M, ROOM_M + spd * ROOM_PER_MPS));
   const pts: [number, number][] = [];
   for (const r of rs) pts.push([r.lon, r.lat], offset(r, -room, -room), offset(r, room, room));
-  const f = frameRotated(pts, map.getBearing(), maxZoom());
+  const f = frameRotated(pts, map.getBearing(), maxZoom(), undefined, rs.length > 1 ? NAME_ROOM_PX : 0);
   return f ? Math.max(MIN_ZOOM, Math.min(maxZoom(), f.zoom)) : map.getZoom();
 }
 
