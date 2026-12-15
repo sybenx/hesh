@@ -63,6 +63,9 @@ function BookmarkButton() {
   );
 }
 
+/** Keep skiers in view was on while live during this visit. */
+let keptLive = false;
+
 export function Controls() {
   const s = useStore();
   // The compass turns with the map: redrawn only when it turns a whole degree,
@@ -81,7 +84,11 @@ export function Controls() {
   // Keep skiers in view waits till then. Live, a rider has Follow me; Keep
   // skiers in view is for people watching (and stays while it's on).
   const chosen = s.following && !s.followAuto && s.followIds.length > 0;
-  const keepInView = showFollowRiders(s.autoCamera) && !!s.pkg && !(s.highlights && !s.highlights.done) && !chosen && !(live && s.me && !s.autoCamera);
+  // Turned on live, it keeps its place once turned off, until the map is next
+  // opened: otherwise Chat slides up under the finger and a second tap opens it.
+  if (live && s.autoCamera) keptLive = true;
+  const stays = live && keptLive;
+  const keepInView = showFollowRiders(s.autoCamera || stays) && !!s.pkg && !(s.highlights && !s.highlights.done) && !chosen && !(live && s.me && !s.autoCamera && !stays);
   const unread = unreadCount();
   return (
     <>

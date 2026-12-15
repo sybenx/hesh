@@ -1,7 +1,9 @@
-// Dragging the map lets go of whoever it follows, with a real finger (CDP
-// touches) at phone size, headless, against the mock. MapLibre drops a
+// The map following people, with a real finger (CDP touches) at phone size,
+// headless, against the mock. Dragging the map lets go of whoever it follows. MapLibre drops a
 // finger's whole gesture when the app moves the camera under it, so a rider's
 // new position landing just before the drag got going used to swallow it.
+// And Keep skiers in view, switched off live, keeps its place: Chat used to
+// slide up under the finger, so a second tap opened it.
 //   npm run build && node dev/check-follow.mjs [out-dir for screenshots]
 // Starts the mock and one headless Chromium, and always closes both.
 import { chromium } from 'playwright';
@@ -31,9 +33,10 @@ process.on('SIGTERM', async () => { await cleanup(); process.exit(143); });
 
 const FAKE_APP = `window.CorduroyApp = { trackerState: () => JSON.stringify({ v: 1, state: 'recording', resort_id: null, since_ms: Date.now() - 3600000, stop_reason: null, stopped_at_ms: null, battery_pct: 64, charging: false, low_power: false, day_ends_at_ms: null, setup_needed: false }), start() {}, stop() {}, startAnyway() {}, openLocationSettings() {}, openSetup() {}, openStatus() {} };`;
 
-async function session(fn) {
+async function session(fn, { autoCamera = false } = {}) {
   const ctx = await browser.newContext(PHONE);
   await ctx.addInitScript(FAKE_APP);
+  if (autoCamera) await ctx.addInitScript(() => localStorage.setItem('corduroy.autoCamera', '1'));
   const page = await ctx.newPage();
   page.on('pageerror', (e) => ok(false, `page error: ${e.stack}`));
   const cdp = await ctx.newCDPSession(page);
@@ -113,6 +116,27 @@ async function main() {
     const went = await page.waitForFunction((c) => { const m = window.corduroyMap.getCenter(); return m.lng !== c.lng || m.lat !== c.lat; }, c, { timeout: 20_000 }).then(() => true, () => false);
     ok((await st(page)).following && went, 'a tap on the map keeps following, and the map still moves along');
   });
+
+  // Keep skiers in view on (remembered from before), live and signed in.
+  await session(async (page, cdp, shot) => {
+    const at = async (label) => { const l = page.locator(`.ctl[aria-label^="${label}"]`); return (await l.count()) ? l.boundingBox() : null; };
+    const keep = await at('Keep skiers in view');
+    const chat = await at('Chat');
+    await shot('3-on');
+    ok(!!keep, 'live: Keep skiers in view shows while it is on');
+    if (!keep) return;
+    await page.touchscreen.tap(keep.x + keep.width / 2, keep.y + keep.height / 2);
+    await page.waitForTimeout(600);
+    await shot('3-off');
+    const off = await page.evaluate(() => window.corduroyStore.state.autoCamera);
+    const keep2 = await at('Keep skiers in view');
+    const chat2 = await at('Chat');
+    ok(!off && !!keep2 && keep2.y === keep.y && chat2?.y === chat.y, 'switched off, it stays in its place and Chat stays put');
+    await page.touchscreen.tap(keep.x + keep.width / 2, keep.y + keep.height / 2);
+    await page.waitForTimeout(800);
+    await shot('3-second-tap');
+    ok(await page.evaluate(() => window.corduroyStore.state.panel) !== 'chat', 'a second tap in the same place does not open Chat');
+  }, { autoCamera: true });
 }
 
 main().catch((e) => { console.error(e); process.exitCode = 1; }).finally(cleanup);
