@@ -120,6 +120,12 @@ async function main() {
   // Keep skiers in view on (remembered from before), live and signed in.
   await session(async (page, cdp, shot) => {
     const at = async (label) => { const l = page.locator(`.ctl[aria-label^="${label}"]`); return (await l.count()) ? l.boundingBox() : null; };
+    // Keeping everyone in view moves the map with every new position: a drag still lets go.
+    await page.waitForFunction(() => window.corduroyStore.state.following, null, { timeout: 20_000 }).catch(() => {});
+    const was = (await st(page)).following;
+    await drag(page, cdp, { ms: 1000, rest: 1800 });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    ok(was && !(await st(page)).following, 'Keep skiers in view on: a drag after a resting finger lets go');
     const keep = await at('Keep skiers in view');
     const chat = await at('Chat');
     await shot('3-on');
