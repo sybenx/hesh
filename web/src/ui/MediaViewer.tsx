@@ -13,7 +13,7 @@ import { Avatar, useStore } from './common';
 import { fmt, shownMedia } from './format';
 import { IconChat, IconChevron, IconClose, IconDownload, IconPin } from './icons';
 import { segmentAt } from '../derive';
-import { dayName } from '../time';
+import { dayName, localDate } from '../time';
 
 type Zoom = { s: number; x: number; y: number };
 const NO_ZOOM: Zoom = { s: 1, x: 0, y: 0 };
@@ -65,10 +65,21 @@ function clampZoom(z: Zoom, frame: HTMLElement | null, m: Media): Zoom {
   return { s: z.s, x: Math.min(mx, Math.max(-mx, z.x)), y: Math.min(my, Math.max(-my, z.y)) };
 }
 
+/** Opened from a rider's card: their whole trip's photos, not the shown day's. */
+let fromList: Media[] | null = null;
+
+/** Open the viewer on `id`, stepping through `list` (a rider's trip, RiderPhotos.tsx). */
+export function openMediaList(list: Media[], id: string) {
+  fromList = list;
+  update({ viewer: id });
+}
+
 export function MediaViewer() {
   const s = useStore();
-  const m = s.viewer ? s.media.get(s.viewer) : undefined;
-  const items = shownMedia();
+  if (!s.viewer) fromList = null;
+  const list = fromList;
+  const items = list ?? shownMedia();
+  const m = s.viewer ? (list ? list.find((x) => x.id === s.viewer) ?? s.media.get(s.viewer) : s.media.get(s.viewer)) : undefined;
   const i = m ? items.findIndex((x) => x.id === m.id) : -1;
   const prev = i > 0 ? items[i - 1] : undefined;
   const next = i >= 0 && i < items.length - 1 ? items[i + 1] : undefined;
@@ -251,7 +262,10 @@ export function MediaViewer() {
   const r = s.riders.get(m.rider_id);
   // The run or lift they were on when they took it.
   const place = segmentAt(m.rider_id, m.taken_at, 30_000)?.name ?? null;
-  const dayWord = s.date ? dayName(s.date, s.today, 'long').toLowerCase() : '';
+  const tz = s.trip?.resort.timezone;
+  const itsDate = tz ? localDate(m.taken_at, tz) : s.date;
+  const otherDay = !!itsDate && itsDate !== s.date;
+  const dayWord = list ? '' : s.date ? dayName(s.date, s.today, 'long').toLowerCase() : '';
   const showOnMap = () => {
     update({ viewer: null, ...(isLive() && s.date === s.today ? {} : { viewTime: m.taken_at }) });
     if (m.lon != null && m.lat != null) focusOn(m.lon, m.lat, 15.5);
@@ -282,7 +296,7 @@ export function MediaViewer() {
         {r && <Avatar r={r} size={34} />}
         <div class="viewer-who">
           <b>{r?.name ?? 'Someone'}</b>
-          <small>{fmt.clock(m.taken_at)}{place ? ` · ${place}` : ''}</small>
+          <small>{otherDay && itsDate ? `${dayName(itsDate, s.today)}, ` : ''}{fmt.clock(m.taken_at)}{!otherDay && place ? ` · ${place}` : ''}</small>
         </div>
         <button class="icon-btn dark" aria-label="Close" onClick={() => update({ viewer: null })}><IconClose size={20} /></button>
       </header>
@@ -301,7 +315,7 @@ export function MediaViewer() {
           {m.original_url && (
             <a class="vbtn" href={downloadUrl(m.original_url)} download={m.file_name ?? true}><IconDownload size={18} /> Save</a>
           )}
-          {m.lat != null && <button class="vbtn" onClick={showOnMap}><IconPin size={18} /> On the map</button>}
+          {m.lat != null && !otherDay && <button class="vbtn" onClick={showOnMap}><IconPin size={18} /> On the map</button>}
           <button class="vbtn" onClick={() => update({ viewer: null, panel: 'chat' })}><IconChat size={18} /> Reply</button>
         </div>
       </footer>

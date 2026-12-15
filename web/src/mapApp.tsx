@@ -108,6 +108,10 @@ export function startMap() {
     const top = document.querySelector('.topbar')?.getBoundingClientRect();
     const card = document.querySelector('.bottom')?.getBoundingClientRect();
     if (top) root.style.setProperty('--ui-top', `${top.bottom}px`);
+    // A rider's card pulled up over the map to look through their photos
+    // leaves the map where it was: framing them above it would push them
+    // under the top bar and leave them there once the card closes.
+    if (document.querySelector('.sheet.pulled')) return;
     if (card) root.style.setProperty('--ui-bottom', `${Math.max(0, window.innerHeight - card.top)}px`);
     keepSelectedInView();
   }

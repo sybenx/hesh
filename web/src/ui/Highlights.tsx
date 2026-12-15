@@ -1,11 +1,11 @@
 // The card in place of the timeline while the day's highlights play: what is
-// playing, the way to the whole map, Play on a TV, and a couple of earlier
+// playing, an X back to the map, Play on a TV, and a couple of earlier
 // days. Done: Watch again, and one line for each person.
 import { earlierDays, openDay, seeWholeMap, watchAgain, type Highlight } from '../highlights';
 import { state } from '../store';
 import { bestBits } from './bestBits';
 import { rankingFor } from './compareData';
-import { IconTv } from './icons';
+import { IconClose, IconTv } from './icons';
 import { playOnTv } from './TvView';
 import { dayName } from '../time';
 import { Avatar, useStore } from './common';
@@ -70,6 +70,7 @@ export function HighlightsCard() {
         <div class="hl-head">
           <h2 class="hl-title">{titleOf(h.date, s.today)}</h2>
           {cur && h.list.length > 1 && <small class="hl-count">{h.i + 1} of {h.list.length}</small>}
+          <button class="icon-btn" aria-label="Close" onClick={seeWholeMap}><IconClose size={18} /></button>
         </div>
         {cur && (
           <p class="hl-now" aria-live="polite">
@@ -81,7 +82,6 @@ export function HighlightsCard() {
         )}
         <div class="hl-actions">
           {h.done && <button class="btn primary" onClick={watchAgain}>Watch again</button>}
-          <button class="btn" onClick={seeWholeMap}>Show the whole mountain</button>
           {h.done
             ? <button class="btn hl-tv-only" aria-label="Play on a TV" onClick={tv}><IconTv /></button>
             : <button class="btn" onClick={tv}><IconTv /> Play on a TV</button>}

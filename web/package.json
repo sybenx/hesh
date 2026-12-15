@@ -26,5 +26,8 @@
     "playwright": "1.63.0",
     "typescript": "5.9.3",
     "vite": "7.3.8"
+  },
+  "overrides": {
+    "node-html-parser": "^9.0.22"
   }
 }

@@ -143,6 +143,49 @@ export async function registerMediaChatRoutes(app: FastifyInstance, ctx: Ctx, h:
       return sendRange(req, reply, file.path, file.size);
     });
 
+    /** Streams the originals as one zip named `file`; `empty` when none is on disk. */
+    const sendZip = (req: FastifyRequest, reply: FastifyReply, tz: string, items: MediaRow[], file: string, empty: string) => {
+      const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+      const stamp = (t: number) => {
+        const p = Object.fromEntries(fmt.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+        return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}-${p.minute}-${p.second}` };
+      };
+      const days = new Set(items.map((m) => stamp(m.taken_at).date));
+      const zip = new yazl.ZipFile();
+      // A broken file ends this download only, never the server.
+      zip.on('error', (err: Error) => {
+        req.log.error({ err, file }, 'media zip failed');
+        (zip.outputStream as unknown as import('node:stream').Readable).destroy(err);
+      });
+      const used = new Set<string>();
+      let added = 0;
+      for (const m of items) {
+        const path = media.path(m.id, 'original');
+        if (!existsSync(path)) {
+          req.log.warn({ media: m.id }, 'original missing on disk; left out of the zip');
+          continue;
+        }
+        const spec = media.spec(m, 'original')!;
+        const who = store.getRider(m.rider_id)?.name ?? 'rider';
+        const base = m.file_name ? safeName(m.file_name) : `${m.id}${EXT[spec.mime] ?? ''}`;
+        const s = stamp(m.taken_at);
+        // One day: the time alone, as before. Several: the date first, so they sort.
+        let name = safeName(`${days.size > 1 ? `${s.date} ` : ''}${s.time} ${who} ${base}`);
+        for (let i = 2; used.has(name); i++) name = `${i} ${name}`;
+        used.add(name);
+        // addFile opens each file only when its turn comes, so an aborted
+        // download leaves no open files behind.
+        zip.addFile(path, name, { compress: false, mtime: new Date(m.taken_at) });
+        added++;
+      }
+      if (!added) throw new ApiError(404, 'not_found', empty);
+      zip.end();
+      reply.header('Content-Type', 'application/zip');
+      reply.header('Content-Disposition', contentDisposition(file));
+      reply.header('Cache-Control', 'no-store');
+      return reply.send(zip.outputStream);
+    };
+
     api.get('/api/trips/:id/days/:date/media.zip', async (req, reply) => {
       const { id, date } = req.params as { id: string; date: string };
       const trip = UUID.test(id) ? store.getTrip(id.toLowerCase()) : undefined;
@@ -154,39 +197,37 @@ export async function registerMediaChatRoutes(app: FastifyInstance, ctx: Ctx, h:
       const viewer: Viewer = { groupId: member ? trip.group_id : null };
       const items = media.zipItems(trip.id, date, viewer);
       if (!items.length) throw new ApiError(404, 'not_found', 'No photos or videos for this day.');
-      const tz = store.getResort(trip.resort_id)!.timezone;
-      const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
-      const zip = new yazl.ZipFile();
-      // A broken file ends this download only, never the server.
-      zip.on('error', (err: Error) => {
-        req.log.error({ err, trip: trip.id, date }, 'day zip failed');
-        (zip.outputStream as unknown as import('node:stream').Readable).destroy(err);
-      });
-      const used = new Set<string>();
-      let added = 0;
-      for (const m of items) {
-        const file = media.path(m.id, 'original');
-        if (!existsSync(file)) {
-          req.log.warn({ media: m.id }, 'original missing on disk; left out of the zip');
-          continue;
-        }
-        const spec = media.spec(m, 'original')!;
-        const who = store.getRider(m.rider_id)?.name ?? 'rider';
-        const base = m.file_name ? safeName(m.file_name) : `${m.id}${EXT[spec.mime] ?? ''}`;
-        let name = safeName(`${fmt.format(new Date(m.taken_at)).replace(/:/g, '-')} ${who} ${base}`);
-        for (let i = 2; used.has(name); i++) name = `${i} ${name}`;
-        used.add(name);
-        // addFile opens each file only when its turn comes, so an aborted
-        // download leaves no open files behind.
-        zip.addFile(file, name, { compress: false, mtime: new Date(m.taken_at) });
-        added++;
-      }
-      if (!added) throw new ApiError(404, 'not_found', 'No photos or videos for this day.');
-      zip.end();
-      reply.header('Content-Type', 'application/zip');
-      reply.header('Content-Disposition', `attachment; filename="corduroy-${date}.zip"`);
-      reply.header('Cache-Control', 'no-store');
-      return reply.send(zip.outputStream);
+      return sendZip(req, reply, store.getResort(trip.resort_id)!.timezone, items, `corduroy-${date}.zip`, 'No photos or videos for this day.');
+    });
+
+    // A trip's photos and videos, maybe one rider's, for their card (0.9.28).
+    const tripFor = (req: FastifyRequest) => {
+      const { id } = req.params as { id: string };
+      const q = req.query as { rider?: string };
+      const trip = UUID.test(id) ? store.getTrip(id.toLowerCase()) : undefined;
+      const a = h.optionalAuth(req);
+      if (!trip || (store.getResort(trip.resort_id)?.hidden && !(a && a.rider.organizer && a.group.id === trip.group_id))) throw new ApiError(404, 'not_found', 'No such trip.');
+      const rider = q.rider && UUID.test(q.rider) ? q.rider.toLowerCase() : null;
+      return { trip, a, rider };
+    };
+
+    api.get('/api/trips/:id/media', async (req) => {
+      const { trip, a, rider } = tripFor(req);
+      const viewer: Viewer = { groupId: a && a.group.id === trip.group_id ? trip.group_id : null };
+      return media.forTrip(trip.id, viewer, rider);
+    });
+
+    api.get('/api/trips/:id/media.zip', async (req, reply) => {
+      const { trip, a, rider } = tripFor(req);
+      const sig = (req.query as { sig?: string }).sig;
+      const member = media.checkSig(`tripzip|${trip.id}|${rider ?? ''}`, sig) || (a && a.group.id === trip.group_id);
+      const viewer: Viewer = { groupId: member ? trip.group_id : null };
+      const items = media.tripZipItems(trip.id, viewer, rider);
+      const empty = 'No photos or videos to save.';
+      if (!items.length) throw new ApiError(404, 'not_found', empty);
+      const who = rider ? store.getRider(rider)?.name : null;
+      const name = safeName(`Hesh ${who ? `${who} ` : ''}${store.getResort(trip.resort_id)?.name ?? ''}`.trim()) + '.zip';
+      return sendZip(req, reply, store.getResort(trip.resort_id)!.timezone, items, name, empty);
     });
 
     // ---------------------------------------------------------- avatar

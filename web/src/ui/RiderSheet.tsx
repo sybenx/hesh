@@ -1,8 +1,10 @@
 // A rider's day card (Rider): what they are doing now, speed, height and
 // battery, the day's numbers, and the day's runs. Follow and Message.
+// Under those, their photos from the whole trip: the first row peeks out
+// and pulling the card up shows them all (Save all sits by the battery).
 // Looking back, a tapped rider's day shows on the timeline (Timeline.tsx);
 // their name there opens this whole card, its chevron folds it again.
-import { useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Segment } from '../api';
 import { liftsOf, runName, runsOf } from '../dayline';
 import { highestOf, onFootAt, onFootWord, placeOf, showingLive } from '../derive';
@@ -20,6 +22,7 @@ import { togglePlay } from './Timeline';
 import { DiffMark } from './TrailCard';
 import { numbersLabel, openNumbers } from './Numbers';
 import { SomethingNewButton } from './TvBits';
+import { PhotoGrid, SaveAll, useRiderPhotos } from './RiderPhotos';
 
 /** Watch one run: replay from its start, following them. */
 function showSegment(riderId: string, seg: Segment) {
@@ -121,12 +124,61 @@ export function foldRiderCard() {
 /** The rider whose whole card is open over the timeline. */
 export const riderCardOpen = () => (cardFor !== null && cardFor === state.selected ? cardFor : null);
 
+/** How much of the first row of photos peeks out under the buttons, px. */
+const PEEK = 56;
+
+/**
+ * At rest the card ends just past the buttons with the first photos peeking
+ * out; scrolling into them pulls it up as tall as the screen allows. A
+ * scroll or drag down once back at the top lets it settle again.
+ */
+function usePull(id: string | null, has: boolean) {
+  const body = useRef<HTMLDivElement>(null);
+  const [rest, setRest] = useState<number | null>(null);
+  const [pulled, setPulled] = useState(false);
+  const touchY = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = body.current;
+    // Someone else's card starts at rest, scrolled to the top.
+    setPulled(false);
+    if (el) el.scrollTop = 0;
+    if (!el || !has) { setRest(null); return; }
+    const measure = () => {
+      const grid = el.querySelector<HTMLElement>('.rider-photos');
+      if (grid) setRest(Math.round(grid.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop + PEEK));
+    };
+    measure();
+    // Anything above the photos changing size (Show all, a new run) moves them.
+    const ro = new ResizeObserver(measure);
+    for (const c of el.children) ro.observe(c);
+    return () => ro.disconnect();
+  }, [id, has]);
+  const pull = (on: boolean) => { if (on !== pulled) setPulled(on); };
+  // Scrolling into the photos pulls it up. Reaching the top again does not
+  // let it down on its own (the browser also scrolls back as the card grows):
+  // like a phone's own sheets, one more scroll or drag down at the top does.
+  const onScroll = () => { if ((body.current?.scrollTop ?? 0) > 2) pull(true); };
+  const atTop = () => (body.current?.scrollTop ?? 0) <= 0;
+  const onWheel = (e: WheelEvent) => { if (pulled && e.deltaY < 0 && atTop()) pull(false); };
+  const onTouchStart = (e: TouchEvent) => { touchY.current = e.touches[0]?.clientY ?? null; };
+  const onTouchMove = (e: TouchEvent) => {
+    const y0 = touchY.current, y = e.touches[0]?.clientY;
+    if (pulled && y0 != null && y != null && y - y0 > 24 && atTop()) { touchY.current = null; pull(false); }
+  };
+  // Pulled: as tall as everything in it (the card's own limit stops it short of the top bar).
+  const style = has && rest != null ? { maxHeight: `${pulled ? body.current?.scrollHeight ?? rest : rest}px` } : undefined;
+  return { body, pulled, style, handlers: { onScroll, onWheel, onTouchStart, onTouchMove } };
+}
+
 /** `onFold`: looking back, a chevron folds the card back over the timeline. */
 export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
   const s = useStore();
   const id = s.selected;
   const r = id ? s.riders.get(id) : undefined;
+  const photos = useRiderPhotos(id);
+  const pull = usePull(id, !!photos?.list.length);
   if (!r || !id) return null;
+  const isMe = id === s.me?.rider.id;
   const live = showingLive();
   const now = riderNow(id);
   const ls = now.ls;
@@ -134,29 +186,30 @@ export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
   const status = statusOf(id, now, live);
   const following = s.following && s.followIds.length === 1 && s.followIds[0] === id;
   return (
-    <section class={`card glass sheet is-${now.look}`} aria-label={r.name}>
+    <section class={`card glass sheet is-${now.look}${pull.pulled ? ' pulled' : ''}`} aria-label={r.name}>
       <div class="sheet-head">
         <Avatar r={r} size={44} look={now.look === 'riding' ? undefined : now.look} />
         <div class="sheet-title">
-          <h2>{r.id === state.me?.rider.id ? 'You' : r.name}</h2>
+          <h2>{isMe ? 'You' : r.name}</h2>
           <p class={`status is-${now.look}`}>{status}</p>
         </div>
         {onFold && <button class="icon-btn" aria-label="Show less" aria-expanded={true} onClick={onFold}><IconChevron dir="down" size={18} /></button>}
         <button class="icon-btn" aria-label="Close" onClick={onFold ? closeRider : onRoad(id) ? leaveRoad : () => update({ selected: null })}><IconClose size={18} /></button>
       </div>
-      <div class="sheet-body">
-        {now.pos && (
+      <div class="sheet-body" ref={pull.body} {...pull.handlers} style={pull.style}>
+        {(now.pos || photos?.zip) && (
           <div class="metrics">
             {now.look === 'riding' && (now.spd ?? 0) >= 0.5 && (
               <div class="metric"><div class="metric-v">{fmt.speed(now.spd)}</div><div class="metric-l">Speed</div></div>
             )}
-            {now.alt != null && <div class="metric"><div class="metric-v">{fmt.height(now.alt)}</div><div class="metric-l">{live ? 'Elevation now' : 'Elevation'}</div></div>}
+            {now.alt != null && <div class="metric"><div class="metric-v">{fmt.height(now.alt)}</div><div class="metric-l">{live && !photos?.zip ? 'Elevation now' : 'Elevation'}</div></div>}
             {live && (
               <div class="metric">
                 <div class="metric-v">{ls?.batt != null ? <span class={`batt${ls.batt <= (s.tunables?.battery_low_pct ?? 20) ? ' low' : ''}`}><IconBattery pct={ls.batt} /> {ls.batt}%</span> : '–'}</div>
                 <div class="metric-l">Battery</div>
               </div>
             )}
+            {photos?.zip && <div class="metric metric-save"><SaveAll zip={photos.zip} /></div>}
           </div>
         )}
         {live ? (st && st.run_count > 0 && (
@@ -171,20 +224,22 @@ export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
           more={s.me && (st?.run_count ?? 0) > 0 ? { label: numbersLabel(id), go: () => openNumbers(id) } : undefined} />
         {/* For a learner's parent: what no phone can tell ("Rode the chairlift alone"). */}
         {s.me && (r.level === 'first_time' || r.level === 'a_few_times') && (st?.run_count ?? 0) > 0 && <SomethingNewButton rider={r} class="sheet-more" />}
-      </div>
-      <div class="sheet-actions">
-        {live && now.pos && (
-          <button class={`btn${following ? ' primary' : ''}`} aria-pressed={following}
-            onClick={() => (following ? update({ following: false, followIds: [] }) : follow([id]))}>
-            <IconFollow size={18} /> {following ? 'Following' : 'Follow'}
-          </button>
-        )}
-        {((st?.run_count ?? 0) > 0 || liftsOf(id).length > 0) && (
-          <button class={`btn${s.playing ? ' primary' : ''}`} aria-pressed={s.playing} onClick={togglePlay}>
-            {s.playing ? <IconPause /> : <IconPlay />} {s.playing ? 'Pause' : 'Replay'}
-          </button>
-        )}
-        <button class="btn" onClick={() => update({ panel: 'chat', selected: null })}><IconChat size={18} /> Message</button>
+        <div class="sheet-actions">
+          {/* On your own card there is nobody to follow or message. */}
+          {!isMe && live && now.pos && (
+            <button class={`btn${following ? ' primary' : ''}`} aria-pressed={following}
+              onClick={() => (following ? update({ following: false, followIds: [] }) : follow([id]))}>
+              <IconFollow size={18} /> {following ? 'Following' : 'Follow'}
+            </button>
+          )}
+          {((st?.run_count ?? 0) > 0 || liftsOf(id).length > 0) && (
+            <button class={`btn${s.playing ? ' primary' : ''}`} aria-pressed={s.playing} onClick={togglePlay}>
+              {s.playing ? <IconPause /> : <IconPlay />} {s.playing ? 'Pause' : 'Replay'}
+            </button>
+          )}
+          {!isMe && <button class="btn" onClick={() => update({ panel: 'chat', selected: null })}><IconChat size={18} /> Message</button>}
+        </div>
+        {photos && <PhotoGrid list={photos.list} />}
       </div>
     </section>
   );
