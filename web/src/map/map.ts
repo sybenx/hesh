@@ -54,6 +54,7 @@ export function createMap(container: HTMLElement): MLMap {
   const fold = () => { if (state.history) update({ history: false }); };
   container.addEventListener('pointerdown', fold, true);
   container.addEventListener('wheel', fold, { capture: true, passive: true });
+  watchHand(container);
   map.on('movestart', (e) => { if ((e as { originalEvent?: Event }).originalEvent) { userMoved = true; userMoves++; touchedAt = performance.now(); } });
   map.on('move', (e) => { if ((e as { originalEvent?: Event }).originalEvent) touchedAt = performance.now(); });
   // 3D on but the map laid flat: MapLibre draws every label on the 3D ground
@@ -108,6 +109,34 @@ export const viewerMoved = () => userMoved;
 export const viewerMoveCount = () => userMoves;
 /** When the viewer last moved the map by hand (performance.now ms), or -Infinity. */
 export const viewerTouchedAt = () => touchedAt;
+/** Fingers (or a pressed mouse button) on the map now: which, and which press of it. */
+const down = new Map<number, number>();
+let presses = 0;
+/**
+ * The viewer has a finger on the map. The app doesn't move the camera then:
+ * MapLibre drops the finger's whole gesture on any camera move, so a drag would
+ * do nothing when a rider's new position came in just before it got going.
+ */
+export const handOnMap = () => down.size > 0;
+
+function watchHand(container: HTMLElement) {
+  container.addEventListener('pointerdown', (e) => {
+    if (e.isPrimary) down.clear();
+    down.set(e.pointerId, ++presses);
+  }, true);
+  // Lifted, two frames later: MapLibre acts on a quick flick in the frame after it.
+  const up = (e: PointerEvent) => {
+    const press = down.get(e.pointerId);
+    if (press === undefined) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (down.get(e.pointerId) === press) down.delete(e.pointerId); }));
+  };
+  window.addEventListener('pointerup', up, true);
+  window.addEventListener('pointercancel', up, true);
+  // A tap is no drag: what it opens or follows may move the map at once.
+  container.addEventListener('click', () => down.clear(), true);
+  window.addEventListener('blur', () => down.clear());
+}
+
 /** Which way the shown resort faces (null: north up), and the run and lift points the overview frames. */
 let facing: Facing | null = null;
 let contentPts: [number, number][] = [];
@@ -314,7 +343,8 @@ export async function showResort(pkg: ResortPackage) {
       if (held === 'overview') fitResort(true);
     }).catch((e) => console.warn('heights', e));
   }
-  fitResort(gen > 1);
+  // Already following someone by the time it's all in: they stay in view.
+  if (!followingSomeone()) fitResort(gen > 1);
 }
 
 /** The TV's show frames each beat itself: when the 3D heights or the mountain's facing come in late, it frames again instead. */
@@ -460,7 +490,7 @@ export async function lookUphillFrom(lon: number, lat: number, minZoom: number) 
   const zoom = Math.max(map.getZoom(), minZoom);
   focusOn(lon, lat, zoom, 800, facing?.bearing ?? undefined);
   const up = await uphillAt(lon, lat);
-  if (gen !== showing || up == null || held !== 'spot' || userMoves !== moves) return;
+  if (gen !== showing || up == null || held !== 'spot' || userMoves !== moves || handOnMap()) return;
   focusOn(lon, lat, zoom, 700, up);
 }
 

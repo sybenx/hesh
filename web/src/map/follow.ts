@@ -21,7 +21,7 @@ import { idxAt, riderNow } from '../replay';
 import { isLive, state, update, viewT } from '../store';
 import { pickShot, resetDirector } from './director';
 import { onRoad, showOnRoad } from './roads';
-import { atResort, fitResort, fitRotated, focusOn, follow as mapFollow, frameRotated, lookUphillFrom, map, uiPadding, viewerMoved, viewerTouchedAt } from './map';
+import { atResort, fitResort, fitRotated, focusOn, follow as mapFollow, frameRotated, handOnMap, lookUphillFrom, map, uiPadding, viewerMoved, viewerTouchedAt } from './map';
 
 /** Follow these riders: the map keeps them in view as they move. */
 export function follow(ids: string[]) {
@@ -142,6 +142,8 @@ export function autoFollow() {
     if (state.followAuto) update({ followAuto: false, following: false, followIds: [] });
     return;
   }
+  // A finger on the map: nobody new to show until it lifts.
+  if (handOnMap()) return;
   // The highlights always follow their own pick (moving the map leaves them).
   const h = state.highlights;
   if (state.playing && h && !h.done) {
@@ -256,6 +258,8 @@ function offset(p: { lon: number; lat: number }, east: number, north: number): [
 /** Keep the followed riders in view. Called on every change; moves only when they moved. */
 export function applyFollow(first = false) {
   if (!map || !state.following || !state.followIds.length) return;
+  // A finger on the map: hold still, so a drag takes hold and lets go of them (ui/App.tsx).
+  if (handOnMap()) return;
   if (stretchCameraOn()) { stretchCamera(); return; }
   if (state.playing) { replayCamera(first); return; }
   cam = null;
@@ -376,7 +380,7 @@ function settle(pts: [number, number][], key: string, tries: number) {
   const at = performance.now();
   map.once('moveend', () => {
     // Another stretch since, or the viewer took the map: leave it.
-    if (framed !== key || viewerTouchedAt() > at || !stretchCameraOn()) return;
+    if (framed !== key || viewerTouchedAt() > at || handOnMap() || !stretchCameraOn()) return;
     const pad = uiPadding(), m = STRETCH_MARGIN_PX * 0.6;
     const c = map.getContainer();
     const left = pad.left + m, right = c.clientWidth - pad.right - m, top = pad.top + m, bottom = c.clientHeight - pad.bottom - m;
@@ -586,7 +590,7 @@ export async function openOnViewer() {
 export function keepSelectedInView() {
   const id = state.selected;
   // Not while the map is moving there already (a stretch picked on the timeline being framed).
-  if (!id || !map || followingSomeone() || map.isEasing()) return;
+  if (!id || !map || followingSomeone() || map.isEasing() || handOnMap()) return;
   const p = riderNow(id).pos;
   if (!p) return;
   const pt = map.project([p.lon, p.lat]);
