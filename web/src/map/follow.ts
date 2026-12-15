@@ -328,7 +328,7 @@ export function applyFollow(first = false) {
     // Out at once when they would leave the screen, in only on a clear change.
     if (first || want < now - ZOOM_OUT_SLACK || want > now + ZOOM_IN_SLACK) return want;
     return Math.min(now, fit + zoomNudge);
-  }, margin);
+  }, margin, here.length > 1 ? clearOfButtons() : undefined);
   if (!f) return;
   map.easeTo({ center: f.center, zoom: f.zoom, duration: first ? 800 : 900, freezeElevation: true });
 }
@@ -455,6 +455,14 @@ function stretchCamera() {
     return;
   }
   frame(trackBetween(ids, st.start, st.end), STRETCH_ROOM_M);
+}
+
+/** The screen's edges, with the map buttons on the right kept clear on a phone, so nobody framed hides behind them. */
+function clearOfButtons() {
+  const pad = uiPadding();
+  const ctl = document.querySelector('.controls:not(.is-hidden)')?.getBoundingClientRect();
+  if (ctl && ctl.width && window.innerWidth < 900) pad.right = Math.max(pad.right, window.innerWidth - ctl.left + 6);
+  return pad;
 }
 
 // ---------------------------------------------------------------- the replay camera
