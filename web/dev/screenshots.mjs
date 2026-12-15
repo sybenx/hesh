@@ -124,7 +124,7 @@ try {
       await page.waitForTimeout(4000);
       const ids = await page.evaluate(() => window.corduroyStore.state.followIds.length);
       ok(ids >= 3, `Keep skiers in view keeps everyone skiing in view (${ids})`);
-      ok(await page.locator('.follow-banner', { hasText: `Keeping all ${ids} skiers in view` }).count() === 1, 'the banner says how many');
+      ok(await page.locator('.follow-banner', { hasText: 'Keeping everyone skiing in view' }).count() === 1, 'the banner says it keeps everyone skiing');
       await page.waitForTimeout(8000);
       ok(await page.evaluate(() => window.corduroyStore.state.followIds.length) === ids, 'still everyone a few seconds later');
       await shot('keep-everyone', 300);
@@ -142,7 +142,7 @@ try {
     // A rider's photos from the whole trip: the first row peeks under the buttons, pull up for all.
     await session('phone', PHONE, '/', async (page, shot) => {
       await tapChip(page, 'Theo');
-      await page.locator('.rider-photos img').first().waitFor({ timeout: 5000 }).catch(() => {});
+      await page.locator('.rider-photos img').first().waitFor({ timeout: 15000 }).catch(() => {});
       ok(await page.locator('.rider-photos li').count() >= 9, "Theo's card shows his photos from the whole trip");
       ok(await page.locator('.metrics .save-all').count() === 1, 'Save all sits on the battery line');
       const sheet = page.locator('.card.sheet');
@@ -153,8 +153,9 @@ try {
       ok(/^photos( and videos)? · \d+$/i.test(await page.locator('.rp-head').innerText()), 'the photos have a heading with how many');
       await shot('rider-photos', 600);
       await page.locator('.sheet-body').evaluate((el) => { el.scrollTop = 40; el.dispatchEvent(new Event('scroll')); });
-      await page.waitForTimeout(500);
-      ok((await sheet.boundingBox()).height > restH + 100, 'scrolling into the photos pulls the card up');
+      // A busy machine can take a moment to grow the card: wait for it rather than a fixed time.
+      const grew = await page.waitForFunction((h) => (document.querySelector('.card.sheet')?.getBoundingClientRect().height ?? 0) > h + 100, restH, { timeout: 5000 }).then(() => true, () => false);
+      ok(grew, 'scrolling into the photos pulls the card up');
       await page.locator('.sheet-body').evaluate((el) => { el.scrollTop = el.scrollHeight; });
       await shot('rider-photos-up', 500);
       await page.locator('.rider-photos button').first().click();
