@@ -15,12 +15,25 @@ export type ResortStatus = S['ResortStatus'];
  * Words that only say what kind of lift or run it is ("Express", "Platter",
  * "Bowl", "Run"). Dropped only in the last, loosest pass.
  */
-const KIND_WORDS = new Set(['express', 'lift', 'chair', 'chairlift', 'quad', 'six', 'platter', 'tbar', 't', 'bar', 'carpet', 'surface', 'the', 'run', 'bowl']);
+const KIND_WORDS = new Set(['express', 'lift', 'chair', 'chairlift', 'quad', 'six', 'platter', 'tbar', 't', 'bar', 'carpet', 'surface', 'the', 'run', 'bowl', 'hi', 'speed', 'pack']);
 /** Segment words some maps put in front ("Lower Lion's Way") and status pages after ("Lionsway - Lower"). */
 const SEGMENT_PREFIX = /^(upper|lower|middle|east|west|north|south)\s+/i;
 
+const ONES = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+const TENS: Record<string, string> = { twenty: '2', thirty: '3', forty: '4', fifty: '5', sixty: '6', seventy: '7', eighty: '8', ninety: '9' };
+
+/** "Ninety-Nine 90" = "9990", "Mid-Mtn" = "Mid-Mountain". */
+function plain(ws: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < ws.length; i++) {
+    const one = TENS[ws[i]] ? ONES.indexOf(ws[i + 1]) : -1;
+    if (one >= 0) { out.push(TENS[ws[i]] + (one + 1)); i++; } else out.push(ws[i] === 'mtn' ? 'mountain' : ws[i]);
+  }
+  return out;
+}
+
 function words(name: string): string[] {
-  return name
+  return plain(name
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '') // accents: "Cafe" = "Caf\u00e9"
     .toLowerCase()
     .replace(/&/g, ' and ')
@@ -28,8 +41,11 @@ function words(name: string): string[] {
     .replace(/\bno\.?\s*\d+\b/g, ' ') // "No. 4"
     .replace(/['\u2019`]/g, '') // apostrophes join: "Earl's" = "Earls"
     .split(/[^a-z0-9]+/)
-    .filter(Boolean);
+    .filter(Boolean));
 }
+
+/** "Homerun (Lower)" reads as "Homerun - Lower", and "Homerun (Full)" as "Homerun". */
+const unbracket = (name: string) => name.replace(/\s*\(full\)\s*$/i, '').replace(/\s+\(([^()]+)\)\s*$/, ' - $1');
 
 /** The name without its segment: " - Upper" or " - Race Trail" after, "Lower " before. */
 function base(name: string): string {
@@ -90,7 +106,8 @@ export class NameMatcher {
     }
   }
 
-  match(name: string): string[] {
+  match(asWritten: string): string[] {
+    const name = unbracket(asWritten);
     const seg = segment(name);
     const found = seg
       ? this.exact.get(fullKey(name)) ?? // "Avanti - Lower" = "Avanti - Lower"
@@ -129,6 +146,7 @@ export function matchStatus(input: ResortStatusIn, features: ResortFeatures | nu
   if (!features) return out;
   byNumber(out.lifts, features.lifts);
   nearMisses(out.lifts, named(features.lifts));
+  shorterNames(out.lifts, named(features.lifts));
   nearMisses(out.runs, named(features.runs));
   splitParts(out.runs, features.runs);
   const shapes = new Shapes([features.runs, features.lifts]);
@@ -232,6 +250,35 @@ function nearMisses(entries: Array<{ name: string; osm_ids: string[] }>, feature
     if (close.length !== 1) continue;
     e.osm_ids = free.get(close[0])!.slice();
     free.delete(close[0]);
+  }
+}
+
+// ------------------------------------------------------------ a longer name for the same lift
+
+/**
+ * Lifts one side names more fully: "Skyway Gondola" is the map's "Canyons
+ * Village Skyway", and "Quicksilver CV Side" and "Quicksilver MV Side" are
+ * both its "Quicksilver Gondola". All the words of one name are in the other,
+ * kinds of lift aside, and only one lift nobody else named fits.
+ */
+function shorterNames(lifts: Array<{ name: string; osm_ids: string[] }>, features: Named[]) {
+  const claimed = new Set(lifts.flatMap((l) => l.osm_ids));
+  const own = (name: string) => words(name).filter((w) => !KIND_WORDS.has(w) && !KIND_OF_WORD[w]);
+  const free = new Map<string, { ws: string[]; ids: string[] }>();
+  for (const f of features) {
+    if (claimed.has(f.osm_id)) continue;
+    const ws = own(f.name);
+    if (!ws.some((w) => w.length >= 4)) continue;
+    const k = key(ws);
+    (free.get(k) ?? free.set(k, { ws, ids: [] }).get(k)!).ids.push(f.osm_id);
+  }
+  const within = (a: string[], b: string[]) => a.every((w) => b.includes(w));
+  for (const l of lifts) {
+    if (l.osm_ids.length) continue;
+    const ws = own(l.name);
+    if (!ws.some((w) => w.length >= 4)) continue;
+    const fits = [...free.values()].filter((f) => within(ws, f.ws) || within(f.ws, ws));
+    if (fits.length === 1) l.osm_ids = fits[0].ids.slice();
   }
 }
 

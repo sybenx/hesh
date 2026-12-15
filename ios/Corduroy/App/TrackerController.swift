@@ -602,6 +602,8 @@ final class TrackerController: NSObject, ObservableObject {
                 uploader.sendLeadPing(p)
             case .event(let e):
                 uploader.queue(event: e)
+            case .backAtLodging:
+                markHereIfNear("back at the lodging")
             case .notifyStop(let r, let at):
                 let waited = lastTransitionFrom == .waiting
                 if r == .dayOver { markHereIfNear() }
@@ -1357,10 +1359,10 @@ final class TrackerController: NSObject, ObservableObject {
     }
 
     /// The lifts closed with the phone near a resort (0.9.1): start when it heads out tomorrow.
-    private func markHereIfNear() {
+    private func markHereIfNear(_ why: String = "lifts closed") {
         guard autoArmed, let loc = manager.location, let cfg = machine.config,
               let r = AutoStartRules.near(cfg, lat: loc.coordinate.latitude, lon: loc.coordinate.longitude) else { return }
-        log.add("tracker", "lifts closed near \(r.resort.name): starting again once you head out")
+        log.add("tracker", "\(why) near \(r.resort.name): starting again once you head out")
         markAutoSpot(loc)
     }
 

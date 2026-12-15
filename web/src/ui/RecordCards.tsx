@@ -3,7 +3,7 @@
 // Stop: "At <ski area>?" (SkiAreaCard), Start skiing (MapStart, only when auto
 // start can't run), Waiting, AutoStopped at the bottom; BatterySaver,
 // BatteryStop, LocationOff, Limited and AlertsOff under the top bar.
-import { addSkiArea, inApp, openLocationSettings, openSetup, skipSkiArea, startAnyway, startSkiing, type TrackerUiState } from '../nativeApp';
+import { addSkiArea, appInfo, appPlatform, inApp, openLocationSettings, openSetup, skipSkiArea, startAnyway, startSkiing, type TrackerUiState } from '../nativeApp';
 import { state, update } from '../store';
 import { useStore } from './common';
 import { fmt } from './format';
@@ -200,6 +200,30 @@ export function TopRecordCard() {
         </div>
       </section>
     );
+  }
+  // Location only while Hesh is open: it can't start by itself, so a day goes missing. Once a day until it's fixed.
+  // Not with Track automatically off: then tapping Start is what they chose.
+  if (t.only_open && appInfo()?.auto_track !== false) {
+    const key = `onlyopen:${s.today}`;
+    if (!s.dismissed.has(key)) {
+      return (
+        <section class="top-card glass" role="status">
+          <div class="rec-row bare">
+            <span class="rec-ico warn"><IconLocationOff size={20} /></span>
+            <span class="grow-col">
+              <b class="rec-title">Hesh can't start by itself</b>
+              <small class="rec-text">{appPlatform() === 'ios'
+                ? 'Tap Fix it and set Location to Always.'
+                : 'Tap Fix it, then Allow next to Location, and choose "Allow all the time".'}</small>
+            </span>
+          </div>
+          <div class="card-actions bare">
+            <button class="btn" onClick={() => dismiss(key)}>Not now</button>
+            <button class="btn primary" onClick={() => { dismiss(key); openSetup(); }}>Fix it</button>
+          </div>
+        </section>
+      );
+    }
   }
   // The phone holds Hesh back in the background while it records: it can stop with the screen off.
   if (t.limited && (t.state === 'recording' || t.state === 'paused' || t.state === 'waiting')) {

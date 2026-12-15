@@ -71,6 +71,9 @@ interface TrackerPorts {
      */
     fun awayEnd(lastPing: Boolean, riding: Boolean = false) {}
 
+    /** Waiting ended back at the lodging: maybe only lunch, so watch for the rider heading out again. */
+    fun backAtLodging() {}
+
     /** Lodging (0.9.4): the saved one, if any. */
     fun lodging(): Lodging? = null
 
@@ -1346,6 +1349,7 @@ class TrackerMachine(
         ports.motion(false)
         if (backHome) ports.awayEnd(lastPing = false) // this ping says it
         sendLive(now, force = true, backHome = backHome)
+        if (backHome) ports.backAtLodging()
         if (reason != StopReason.USER && !backHome) ports.notifyStopped(reason, title, text)
         ports.save(session)
         ports.wakeAt(null)

@@ -199,6 +199,28 @@ export interface paths {
         patch: operations["updateGroup"];
         trace?: never;
     };
+    "/api/group/phones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each rider's phone, and what would stop it recording (0.9.29). Organizers only.
+         * @description One entry per rider who joined with the Android or iPhone app: the
+         *     phone heard from last. A rider with no such phone has no entry.
+         *     No positions.
+         */
+        get: operations["getGroupPhones"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/riders/{id}": {
         parameters: {
             query?: never;
@@ -1035,6 +1057,32 @@ export interface paths {
          *     nothing is shown in the apps or the map.
          */
         post: operations["sendDeviceLog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/device/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Whether this phone is set up to record a day on its own (0.9.29).
+         * @description The apps send it when they open, when one of its values changes, and
+         *     from their background check, at most once every 30 minutes otherwise.
+         *     It carries no position. The server keeps the latest one per device;
+         *     `GET /api/group/phones` shows it to organizers.
+         *
+         *     From 0.9.29 the iPhone also sends its log to `POST /api/device/log`,
+         *     at the same times.
+         */
+        put: operations["setPhoneHealth"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2625,6 +2673,45 @@ export interface components {
             resort_id?: components["schemas"]["Id"];
         };
         /**
+         * @description Something on the phone that gets in the way of recording a day
+         *     (0.9.29). `location_off`: location is off for the whole phone.
+         *     `no_permission`: Hesh may not use location. `approximate_location`:
+         *     only a rough one. `only_while_open`: location works only while Hesh
+         *     is on screen, so it can't start by itself. `background_limited`: the
+         *     phone holds Hesh back with the screen off (Android battery
+         *     optimization or restricted; iPhone Background App Refresh off).
+         *     `notifications_off`: Hesh can't say when recording stops.
+         *     `auto_off`: the rider turned off "Track automatically".
+         * @enum {string}
+         */
+        PhoneProblem: "location_off" | "no_permission" | "approximate_location" | "only_while_open" | "background_limited" | "notifications_off" | "auto_off";
+        PhoneHealth: {
+            /** @description When the phone looked. */
+            t: components["schemas"]["TimeMs"];
+            app_version: string;
+            /** @description Empty when nothing is in the way. */
+            problems: components["schemas"]["PhoneProblem"][];
+            /** @description iPhone: when this install stops opening. Absent when it doesn't. */
+            works_until?: components["schemas"]["TimeMs"];
+        };
+        GroupPhone: {
+            rider_id: components["schemas"]["Id"];
+            /** @enum {string} */
+            platform: "android" | "ios";
+            device_name?: string;
+            /**
+             * @description When the phone's tracker last reached the server: a live ping,
+             *     points, events, settings, its health or its log. Opening the map
+             *     alone does not count. Absent when not since 0.9.29.
+             */
+            heard_at?: components["schemas"]["TimeMs"];
+            /** @description `PhoneHealth.t` of the latest report. Absent before the first: `problems` is then empty because nothing is known. */
+            checked_at?: components["schemas"]["TimeMs"];
+            app_version?: string;
+            problems: components["schemas"]["PhoneProblem"][];
+            works_until?: components["schemas"]["TimeMs"];
+        };
+        /**
          * @description Optional: the phone cannot record right now even though the rider did
          *     not stop. When it starts, the tracker sends a live ping and a `state`
          *     event (same state) carrying it, and repeats it on every ping while it
@@ -3904,6 +3991,30 @@ export interface operations {
             422: components["responses"]["Invalid"];
         };
     };
+    getGroupPhones: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        phones: components["schemas"]["GroupPhone"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     removeRider: {
         parameters: {
             query?: never;
@@ -5027,6 +5138,30 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             413: components["responses"]["TooLarge"];
+            422: components["responses"]["Invalid"];
+        };
+    };
+    setPhoneHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhoneHealth"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
             422: components["responses"]["Invalid"];
         };
     };

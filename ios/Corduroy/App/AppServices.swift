@@ -59,6 +59,8 @@ final class AppServices {
     let motionUploader: MotionUploader
     /// When this install stops opening (free signing lasts 7 days), nil when there is no profile.
     let installExpires: Date?
+    /// Says whether this phone can record by itself, and sends its log (0.9.29).
+    private(set) lazy var reporter = PhoneReporter(self)
     private var foregroundObserver: NSObjectProtocol?
 
     private init() {
@@ -107,9 +109,13 @@ final class AppServices {
                 s.media.refreshAccess()
                 s.media.sweep(reason: "back on screen")
                 s.motionUploader.pump(reason: "back on screen")
+                s.reporter.sendIfDue()
             }
         }
-        model.onConfig = { [weak tracker] c in tracker?.configUpdated(c) }
+        model.onConfig = { [weak self, weak tracker] c in
+            tracker?.configUpdated(c)
+            self?.reporter.sendIfDue()
+        }
         model.onCellChanged = { [weak uploader, weak media] in
             uploader?.cellSettingChanged()
             media?.cellSettingChanged()
@@ -118,7 +124,8 @@ final class AppServices {
         tracker.onTrackingChanged = { [weak media] tracking, at in
             if tracking { media?.trackingStarted(at: at) } else { media?.trackingStopped(at: at) }
         }
-        tracker.onTick = { [weak media, weak motionUploader] in
+        tracker.onTick = { [weak self, weak media, weak motionUploader] in
+            self?.reporter.sendIfDue()
             media?.pump(reason: "periodic")
             motionUploader?.pump(reason: "periodic")
         }

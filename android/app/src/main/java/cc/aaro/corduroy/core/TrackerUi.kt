@@ -37,6 +37,8 @@ object TrackerUi {
         val alertsOff: Boolean = false,
         /** The phone limits Hesh in the background (battery optimization or restricted). */
         val limited: Boolean = false,
+        /** Location works only while Hesh is on screen, so it can't start by itself. */
+        val onlyOpen: Boolean = false,
     )
 
     private data class Shown(
@@ -68,6 +70,7 @@ object TrackerUi {
             put("auto_track", i.autoTrack)
             put("alerts_off", i.alertsOff)
             put("limited", i.limited)
+            put("only_open", i.onlyOpen)
         }
     }
 

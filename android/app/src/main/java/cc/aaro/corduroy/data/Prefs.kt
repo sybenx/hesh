@@ -110,6 +110,15 @@ class Prefs(context: Context) {
         get() = p.getString("startNoticeDate", "") ?: ""
         set(v) = p.edit().putString("startNoticeDate", v).apply()
 
+    /** The last phone check the server took (contract 0.9.29): what it said, and when. */
+    var healthSent: String
+        get() = p.getString("healthSent", "") ?: ""
+        set(v) = p.edit().putString("healthSent", v).apply()
+
+    var healthSentAt: Long
+        get() = p.getLong("healthSentAt", 0)
+        set(v) = p.edit().putLong("healthSentAt", v).apply()
+
     /** When the log last went to the server (contract 0.9.12). */
     var logSentAt: Long
         get() = p.getLong("logSentAt", 0)

@@ -894,6 +894,19 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end('<!doctype html><meta name=viewport content="width=device-width"><title>Juniper Ridge lifts and terrain</title><h1>Juniper Ridge: lifts and terrain</h1><p>A stand-in for the resort\'s own status page.</p>');
     }
+    if (p === '/api/group/phones') {
+      const who = riderFor(req);
+      if (!who) return err(res, 401, 'unauthorized', 'no token');
+      if (!isOrganizer(who)) return err(res, 403, 'forbidden', 'organizers only');
+      const now = Date.now(), min = 60_000, day = 86_400_000;
+      const ready = url.searchParams.get('ready') === '1' || process.env.PHONES_READY === '1';
+      const phone = (i, o) => ({ rider_id: RIDERS[i].id, platform: 'android', app_version: '0.6.1', heard_at: now - 12 * min, checked_at: now - 12 * min, problems: [], ...(ready ? {} : o) });
+      return json(res, 200, { phones: [
+        phone(0, {}), phone(1, { problems: ['only_while_open'] }),
+        phone(2, { platform: 'ios', heard_at: now - 5 * day, checked_at: now - 5 * day, works_until: now - 2 * day }),
+        phone(3, { heard_at: now - 4 * day }), phone(4, { problems: ['background_limited', 'notifications_off'] }),
+      ] });
+    }
     if (p === '/api/group' && req.method === 'PATCH') {
       const who = riderFor(req);
       if (!who) return err(res, 401, 'unauthorized', 'no token');

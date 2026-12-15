@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.9.27
+  version: 0.9.29
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -319,6 +319,31 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/Invalid" }
+
+  /api/group/phones:
+    get:
+      tags: [read]
+      operationId: getGroupPhones
+      summary: Each rider's phone, and what would stop it recording (0.9.29). Organizers only.
+      description: |
+        One entry per rider who joined with the Android or iPhone app: the
+        phone heard from last. A rider with no such phone has no entry.
+        No positions.
+      security: [{ riderToken: [] }]
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [phones]
+                properties:
+                  phones:
+                    type: array
+                    items: { $ref: "#/components/schemas/GroupPhone" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /api/riders/{id}:
     parameters:
@@ -1393,6 +1418,30 @@ paths:
         "204": { description: "Saved." }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "413": { $ref: "#/components/responses/TooLarge" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /api/device/health:
+    put:
+      tags: [tracking]
+      operationId: setPhoneHealth
+      summary: Whether this phone is set up to record a day on its own (0.9.29).
+      description: |
+        The apps send it when they open, when one of its values changes, and
+        from their background check, at most once every 30 minutes otherwise.
+        It carries no position. The server keeps the latest one per device;
+        `GET /api/group/phones` shows it to organizers.
+
+        From 0.9.29 the iPhone also sends its log to `POST /api/device/log`,
+        at the same times.
+      security: [{ riderToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PhoneHealth" }
+      responses:
+        "204": { description: "Saved." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "422": { $ref: "#/components/responses/Invalid" }
 
   /api/device/frames:
@@ -2924,6 +2973,54 @@ components:
         low_power: { type: boolean }
         fault: { $ref: "#/components/schemas/TrackerFault" }
         resort_id: { $ref: "#/components/schemas/Id", description: "The session resort." }
+
+    PhoneProblem:
+      type: string
+      enum: [location_off, no_permission, approximate_location, only_while_open, background_limited, notifications_off, auto_off]
+      description: |
+        Something on the phone that gets in the way of recording a day
+        (0.9.29). `location_off`: location is off for the whole phone.
+        `no_permission`: Hesh may not use location. `approximate_location`:
+        only a rough one. `only_while_open`: location works only while Hesh
+        is on screen, so it can't start by itself. `background_limited`: the
+        phone holds Hesh back with the screen off (Android battery
+        optimization or restricted; iPhone Background App Refresh off).
+        `notifications_off`: Hesh can't say when recording stops.
+        `auto_off`: the rider turned off "Track automatically".
+
+    PhoneHealth:
+      type: object
+      required: [t, app_version, problems]
+      additionalProperties: false
+      properties:
+        t: { $ref: "#/components/schemas/TimeMs", description: "When the phone looked." }
+        app_version: { type: string, minLength: 1, maxLength: 40 }
+        problems:
+          type: array
+          maxItems: 16
+          items: { $ref: "#/components/schemas/PhoneProblem" }
+          description: Empty when nothing is in the way.
+        works_until: { $ref: "#/components/schemas/TimeMs", description: "iPhone: when this install stops opening. Absent when it doesn't." }
+
+    GroupPhone:
+      type: object
+      required: [rider_id, platform, problems]
+      properties:
+        rider_id: { $ref: "#/components/schemas/Id" }
+        platform: { type: string, enum: [android, ios] }
+        device_name: { type: string }
+        heard_at:
+          $ref: "#/components/schemas/TimeMs"
+          description: |
+            When the phone's tracker last reached the server: a live ping,
+            points, events, settings, its health or its log. Opening the map
+            alone does not count. Absent when not since 0.9.29.
+        checked_at: { $ref: "#/components/schemas/TimeMs", description: "`PhoneHealth.t` of the latest report. Absent before the first: `problems` is then empty because nothing is known." }
+        app_version: { type: string }
+        problems:
+          type: array
+          items: { $ref: "#/components/schemas/PhoneProblem" }
+        works_until: { $ref: "#/components/schemas/TimeMs" }
 
     TrackerFault:
       type: string

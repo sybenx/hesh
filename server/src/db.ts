@@ -484,6 +484,11 @@ const MIGRATIONS: string[] = [
   CREATE INDEX spots_group ON spots(group_id);
   ALTER TABLE last_seen ADD COLUMN here TEXT;
   `,
+  // 25: contract 0.9.29. The phone's latest PhoneHealth (JSON). When its
+  // tracker was last heard from goes in last_used_at, unused until now.
+  `
+  ALTER TABLE devices ADD COLUMN health TEXT;
+  `,
 ];
 
 /** Opens the database and brings it up to date (`upTo`: stop at that version, for tests). */

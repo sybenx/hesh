@@ -86,7 +86,6 @@ private const val NO_QUESTION_MS = 500L
 private data class Rows(val location: Boolean, val notifications: Boolean, val keepRunning: Boolean, val photos: Boolean) {
     /** Rows recording all day depends on that are still missing. */
     val required get() = listOf(location, notifications, keepRunning).count { !it }
-    val all get() = required + if (photos) 0 else 1
 }
 
 private fun rows(c: Context) = Rows(SetupChecks.location(c), SetupChecks.notifications(c), SetupChecks.keepRunning(c), SetupChecks.photos(c))
@@ -250,7 +249,12 @@ fun SetupScreen(request: SetupRequest, name: String?, onStart: () -> Unit, onDon
                 Text(lead(r.required), color = BodyInk, fontSize = 16.sp, lineHeight = 23.sp)
             }
             Column {
-                SetupRow("Location, all the time", "So your dot keeps moving with the phone in your pocket.", r.location, ::allowLocation)
+                SetupRow(
+                    "Location, all the time",
+                    // Android's own page opens next and doesn't say which choice Hesh needs.
+                    if (!r.location && Health.hasLocation(context)) "Choose \"Allow all the time\" so your day records by itself."
+                    else "So your dot keeps moving with the phone in your pocket.",
+                    r.location, ::allowLocation)
                 SetupRow("Notifications", "Group messages wait until you stop, so your pocket stays quiet on a run.", r.notifications, ::allowNotifications)
                 SetupRow("Keep running in the background", "So the phone doesn't pause Hesh halfway down a run.", r.keepRunning, ::allowKeepRunning)
                 SetupRow("Photos you take while skiing", "They show up on the map where you took them.", r.photos, ::allowPhotos)
@@ -266,8 +270,8 @@ fun SetupScreen(request: SetupRequest, name: String?, onStart: () -> Unit, onDon
                     .clickable(role = Role.Button, onClick = ::close),
                 contentAlignment = Alignment.Center,
             ) { Text("Open the map", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight(650)) }
-            if (r.all > 0) {
-                Text("You can do this later from You.", color = Muted, fontSize = 13.5.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            if (r.required > 0) { // Settings offers Finish setting up only then; photos alone are extra
+                Text("You can finish this later in Settings (tap your picture on the map).", color = Muted, fontSize = 13.5.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }
         }
     }

@@ -122,6 +122,9 @@ class Api(private val base: String, private val token: String? = null) {
     fun deviceLog(text: String): HttpResult =
         request("POST", "/api/device/log", text.toByteArray(Charsets.UTF_8), contentType = "text/plain; charset=utf-8", timeoutMs = 30_000)
 
+    /** PUT /api/device/health (contract 0.9.29): whether this phone can record by itself. */
+    fun phoneHealth(o: JSONObject): HttpResult = json("PUT", "/api/device/health", o)
+
     fun events(events: List<JSONObject>): HttpResult =
         json("POST", "/api/events", JSONObject().put("events", org.json.JSONArray(events)))
 

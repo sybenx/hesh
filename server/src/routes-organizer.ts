@@ -52,6 +52,12 @@ export async function registerOrganizerRoutes(app: FastifyInstance, ctx: Ctx, h:
       return store.groupView(store.getGroup(a.group.id)!);
     });
 
+    api.get('/api/group/phones', async (req) => {
+      const a = h.auth(req);
+      organizerOnly(a);
+      return { phones: store.groupPhones(a.group.id) };
+    });
+
     // Organizers make others organizers; anyone in the group sets how much a
     // rider has skied (0.9.20), so a parent can set it for a child.
     api.patch('/api/riders/:id', async (req) => {

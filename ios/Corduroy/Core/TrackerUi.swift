@@ -34,6 +34,8 @@ enum TrackerUi {
         var alertsOff = false
         /// The phone limits Hesh in the background (Background App Refresh off).
         var limited = false
+        /// Location works only while Hesh is on screen, so it can't start by itself.
+        var onlyOpen = false
     }
 
     private struct Shown {
@@ -67,6 +69,7 @@ enum TrackerUi {
             "auto_track": i.autoTrack,
             "alerts_off": i.alertsOff,
             "limited": i.limited,
+            "only_open": i.onlyOpen,
         ]
     }
 

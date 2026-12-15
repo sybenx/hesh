@@ -93,6 +93,19 @@ struct APIClient {
         _ = try await send(r)
     }
 
+    /// Whether this phone can record by itself (0.9.29).
+    func putPhoneHealth(_ report: PhoneHealth.Report) async throws {
+        _ = try await send(request("api/device/health", method: "PUT", json: try JSONEncoder().encode(report), timeout: 15))
+    }
+
+    /// This phone's tracker log as plain text (0.9.12; the iPhone since 0.9.29).
+    func postDeviceLog(_ text: Data) async throws {
+        var r = request("api/device/log", method: "POST", timeout: 30)
+        r.httpBody = text
+        r.setValue("text/plain; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        _ = try await send(r)
+    }
+
     struct EventsBody: Codable { var events: [EventIn] }
 
     func postEvents(_ events: [EventIn]) async throws -> BatchResult {

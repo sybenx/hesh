@@ -108,6 +108,10 @@ class FakePorts : TrackerPorts {
         awayBegins += endsAt
         awayLeft = left
     }
+    var lodgingReturns = 0
+    override fun backAtLodging() {
+        lodgingReturns++
+    }
     override fun awayEnd(lastPing: Boolean, riding: Boolean) {
         awayEnds += lastPing
     }
@@ -1355,6 +1359,7 @@ class TrackerMachineTest {
         assertNull(last.far)
         assertTrue(Json.live(last).getBoolean("back_home"))
         assertTrue("no notification", ports.notices.isEmpty())
+        assertEquals("watched for heading out again", 1, ports.lodgingReturns)
         assertEquals(1, ports.finishedCount)
     }
 

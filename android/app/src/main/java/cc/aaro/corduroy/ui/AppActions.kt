@@ -59,6 +59,7 @@ fun trackerUiJson(c: Context, prefs: Prefs): String {
             autoTrack = cc.aaro.corduroy.tracker.AutoTrack.enabled(c) && !cc.aaro.corduroy.tracker.AutoTrack.quietToday(c),
             alertsOff = !SetupChecks.notifications(c),
             limited = !SetupChecks.keepRunning(c),
+            onlyOpen = Health.hasLocation(c) && !Health.hasBackground(c),
         ),
     ).toString()
 }

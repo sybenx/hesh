@@ -1,0 +1,13 @@
+{
+  "slug": "park-city",
+  "name": "Park City",
+  "timezone": "America/Denver",
+  "lifts_close": "16:00",
+  "buffer_m": 500,
+  "geofabrik_region": "north-america/us/utah",
+  "boundary": {
+    "osm_winter_sports_area": { "ids": ["way/918681867"] }
+  },
+  "terrain": { "enabled": true },
+  "imagery": { "enabled": true }
+}

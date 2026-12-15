@@ -985,6 +985,8 @@ try {
       await page.waitForSelector('button.en-me', { timeout: 10_000 });
       await page.locator('button.en-me').click();
       await page.locator('.yb-gear').click();
+      await page.locator('.en-overlay .en-row', { hasText: "4 phones aren't ready to record" }).waitFor({ timeout: 8000 }).catch(() => {});
+      ok(await page.locator('.en-overlay .en-row', { hasText: "4 phones aren't ready to record" }).count() === 1, 'Settings says how many phones need a look');
       await page.locator('.en-overlay .en-row', { hasText: 'Group settings' }).click();
       const gs = page.locator('.en-overlay[aria-label="Group settings"]');
       await gs.waitFor();
@@ -1004,6 +1006,10 @@ try {
         'a new code works, and phones that already joined keep working');
 
       const row = (name) => gs.locator('.gs-list li', { hasText: name });
+      ok(await row('Theo').locator('.gs-phone', { hasText: "Won't start unless they open Hesh" }).count() === 1, "a phone that can't start by itself says so on its rider");
+      ok(await row('Jun').locator('.gs-phone', { hasText: 'Hesh stopped working' }).count() === 1, 'an iPhone whose install ran out says so');
+      ok(await row('Ava').locator('.gs-phone', { hasText: 'Nothing from their phone since' }).count() === 1, 'a quiet phone says since when');
+      ok(await row('Maya').locator('.gs-phone').count() === 0, 'a phone that is ready says nothing');
       ok(await gs.locator('.gs-actions').count() === 0, "a rider's actions stay hidden until their row is tapped");
       await row('Theo').locator('.en-row').click();
       await shot('group-rider', 300);

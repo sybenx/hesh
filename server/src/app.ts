@@ -10,7 +10,7 @@ import { gunzipSync } from 'node:zlib';
 import { deviceToken, loadSecret, tokenFromHeader, tokenHash } from './auth.js';
 import { randomUUID } from 'node:crypto';
 import type { Config } from './config.js';
-import { API_VERSION, errorDetails, validator, type ErrorCode, type LivePing, type NoteIn, type RiderLevel, type Spot } from './contract.js';
+import { API_VERSION, errorDetails, validator, type ErrorCode, type LivePing, type NoteIn, type PhoneHealth, type RiderLevel, type Spot } from './contract.js';
 import { buildDay, riderDays, todaysLastSeen } from './day.js';
 import { openDb, Seq, type DB } from './db.js';
 import { Hub, type Client } from './hub.js';
@@ -74,6 +74,9 @@ function linkCode(params: unknown): string {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(code)) throw new ApiError(404, 'not_found', 'This code has run out. Show a new one.');
   return code;
 }
+
+/** What only a phone's tracker calls: reaching one of these says the tracker is alive (0.9.29), opening the map does not. */
+const TRACKER_PATHS = new Set(['/api/live', '/api/events', '/api/points/batch', '/api/tracker/config', '/api/device/health', '/api/device/log', '/api/motion']);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Largest gzipped batch body. A 3600-point batch is about 300 KB. */
@@ -303,6 +306,7 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
     const token = tokenFromHeader(req.headers.authorization);
     const a = token ? store.authByTokenHash(tokenHash(token)) : undefined;
     if (!a) throw new ApiError(401, 'unauthorized', 'Missing or unknown token.');
+    if (TRACKER_PATHS.has(req.url.split('?', 1)[0]!)) store.heardFrom(a.device);
     return a;
   };
 
@@ -473,6 +477,13 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
       const today = ctx.filing.riderTripOn(a.rider.id, a.group.id, now);
       if (today && tripVisible(today.trip, a)) out.trip = store.tripView(today.trip, now);
       return out;
+    });
+
+    // Is this phone set up to record by itself (0.9.29)? Organizers see it.
+    api.put('/api/device/health', async (req, reply) => {
+      const a = auth(req);
+      store.setPhoneHealth(a.device.id, check<PhoneHealth>('PhoneHealth', req.body));
+      return reply.code(204).send();
     });
 
     api.post('/api/live', async (req, reply) => {
