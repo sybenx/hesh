@@ -21,12 +21,37 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.Task
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-/** FusedLocationProvider at a chosen rate, delivering on the main thread. */
-class LocationEngine(context: Context, private val onFix: (Location) -> Unit) {
+/** The fused client calls [LocationEngine] makes; a fake stands in for it in unit tests. */
+internal interface LocationClient {
+    fun requestUpdates(req: LocationRequest, callback: LocationCallback)
+    fun removeUpdates(callback: LocationCallback)
+    fun current(req: CurrentLocationRequest): Task<Location>
+}
+
+private class FusedClient(context: Context) : LocationClient {
     private val client = LocationServices.getFusedLocationProviderClient(context)
+
+    @SuppressLint("MissingPermission")
+    override fun requestUpdates(req: LocationRequest, callback: LocationCallback) {
+        client.requestLocationUpdates(req, callback, Looper.getMainLooper())
+    }
+
+    override fun removeUpdates(callback: LocationCallback) {
+        client.removeLocationUpdates(callback)
+    }
+
+    @SuppressLint("MissingPermission")
+    override fun current(req: CurrentLocationRequest): Task<Location> = client.getCurrentLocation(req, null)
+}
+
+/** FusedLocationProvider at a chosen rate, delivering on the main thread. */
+class LocationEngine internal constructor(private val client: LocationClient, private val onFix: (Location) -> Unit) {
+    constructor(context: Context, onFix: (Location) -> Unit) : this(FusedClient(context), onFix)
+
     var intervalMs = 0L
         private set
     private var available = true
@@ -53,14 +78,19 @@ class LocationEngine(context: Context, private val onFix: (Location) -> Unit) {
             .setMaxUpdateDelayMillis(0)
             .setWaitForAccurateLocation(false)
             .build()
-        client.requestLocationUpdates(req, callback, Looper.getMainLooper())
+        // Retuning: drop the old request first. Play services replaces a request
+        // made again with the same callback, but other location layers (GrapheneOS)
+        // add a second one, and stop() would then remove only one of them.
+        if (intervalMs != 0L) client.removeUpdates(callback)
+        intervalMs = 0
+        client.requestUpdates(req, callback)
         DebugLog.log("GPS on, one fix every ${interval / 1000.0} s")
         intervalMs = interval
     }
 
     fun stop() {
         if (intervalMs == 0L) return
-        client.removeLocationUpdates(callback)
+        client.removeUpdates(callback)
         intervalMs = 0
         DebugLog.log("GPS off")
     }
@@ -74,7 +104,7 @@ class LocationEngine(context: Context, private val onFix: (Location) -> Unit) {
             .setMaxUpdateAgeMillis(maxAgeMs)
             .build()
         try {
-            client.getCurrentLocation(req, null).addOnCompleteListener { t ->
+            client.current(req).addOnCompleteListener { t ->
                 done(if (t.isSuccessful) t.result else null)
             }
         } catch (e: SecurityException) {
