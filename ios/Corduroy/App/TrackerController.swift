@@ -312,7 +312,7 @@ final class TrackerController: NSObject, ObservableObject {
     }
 
     func resendStatePingIfOwed() {
-        uploader.resend(machine.currentPing(now: nowMs()).map { withPressure(AwayRules.decorate($0, away)) })
+        uploader.resend()
     }
 
     // MARK: - START / STOP

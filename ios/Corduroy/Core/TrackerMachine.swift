@@ -182,6 +182,84 @@ struct PingGate: Equatable {
     }
 }
 
+/// Live pings go out one at a time, in the order they were made, like Android's ping lane. Sent
+/// each on its own, a boundary `stopped` ping and the `waiting` ping right after it could land in
+/// either order, and the server then took the whole day for a drive-by (12-08). A state ping that
+/// fails stays first in line and goes again (`retry`) before anything made after it; position
+/// updates queued meanwhile collapse to the latest. Pure, so it is unit tested; the uploader does
+/// the sending.
+struct PingLane: Equatable {
+    struct Entry: Equatable {
+        var ping: LivePing
+        /// Its state differs from the ping before it.
+        var change: Bool
+        /// A rough-fix START's waiting ping (`PingGate`): sent once, never again.
+        var lead: Bool
+    }
+
+    /// In order; the first one is out when `sending`, or waits for `retry` when not.
+    private(set) var queue: [Entry] = []
+    private(set) var sending = false
+    private var lastState: TrackerState?
+
+    var idle: Bool { queue.isEmpty }
+    /// A ping that failed waits at the head of the line for `retry`.
+    var stalled: Bool { !sending && !queue.isEmpty }
+
+    /// Queue a ping. Returns it to send now when nothing is ahead of it.
+    mutating func add(_ p: LivePing, lead: Bool = false) -> Entry? {
+        let change = p.state != lastState
+        lastState = p.state
+        let e = Entry(ping: p, change: change, lead: lead)
+        if !change, !lead, let last = queue.last, !last.change, !last.lead, queue.count > 1 || !sending {
+            queue[queue.count - 1] = e  // a newer position update of the same state replaces the older
+            return nil
+        }
+        let wasIdle = queue.isEmpty
+        queue.append(e)
+        return wasIdle ? next() : nil
+    }
+
+    /// The ping out was answered. Returns the next one to send.
+    mutating func sent() -> Entry? {
+        guard sending else { return nil }
+        sending = false
+        queue.removeFirst()
+        return next()
+    }
+
+    /// The ping out failed. With `keep` (and not a lead ping) it stays first and the lane waits for
+    /// `retry`; otherwise it is dropped and the next one is returned to send.
+    mutating func failed(keep: Bool) -> Entry? {
+        guard sending else { return nil }
+        sending = false
+        if keep && !queue[0].lead { return nil }
+        queue.removeFirst()
+        return next()
+    }
+
+    /// Send the ping that failed again. Nil unless `stalled`.
+    mutating func retry() -> Entry? {
+        stalled ? next() : nil
+    }
+
+    /// Worth sending the same ping again: no answer, or the server was busy or broken. A ping the
+    /// server turned down goes no better a second time.
+    static func mayRetry(_ f: APIClient.Failure?) -> Bool {
+        switch f {
+        case .network: return true
+        case .http(let status, _, _): return status >= 500 || status == 429
+        default: return false
+        }
+    }
+
+    private mutating func next() -> Entry? {
+        guard let first = queue.first else { return nil }
+        sending = true
+        return first
+    }
+}
+
 /// Everything the machine remembers. Persisted to disk so a relaunch picks up where it left off.
 struct MachineState: Codable, Equatable {
     var state: TrackerState = .off

@@ -34,8 +34,9 @@ final class Uploader: ObservableObject {
     private var failures = 0
     private var lastFlush = Date.distantPast
     private var batchCap = Int.max
-    private var lastSentState: TrackerState?
-    private(set) var statePingOwed = false
+    /// Live pings go one at a time, in order; a failed state ping goes again before the rest.
+    private var lane = PingLane()
+    var statePingOwed: Bool { lane.stalled }
     /// A rough-fix START's waiting ping goes first and alone (0.8.5).
     private var gate = PingGate()
     private var bgDelegate: BackgroundUploadDelegate?
@@ -59,67 +60,83 @@ final class Uploader: ObservableObject {
     // MARK: - Live pings
 
     func sendPing(_ p: LivePing) {
-        guard let api = model.api(), !model.needsRejoin else { return }
+        guard model.api() != nil, !model.needsRejoin else { return }
         guard gate.mayPing(p) else { return }  // goes once the waiting ping before it is answered
-        let stateChange = p.state != lastSentState
-        lastSentState = p.state
-        let task = BackgroundTask.begin("ping")
-        Task {
-            defer { task.end() }
-            do {
-                try await api.postLive(p)
-                lastPingAt = Date()
-                lastPingFailed = false
-                if stateChange { statePingOwed = false }
-                log.add("ping", "\(p.state.rawValue)\(p.reason.map { " (\($0.rawValue))" } ?? "") batt \(p.batt)%\(p.fix == nil ? " no fix" : "")\(p.away == nil ? "" : " away")")
-            } catch let e as APIClient.Failure {
-                lastPingFailed = true
-                if e.status == 401 { model.markUnauthorized() }
-                // A server from before contract 0.8.0 turns Waiting down: sending it again won't help.
-                let unknownState = p.state == .waiting && (e.status == 400 || e.status == 422)
-                if !unknownState && (stateChange || p.state != .riding) { statePingOwed = true }
-                log.add("ping", "failed: \(e)\(unknownState ? " (this server doesn't know Waiting yet)" : "")")
-            } catch {
-                lastPingFailed = true
-                log.add("ping", "failed: \(error)")
-            }
-        }
+        if let e = lane.add(p) { post(e) }
     }
 
     /// A rough-fix START's `waiting` ping (0.8.5). It goes out alone: the riding state event and the
     /// pings and uploads asked for until it is answered wait for it, so the server sees the waiting
     /// ping first. If it can't be sent it is dropped, never sent after them.
     func sendLeadPing(_ p: LivePing) {
-        guard let api = model.api(), !model.needsRejoin else { return }
+        guard model.api() != nil, !model.needsRejoin else { return }
         guard gate.lead() else {
             log.add("ping", "waiting ping dropped: the one before it is still out")
             return
         }
-        lastSentState = p.state
+        if let e = lane.add(p, lead: true) { post(e) }
+    }
+
+    /// A state ping did not get through and waits in line; send it again (and what came after it).
+    func resend() {
+        guard model.api() != nil, !model.needsRejoin, let e = lane.retry() else { return }
+        post(e)
+    }
+
+    /// Sends pings one at a time until the lane is empty or waits for a retry. Only one of these
+    /// runs at once: the lane hands out a ping only when none is out.
+    private func post(_ first: PingLane.Entry) {
         let task = BackgroundTask.begin("ping")
         Task {
             defer { task.end() }
-            do {
-                try await api.postLive(p)
-                lastPingAt = Date()
-                lastPingFailed = false
-                log.add("ping", "waiting batt \(p.batt)% no fix, before riding (START on a rough fix)")
-            } catch {
-                if (error as? APIClient.Failure)?.status == 401 { model.markUnauthorized() }
-                log.add("ping", "waiting ping failed: \(error); dropped, riding goes on")
-            }
-            let held = gate.answered()
-            if held.upload { flush(reason: "after the waiting ping", force: true, batches: held.batches) }
-            for q in held.pings { sendPing(q) }
+            var next: PingLane.Entry? = first
+            while let e = next { next = await send(e) }
         }
     }
 
-    /// A state change ping did not get through; send the current state once we can.
-    func resend(_ p: LivePing?) {
-        guard statePingOwed, let p else { return }
-        statePingOwed = false
-        lastSentState = nil
-        sendPing(p)
+    /// Sends one ping; returns the next one to send.
+    private func send(_ e: PingLane.Entry) async -> PingLane.Entry? {
+        let p = e.ping
+        guard let api = model.api(), !model.needsRejoin else {
+            let next = lane.failed(keep: false)
+            if e.lead { leadDone() }
+            return next
+        }
+        do {
+            try await api.postLive(p)
+            lastPingAt = Date()
+            lastPingFailed = false
+            if e.lead {
+                log.add("ping", "waiting batt \(p.batt)% no fix, before riding (START on a rough fix)")
+            } else {
+                log.add("ping", "\(p.state.rawValue)\(p.reason.map { " (\($0.rawValue))" } ?? "") batt \(p.batt)%\(p.fix == nil ? " no fix" : "")\(p.away == nil ? "" : " away")")
+            }
+            let next = lane.sent()
+            if e.lead { leadDone() }
+            return next
+        } catch {
+            let f = error as? APIClient.Failure
+            if f?.status == 401 { model.markUnauthorized() }
+            if e.lead {
+                log.add("ping", "waiting ping failed: \(error); dropped, riding goes on")
+                let next = lane.failed(keep: false)
+                leadDone()
+                return next
+            }
+            lastPingFailed = true
+            // A server from before contract 0.8.0 turns Waiting down: sending it again won't help.
+            let unknownState = p.state == .waiting && (f?.status == 400 || f?.status == 422)
+            let keep = PingLane.mayRetry(f) && (e.change || p.state != .riding)
+            log.add("ping", "failed: \(error)\(unknownState ? " (this server doesn't know Waiting yet)" : "")\(keep ? "; goes again before the next one" : "")")
+            return lane.failed(keep: keep)
+        }
+    }
+
+    /// The lead ping was answered or failed: what waited for it goes now.
+    private func leadDone() {
+        let held = gate.answered()
+        if held.upload { flush(reason: "after the waiting ping", force: true, batches: held.batches) }
+        for q in held.pings { sendPing(q) }
     }
 
     // MARK: - Events
@@ -147,6 +164,9 @@ final class Uploader: ObservableObject {
             log.add("upload", "closing: a waiting ping is still out; the rest goes on the next launch")
             return
         }
+        // Earlier pings still out or waiting to go again: this one would overtake them.
+        let lastPing = lane.idle ? ping : nil
+        if ping != nil && lastPing == nil { log.add("upload", "closing: earlier pings are still going; the last one stays here") }
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = timeout
         c.timeoutIntervalForResource = timeout
@@ -163,7 +183,7 @@ final class Uploader: ObservableObject {
                 group.leave()
             }.resume()
         }
-        if let ping, let body = try? APIClient.encoder().encode(ping) {
+        if let lastPing, let body = try? APIClient.encoder().encode(lastPing) {
             post(api.request("api/live", method: "POST", json: body, timeout: timeout), "ping")
         }
         if !events.isEmpty, let body = try? APIClient.encoder().encode(APIClient.EventsBody(events: events)) {
