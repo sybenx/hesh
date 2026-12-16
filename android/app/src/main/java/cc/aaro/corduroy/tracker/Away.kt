@@ -121,7 +121,9 @@ object Away {
         val prefs = Prefs(c)
         val cur = prefs.lodging
         val resorts = prefs.config()?.resorts ?: return cur
-        val l = LodgingRules.learn(cur, fix, java.time.LocalDate.now().toString(), resorts, tun)
+        val today = java.time.LocalDate.now().toString()
+        // Ridden today with no lodging found first: the first location after leaving is on the way somewhere.
+        val l = LodgingRules.learn(cur, fix, today, resorts, tun, rodeToday = prefs.session().rodeDate == today)
         if (l != null && l != cur) prefs.lodging = l
         return l
     }

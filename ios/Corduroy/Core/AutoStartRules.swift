@@ -5,13 +5,14 @@ import Foundation
 /// acts on it.
 enum AutoStartRules {
     /// The resort whose auto start circle (the region it draws: boundary plus buffer, widened by
-    /// auto_start_margin_m) holds the spot, the nearest center first. Nil when none does.
-    static func near(_ cfg: TrackerConfig, lat: Double, lon: Double) -> TrackerResort? {
+    /// auto_start_margin_m) holds the spot, the nearest center first. Nil when none does. `slack`
+    /// widens every circle (a fix's error, so nil means clear of them all).
+    static func near(_ cfg: TrackerConfig, lat: Double, lon: Double, slack: Double = 0) -> TrackerResort? {
         cfg.resorts.compactMap { r -> (TrackerResort, Double)? in
             guard let b = Boundary(geoJSON: r.boundary, bufferM: r.resort.bufferM) else { return nil }
             let c = b.enclosingCircle()
             let d = Geo.distance(lat1: lat, lon1: lon, lat2: c.lat, lon2: c.lon)
-            return d <= c.radiusM + cfg.tunables.autoStartMargin ? (r, d) : nil
+            return d <= c.radiusM + cfg.tunables.autoStartMargin + slack ? (r, d) : nil
         }.min { $0.1 < $1.1 }?.0
     }
 

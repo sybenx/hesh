@@ -278,6 +278,7 @@ object Json {
         put("dwellAt", s.dwellAt)
         put("heldStart", s.heldStart)
         put("batteryOkDate", s.batteryOkDate)
+        put("rodeDate", s.rodeDate)
     }.toString()
 
     fun parseSession(text: String): Session {
@@ -328,6 +329,7 @@ object Json {
             dwellAt = o.optLong("dwellAt"),
             heldStart = o.optString("heldStart"),
             batteryOkDate = o.optString("batteryOkDate"),
+            rodeDate = o.optString("rodeDate"),
         )
     }
 

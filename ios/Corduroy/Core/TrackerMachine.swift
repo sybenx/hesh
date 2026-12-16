@@ -256,6 +256,11 @@ struct MachineState: Codable, Equatable {
     /// The last resume came from the barometer or steady motion, not a fix (0.9.19): no quick resume
     /// again until a fix shows movement.
     var quickResumed = false
+    /// Waiting that auto start began (a resort region, or the boundary rule with auto start on):
+    /// leaving the area around every resort ends it. The region's own exit can be missed (crossed
+    /// while still recording, or the phone already outside when the regions went up), so each
+    /// waiting check also looks.
+    var endsOnLeaving = false
 
     init() {}
 
@@ -302,6 +307,7 @@ struct MachineState: Codable, Equatable {
         probePressure = try? c.decodeIfPresent(Double.self, forKey: .probePressure)
         probeStirred = (try? c.decodeIfPresent(Bool.self, forKey: .probeStirred)) ?? false
         quickResumed = (try? c.decodeIfPresent(Bool.self, forKey: .quickResumed)) ?? false
+        endsOnLeaving = (try? c.decodeIfPresent(Bool.self, forKey: .endsOnLeaving)) ?? false
     }
 }
 
@@ -587,6 +593,7 @@ struct TrackerMachine {
             }
         }
         enterWaiting(now: now, kind: .waiting)
+        if auto, s.state == .waiting { s.endsOnLeaving = true }
         if fix == nil, s.state == .waiting {
             // No fix in time (slow GPS at the lift, say): the first check runs now, not a full
             // waiting_check_s later, so the first run isn't missed. A fix clearly outside keeps the gap.
@@ -614,6 +621,7 @@ struct TrackerMachine {
               min(all, closeAt ?? all) > now else { return false }
         emit(.log("left \(s.sessionResort?.resort.name ?? "the resort") with auto start on: waiting for the way back up"))
         enterWaiting(now: now, kind: .waiting, closeAt: closeAt)
+        s.endsOnLeaving = true
         return true
     }
 
@@ -1053,6 +1061,13 @@ struct TrackerMachine {
                     enterStopped(.dayOver, now: now, at: now, backHome: true)
                     return
                 }
+            }
+            // Clear of every resort's region by more than the fix's own error: as its exit would, the wait ends.
+            if s.endsOnLeaving, let cfg = config, let acc = f.acc, acc <= t.awayMaxAccuracy,
+               AutoStartRules.near(cfg, lat: f.lat, lon: f.lon, slack: acc) == nil {
+                emit(.log("waiting check: left the area around every resort"))
+                enterStopped(.user, now: now, at: now)
+                return
             }
             if let n = nearestOpen(lat: f.lat, lon: f.lon, now: now) {
                 far = FarReport(t: f.t, resortId: n.resort.resort.id, resortM: n.meters,

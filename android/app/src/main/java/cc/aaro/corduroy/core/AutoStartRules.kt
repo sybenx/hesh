@@ -13,13 +13,14 @@ object AutoStartRules {
     /**
      * The resort whose auto start circle (the one its geofence draws:
      * boundary plus buffer, widened by auto_start_margin_m) holds the spot,
-     * the nearest center first. Null when none does.
+     * the nearest center first. Null when none does. [slackM] widens every
+     * circle (a fix's error, so null means clear of them all).
      */
-    fun near(cfg: TrackerConfig, lat: Double, lon: Double): ResortInfo? =
+    fun near(cfg: TrackerConfig, lat: Double, lon: Double, slackM: Double = 0.0): ResortInfo? =
         cfg.resorts.mapNotNull { r ->
             val (clat, clon, radius) = r.area?.enclosingCircle() ?: return@mapNotNull null
             val d = distanceM(lat, lon, clat, clon)
-            if (d <= radius + r.bufferM + cfg.tunables.autoStartMarginM) r to d else null
+            if (d <= radius + r.bufferM + cfg.tunables.autoStartMarginM + slackM) r to d else null
         }.minByOrNull { it.second }?.first
 
     /**

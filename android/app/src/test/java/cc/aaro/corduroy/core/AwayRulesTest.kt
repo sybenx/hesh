@@ -146,6 +146,16 @@ class AwayRulesTest {
         assertEquals(l.copy(lat = l.lat), Json.parseLodging(Json.lodging(l)))
     }
 
+    /** 2026-12-07: ridden today before any lodging was found, so the first location after leaving is not one. */
+    @Test fun noLodgingIsLearnedAfterRidingToday() {
+        val outside = at(t0, lon = -114.99 + dLon(20.0), acc = 50.0)
+        assertNull(LodgingRules.learn(null, outside, "2023-11-14", listOf(left), tun, rodeToday = true))
+        val old = Lodging(45.0, -115.0, "2023-11-13", rode = true)
+        assertEquals("yesterday's stays", old, LodgingRules.learn(old, outside, "2023-11-14", listOf(left), tun, rodeToday = true))
+        val todays = Lodging(45.0, -115.0, "2023-11-14", rode = true)
+        assertEquals(todays, LodgingRules.learn(todays, outside, "2023-11-14", listOf(left), tun, rodeToday = true))
+    }
+
     private fun drive(km0: Double, mps: Double?, n: Int, stepS: Long = 10): List<Long> {
         var s = AwayRules.begin(t0, dayOver, tun)!!
         var now = t0

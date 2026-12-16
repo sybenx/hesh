@@ -911,6 +911,8 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
     // At 1 PM this is lunch, not the end of the day: without it only the 15-minute check would notice them go.
     override fun backAtLodging() = AutoTrack.markHereIfNear(this, "back at the lodging")
 
+    override fun waitEndsOnLeaving(): Boolean = prefs.autoWaiting
+
     override fun lodging(): cc.aaro.corduroy.core.Lodging? = prefs.lodging
 
     override fun saveLodging(l: cc.aaro.corduroy.core.Lodging) {

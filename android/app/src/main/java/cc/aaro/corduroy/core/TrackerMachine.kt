@@ -74,6 +74,14 @@ interface TrackerPorts {
     /** Waiting ended back at the lodging: maybe only lunch, so watch for the rider heading out again. */
     fun backAtLodging() {}
 
+    /**
+     * True while this wait is auto start's (a geofence began it, or the boundary rule after a day
+     * with auto start on): leaving the area around every resort ends it. The geofence's own exit
+     * can be missed (crossed while still recording, or the fences put back after it), so each
+     * waiting check also looks.
+     */
+    fun waitEndsOnLeaving(): Boolean = false
+
     /** Lodging (0.9.4): the saved one, if any. */
     fun lodging(): Lodging? = null
 
@@ -183,6 +191,13 @@ data class Session(
      * tracking, the phone's otherwise). Carried from session to session.
      */
     val batteryOkDate: String = "",
+    /**
+     * The phone's local date of the last day a session began riding. Carried
+     * from session to session: once the rider has ridden today, a first
+     * location outside every resort is where they went after, not where they
+     * spent the night, so no lodging is learned from it.
+     */
+    val rodeDate: String = "",
 )
 
 sealed class StartResult {
@@ -476,6 +491,7 @@ class TrackerMachine(
             dwellAt = now,
             heldStart = if (roughStart) ports.newId() else "",
             batteryOkDate = okDate,
+            rodeDate = phoneDate(now),
         )
         if (good && past <= 0) trackClimb(fix)
         val over = DayRules.clockText(plan.dayOverAt, plan.zone)
@@ -556,6 +572,7 @@ class TrackerMachine(
             fault = if (keepFault) prev.fault else null,
             faultSince = if (keepFault) prev.faultSince else 0,
             batteryOkDate = okDate,
+            rodeDate = prev.rodeDate,
         )
         // The saved session resort stays on disk for photos still to upload; a new one replaces it on arrival.
         resort = null
@@ -922,7 +939,8 @@ class TrackerMachine(
 
     private fun learnLodging(fix: Fix, cfg: TrackerConfig) {
         val cur = ports.lodging()
-        val l = LodgingRules.learn(cur, fix, phoneDate(clock.now()), cfg.resorts, cfg.tunables)
+        val today = phoneDate(clock.now())
+        val l = LodgingRules.learn(cur, fix, today, cfg.resorts, cfg.tunables, rodeToday = session.rodeDate == today)
         if (l != null && l != cur) {
             ports.log("Lodging learned for ${l.date}")
             ports.saveLodging(l)
@@ -992,6 +1010,12 @@ class TrackerMachine(
             if (l != null && l.rode && LodgingRules.isBack(l, best, t)) {
                 ports.log("Back at the lodging: waiting ends")
                 stopWaiting(StopReason.DAY_OVER, backHome = true)
+                return
+            }
+            // Clear of every resort's geofence by more than the fix's own error: as its exit would, the wait ends.
+            if (ports.waitEndsOnLeaving() && AutoStartRules.near(cfg, best.lat, best.lon, slackM = best.acc ?: 0.0) == null) {
+                ports.log("Left the area around every resort: waiting ends")
+                stopWaiting(StopReason.USER)
                 return
             }
         }

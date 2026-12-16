@@ -79,6 +79,9 @@ class FakePorts : TrackerPorts {
     /** Auto start is on: leaving the resort waits for the way back up. */
     var waitAgain = false
     override fun waitAfterLeaving() = waitAgain
+    /** This wait is auto start's: leaving the area around every resort ends it. */
+    var endsOnLeaving = false
+    override fun waitEndsOnLeaving() = endsOnLeaving
     override fun save(s: Session) {
         saved = s
     }
@@ -1367,6 +1370,80 @@ class TrackerMachineTest {
         ports.lodgingNow = Lodging(45.3, -115.2, today.toString())
         started()
         assertTrue(ports.lodgingNow!!.rode)
+    }
+
+    /** One waiting check: its GPS window opens at the next wake-up and sees [f]; a rough one waits out the window. */
+    private fun checkSees(f: Fix) {
+        wake()
+        assertTrue(m.session.checking)
+        clock.advance(2000); m.onFix(f)
+        if (m.session.checking) {
+            clock.advance(tunables.gpsWindowS * 1000L); m.tick()
+        }
+    }
+
+    /**
+     * 2026-12-07: the day's first location was at the resort (auto start there, no lodging yet).
+     * The first one outside after leaving is on the way somewhere, not where the rider stays:
+     * learned as the lodging, it was "back home" at once and Waiting never ended there.
+     */
+    @Test fun noLodgingIsLearnedOnTheWayOutAfterRidingToday() {
+        ports.waitAgain = true
+        started()
+        assertNull("the first location was at the resort", ports.lodgingNow)
+        assertEquals(today.toString(), m.session.rodeDate)
+        assertEquals(today.toString(), Json.parseSession(Json.session(m.session)).rodeDate)
+        feed(301) { i -> fix(lon = farEast + i * 0.00001) }
+        assertEquals(TrackerState.WAITING, m.session.state)
+        assertEquals("kept across the wait", today.toString(), m.session.rodeDate)
+        checkSees(fix(lon = farEast + 0.01))
+        assertNull("not learned on the way out", ports.lodgingNow)
+        assertEquals(TrackerState.WAITING, m.session.state)
+        // The next morning's first location outside every resort is.
+        m.stopByUser()
+        clock.t = nineAm + 24 * 3_600_000L
+        m.start(config, between())
+        assertEquals(today.plusDays(1).toString(), ports.lodgingNow!!.date)
+    }
+
+    /**
+     * 2026-12-11: the geofence exit leaving the resort was missed (crossed while still
+     * recording), so auto start's wait went on 180 km away until the lifts closed. Each waiting
+     * check now looks: clear of every resort's geofence, the wait ends as that exit would.
+     */
+    @Test fun autoStartsWaitEndsAtACheckClearOfEveryResortsGeofence() {
+        ports.waitAgain = true
+        ports.endsOnLeaving = true
+        started()
+        feed(301) { i -> fix(lon = farEast + i * 0.00001) }
+        assertEquals(TrackerState.WAITING, m.session.state)
+        // Still inside the area the geofence draws (about 2.8 km from the middle, geofence 5.1 km): heading back up starts again.
+        checkSees(fix(lon = farEast + 0.01))
+        assertEquals(TrackerState.WAITING, m.session.state)
+        // Just outside it, but a rough fix that could be inside: still waiting.
+        checkSees(fix(lon = CLON + 0.072, acc = 1000.0))
+        assertEquals(TrackerState.WAITING, m.session.state)
+        // Back up the mountain while waiting still records.
+        wake(); clock.advance(2000); m.onFix(fix())
+        assertTrue(m.session.state.active)
+        feed(301) { i -> fix(lon = farEast + i * 0.00001) }
+        assertEquals(TrackerState.WAITING, m.session.state)
+        // Well clear of it: the wait ends, quietly.
+        val notices = ports.notices.size
+        checkSees(between())
+        assertEquals(TrackerState.STOPPED, m.session.state)
+        assertEquals(StopReason.USER, m.session.stopReason)
+        assertEquals("no notice", notices, ports.notices.size)
+        assertFalse(ports.gpsOn)
+        assertNull(ports.wake)
+    }
+
+    @Test fun aWaitThatIsNotAutoStartsKeepsGoingFarAway() {
+        ports.waitAgain = true
+        started()
+        feed(301) { i -> fix(lon = farEast + i * 0.00001) }
+        checkSees(between())
+        assertEquals(TrackerState.WAITING, m.session.state)
     }
 
     /** Runs waiting checks until the machine leaves Waiting; each check sees [where]. */

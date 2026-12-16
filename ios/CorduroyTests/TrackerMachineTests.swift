@@ -714,6 +714,64 @@ final class TrackerMachineTests: XCTestCase {
         XCTAssertFalse(h.m.waitAfterLeaving(now: h.now))
     }
 
+    /// 2026-12-11 (Android, same rule here): the region exit leaving the resort was missed, so auto
+    /// start's wait went on far away until the lifts closed. Each waiting check now looks: clear of
+    /// every resort's region, the wait ends as that exit would.
+    func testAutoStartsWaitEndsAtACheckClearOfEveryResortsRegion() {
+        let h = Harness()
+        h.start()
+        for i in 1...400 {
+            h.advance(1); h.tick()
+            h.feedHere(east: 1600 + Double(i) * 10)
+            if h.m.state == .stopped { break }
+        }
+        XCTAssertEqual(h.m.s.stopReason, .boundary)
+        XCTAssertTrue(h.m.waitAfterLeaving(now: h.now))
+        // Still inside the area the region draws (about 4.9 km from the middle): heading back up starts again.
+        h.checkAt(east: 4000)
+        h.advance(30); h.tick()
+        XCTAssertEqual(h.m.state, .waiting)
+        // Just outside it, but a rough fix that could be inside: still waiting.
+        h.checkAt(east: 6000, acc: 1500)
+        h.advance(30); h.tick()
+        XCTAssertEqual(h.m.state, .waiting)
+        // Well clear of it: the wait ends, quietly.
+        h.clear()
+        h.checkAt(east: 20_000)
+        h.advance(30); h.tick()
+        XCTAssertEqual(h.m.state, .stopped)
+        XCTAssertEqual(h.m.s.stopReason, .user)
+        XCTAssertTrue(h.notifies.isEmpty)
+    }
+
+    func testAutoStartWaitingNearAResortEndsOnceClearOfIt() {
+        let h = Harness()
+        XCTAssertNil(h.m.start(fix: h.fix(east: 4000), now: h.now, auto: true))
+        h.collect()
+        XCTAssertEqual(h.m.state, .waiting)
+        let saved = try! JSONDecoder().decode(MachineState.self, from: JSONEncoder().encode(h.m.s))
+        XCTAssertTrue(saved.endsOnLeaving, "kept across a restart")
+        h.checkAt(east: 20_000)
+        h.advance(30); h.tick()
+        XCTAssertEqual(h.m.state, .stopped)
+        XCTAssertEqual(h.m.s.stopReason, .user)
+    }
+
+    func testAWaitThatIsNotAutoStartsKeepsGoingFarAway() {
+        let h = Harness()
+        h.start()
+        for i in 1...400 {
+            h.advance(1); h.tick()
+            h.feedHere(east: 1600 + Double(i) * 10)
+            if h.m.state == .stopped { break }
+        }
+        XCTAssertNil(h.m.start(fix: h.fix(east: 4000), now: h.now))
+        h.collect()
+        h.checkAt(east: 20_000)
+        h.advance(30); h.tick()
+        XCTAssertEqual(h.m.state, .waiting)
+    }
+
     func testOneBadFixDoesNothing() {
         let h = Harness()
         h.start()
