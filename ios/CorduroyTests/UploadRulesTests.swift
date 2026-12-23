@@ -91,11 +91,12 @@ final class UploadRulesTests: XCTestCase {
         XCTAssertNil(l2.add(waiting))
         XCTAssertNil(l2.failed(keep: PingLane.mayRetry(.network("offline"))), "nothing overtakes a failed stop")
         XCTAssertTrue(l2.stalled)
-        XCTAssertNil(l2.add(waiting2), "still waiting for the retry")
+        XCTAssertEqual(l2.add(waiting2)?.ping, stopped, "a new ping tries the failed one again, first")
+        XCTAssertNil(l2.retry(), "one at a time")
         XCTAssertNil(l2.add(waiting3))
         XCTAssertEqual(l2.queue.map(\.ping), [stopped, waiting, waiting3], "position updates collapse, state changes stay")
+        XCTAssertNil(l2.failed(keep: true))
         XCTAssertEqual(l2.retry()?.ping, stopped, "back online: the stop goes again first")
-        XCTAssertNil(l2.retry(), "one at a time")
         XCTAssertEqual(l2.sent()?.ping, waiting)
         XCTAssertNil(l2.add(riding))
         XCTAssertEqual(l2.sent()?.ping, waiting3)
@@ -119,5 +120,22 @@ final class UploadRulesTests: XCTestCase {
         XCTAssertEqual(l4.sent()?.lead, true)
         XCTAssertNil(l4.failed(keep: true))
         XCTAssertTrue(l4.idle)
+    }
+
+    /// The stop ping is lost on weak signal, then nothing but the drive home's positions is sent:
+    /// each one tries again, so the rider's dot doesn't stay at the resort all the way home.
+    func testPositionsAfterAFailedStopStillGoOut() {
+        let stopped = LivePing(t: 1, batt: 70, state: .stopped, reason: .boundary, resortId: TestResort.resortID)
+        let away1 = LivePing(t: 2, batt: 70, state: .stopped)
+        let away2 = LivePing(t: 3, batt: 69, state: .stopped)
+        var lane = PingLane()
+        _ = lane.add(stopped)
+        XCTAssertNil(lane.failed(keep: true))
+        XCTAssertEqual(lane.add(away1)?.ping, stopped)
+        XCTAssertNil(lane.failed(keep: true))
+        XCTAssertEqual(lane.add(away2)?.ping, stopped)
+        XCTAssertEqual(lane.sent()?.ping, away2)
+        XCTAssertNil(lane.sent())
+        XCTAssertTrue(lane.idle)
     }
 }

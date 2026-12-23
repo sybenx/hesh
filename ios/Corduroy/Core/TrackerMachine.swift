@@ -206,18 +206,19 @@ struct PingLane: Equatable {
     /// A ping that failed waits at the head of the line for `retry`.
     var stalled: Bool { !sending && !queue.isEmpty }
 
-    /// Queue a ping. Returns it to send now when nothing is ahead of it.
+    /// Queue a ping. Returns the one to send now: this one, or the failed one waiting ahead of it.
+    /// Once recording has stopped nothing else tries that one again while the phone counts as
+    /// online (weak signal), and the drive home's positions would all wait behind it.
     mutating func add(_ p: LivePing, lead: Bool = false) -> Entry? {
         let change = p.state != lastState
         lastState = p.state
         let e = Entry(ping: p, change: change, lead: lead)
         if !change, !lead, let last = queue.last, !last.change, !last.lead, queue.count > 1 || !sending {
             queue[queue.count - 1] = e  // a newer position update of the same state replaces the older
-            return nil
+        } else {
+            queue.append(e)
         }
-        let wasIdle = queue.isEmpty
-        queue.append(e)
-        return wasIdle ? next() : nil
+        return sending ? nil : next()
     }
 
     /// The ping out was answered. Returns the next one to send.
