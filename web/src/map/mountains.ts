@@ -437,8 +437,16 @@ let settle: ReturnType<typeof setTimeout> | undefined;
 /** Zoomed in by hand until one mountain fills the screen: its own map takes over. */
 function zoomedIn() {
   if (!shown || leaving || flight || fingers.size) return;
-  const i = fits().findIndex((f) => f.k < 1.05 && f.w > W() * 0.62 && Math.abs(f.x - W() / 2) < f.w / 2 && f.top < H() / 2 && f.bottom > H() / 2);
+  const i = fits().findIndex((f) => f.k < 1.05 && f.w > W() * 0.62 && Math.abs(f.x - W() / 2) < f.w * 0.3 && Math.abs((f.top + f.bottom) / 2 - H() / 2) < (f.bottom - f.top) * 0.35);
   if (i >= 0) onPick(areas[i].id);
+}
+
+/** The phone's Back, moved around by hand: to where it opened. False when already there. */
+export function mountainsBack(): boolean {
+  if (!shown || leaving || !touched) return false;
+  touched = false;
+  fly(home());
+  return true;
 }
 
 const fingers = new Map<number, P>();

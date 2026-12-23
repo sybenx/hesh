@@ -415,7 +415,15 @@ export function fitResort(animate = true) {
 export function revealFrom(center: [number, number], zoom: number): (() => void) | null {
   if (followingSomeone() || held === 'spot' || cameraOwner) return null;
   map.jumpTo({ center, zoom, bearing: 0, pitch: 0 });
-  return () => { if (!followingSomeone() && held !== 'spot' && !handOnMap()) fitResort(true); };
+  const gen = showing, moves = userMoves;
+  const mine = () => gen === showing && !!resortBounds && held !== 'spot' && !followingSomeone() && !cameraOwner && !handOnMap() && userMoves === moves;
+  return () => {
+    if (!mine()) return;
+    fitResort(true);
+    // The heights under the new view come in after the camera has aimed, and
+    // move it when they do: aim once more when they are all there.
+    map.once('moveend', () => map.once('idle', () => { if (mine() && held === 'overview') fitResort(true); }));
+  };
 }
 
 /** `margin`: extra room on every side, in px, so dots and their labels sit clear of the edges. */

@@ -234,6 +234,38 @@ try {
     ok(await on(page), 'the mountains stay open when gone to by hand'); await shot('live-out');
     await ctx.close();
   }
+  // However a mountain is opened, it lands the same way.
+  if (!part || part === 'land') {
+    skiing = null;
+    const { ctx, page, shot } = await open();
+    await ready(page);
+    const cam = () => page.evaluate(() => { const m = window.corduroyMap, c = m.getCenter(); return [m.getZoom(), c.lng * 60, c.lat * 80, m.getBearing() / 20, m.getPitch() / 20]; });
+    const land = async () => {
+      await page.waitForFunction(() => document.querySelector('canvas.mountains').hidden, null, { timeout: 20_000 }).catch(() => {});
+      let was = await cam(), still = 0;
+      for (let i = 0; i < 60 && still < 5; i++) { await page.waitForTimeout(400); const now = await cam(); still = (await page.evaluate(() => window.corduroyMap.areTilesLoaded() && !window.corduroyMap.isMoving() && !!window.corduroyMap.getTerrain())) && now.every((v, k) => Math.abs(v - was[k]) < 0.01) ? still + 1 : 0; was = now; }
+      console.log('landed', was.map((v) => v.toFixed(2)).join(' '), still >= 5 ? '' : 'NEVER SETTLED');
+      return was;
+    };
+    const out = async () => { await page.locator('.topbar-out').tap(); await page.waitForTimeout(2500); };
+    const lands = [];
+    await page.touchscreen.tap(328, 540); lands.push(await land()); await shot('land-big');
+    await page.locator('.topbar-out').tap(); await page.waitForTimeout(2500);
+    await page.evaluate(() => window.corduroyStore.update({ bigMountains: false })); await page.waitForTimeout(500);
+    await page.touchscreen.tap(352, 505); lands.push(await land()); await shot('land-real');
+    await out();
+    await page.evaluate(() => window.corduroyStore.update({ bigMountains: true })); await page.waitForTimeout(500);
+    await page.touchscreen.tap(84, 480); await page.waitForTimeout(400); await page.locator('.topbar-out').tap(); await page.waitForTimeout(400); await page.touchscreen.tap(328, 540);
+    lands.push(await land()); await shot('land-quick');
+    const off = lands.map((l) => Math.max(...l.map((v, k) => Math.abs(v - lands[0][k]))));
+    ok(await title(page) === 'Vail' && off.every((d) => d < 0.15), `Vail lands the same each time (${off.map((d) => d.toFixed(2))})`);
+    await out();
+    await page.mouse.move(200, 300); for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, -100); await page.waitForTimeout(40); }
+    ok(await page.evaluate(() => window.Corduroy.back()) === true && await on(page), "the phone's Back undoes zooming on the first screen");
+    await page.waitForTimeout(2500);
+    ok(await page.evaluate(() => window.Corduroy.back()) === false, 'and then leaves Hesh');
+    await ctx.close();
+  }
   // Someone starts while the mountains are open.
   skiing = null;
   if (!part || part === 'live' || part === 'later') {
