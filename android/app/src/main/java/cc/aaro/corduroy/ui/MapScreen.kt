@@ -19,7 +19,9 @@ import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -60,6 +62,7 @@ import cc.aaro.corduroy.BuildConfig
 import cc.aaro.corduroy.core.BookmarkRules
 import cc.aaro.corduroy.core.Bridge
 import cc.aaro.corduroy.core.LeaveRules
+import cc.aaro.corduroy.core.PageLoad
 import cc.aaro.corduroy.core.TrackerState
 import cc.aaro.corduroy.data.Api
 import cc.aaro.corduroy.data.Prefs
@@ -94,6 +97,8 @@ private class Told {
     var state: String? = null
     /** The next load is the root after signing out: no Back into the old rider's pages. */
     var clearHistory = false
+    /** The page now ending its load is an error page, not ours. */
+    var loadFailed = false
 
     fun reset() {
         tokenSent = false
@@ -122,6 +127,9 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var web by remember { mutableStateOf<WebView?>(null) }
     val told = remember { Told() }
+    val page = remember { PageLoad() }
+    // The map can't be fetched: a screen that says so instead of a blank page.
+    var noMap by remember { mutableStateOf(false) }
     var signOutAsk by remember { mutableStateOf<LeaveRules.Warning?>(null) }
     var signingOut by remember { mutableStateOf(false) }
     val asker = rememberPermissionAsk()
@@ -156,6 +164,11 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
         )
     }
 
+    fun open(w: WebView, url: String) {
+        page.asked(url, SystemClock.elapsedRealtime())
+        w.loadUrl(url)
+    }
+
     fun signOutNow() {
         if (signingOut) return
         signingOut = true
@@ -171,7 +184,7 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
             web?.let { w ->
                 told.clearHistory = true
                 tell(w) // clearToken
-                w.loadUrl("$base/") // from our own page (the bridge acts only there), so still ours
+                open(w, "$base/") // from our own page (the bridge acts only there), so still ours
             }
             signingOut = false
         }
@@ -317,7 +330,7 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
         ConfigHub.mapPath.value = null
         Bridge.path(p)?.let {
             bridge.onOurPage = true
-            w.loadUrl(base + it)
+            open(w, base + it)
         }
     }
 
@@ -345,6 +358,24 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
         }
     }
 
+    // Until our page answers: say so when it can't be fetched, and ask again by itself.
+    LaunchedEffect(web, noMap) {
+        val w = web ?: return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (!page.arrived || page.covered) {
+                w.evaluateJavascript("!!window.Corduroy") {
+                    if (it == "true") {
+                        page.answered()
+                        noMap = page.covered
+                    }
+                }
+                page.look(SystemClock.elapsedRealtime())?.let { open(w, it) }
+                noMap = page.covered
+                delay(500)
+            }
+        }
+    }
+
     // Back in front (from a system question, Settings, the share sheet): the state again even when
     // nothing in it changed, so the page can read appInfo() afresh (photos allowed, an update).
     DisposableEffect(lifecycle, web) {
@@ -366,7 +397,8 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
         val leave = {
             if (w != null && w.canGoBack()) w.goBack() else (context as? Activity)?.moveTaskToBack(true)
         }
-        if (w == null) leave()
+        if (noMap) (context as? Activity)?.moveTaskToBack(true)
+        else if (w == null) leave()
         else w.evaluateJavascript(
             "(function(){try{var c=window.Corduroy;return !!(c&&c.back&&c.back())}catch(e){return false}})()"
         ) { closed -> if (closed != "true") leave() }
@@ -399,7 +431,28 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
                             bridge.onOurPage = Uri.parse(url ?: "").host == host
                         }
 
+                        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                            if (request.isForMainFrame) failed(request, "${error.errorCode} ${error.description}")
+                        }
+
+                        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                            // The server, or the tunnel in front of it, is down.
+                            if (request.isForMainFrame && response.statusCode >= 500) failed(request, "HTTP ${response.statusCode}")
+                        }
+
+                        private fun failed(request: WebResourceRequest, why: String) {
+                            DebugLog.log("The map didn't load: $why")
+                            told.loadFailed = true
+                            page.failed(request.url.toString(), SystemClock.elapsedRealtime())
+                            noMap = true
+                        }
+
                         override fun onPageFinished(view: WebView, url: String?) {
+                            // Comes after the failure of the same load.
+                            if (told.loadFailed) {
+                                told.loadFailed = false
+                                return
+                            }
                             if (told.clearHistory) {
                                 told.clearHistory = false
                                 view.clearHistory()
@@ -414,6 +467,8 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
                     setDownloadListener { url, _, disposition, mime, _ -> download(ctx, url, disposition, mime) }
                     addJavascriptInterface(bridge, "CorduroyApp")
                     webChromeClient = object : WebChromeClient() {
+                        override fun onProgressChanged(view: WebView, newProgress: Int) = page.progress(SystemClock.elapsedRealtime())
+
                         override fun onShowFileChooser(
                             view: WebView,
                             callback: ValueCallback<Array<Uri>>,
@@ -440,11 +495,12 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
                     // Our own address: the page's first scripts get answers even before onPageStarted runs here.
                     bridge.onOurPage = true
                     // The token rides along in the fragment so the first paint already has it (web/README.md).
-                    loadUrl(if (token != null && '#' !in first) "$base$first#token=${Uri.encode(token)}" else "$base$first")
+                    open(this, if (token != null && '#' !in first) "$base$first#token=${Uri.encode(token)}" else "$base$first")
                     web = this
                 }
             },
         )
+        if (noMap) NoMapScreen(prefs, onStart = { anyway -> actions.start(anyway) })
     }
 
     signOutAsk?.let { w ->
