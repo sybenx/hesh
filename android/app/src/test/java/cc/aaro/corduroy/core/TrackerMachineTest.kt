@@ -1433,9 +1433,22 @@ class TrackerMachineTest {
         checkSees(between())
         assertEquals(TrackerState.STOPPED, m.session.state)
         assertEquals(StopReason.USER, m.session.stopReason)
+        assertEquals("Hesh stopped", m.session.reason)
         assertEquals("no notice", notices, ports.notices.size)
         assertFalse(ports.gpsOn)
         assertNull(ports.wake)
+    }
+
+    /** "You stopped" only when the rider did: leaving the area (the geofence's exit) is Hesh stopping. */
+    @Test fun aWaitSaysWhoEndedIt() {
+        m.start(config, between())
+        assertEquals(TrackerState.WAITING, m.session.state)
+        m.stopByUser(byRider = false)
+        assertEquals("Hesh stopped", m.session.reason)
+        assertEquals("the map hears the same reason as before", StopReason.USER, m.session.stopReason)
+        m.start(config, between())
+        m.stopByUser()
+        assertEquals("You stopped", m.session.reason)
     }
 
     @Test fun aWaitThatIsNotAutoStartsKeepsGoingFarAway() {

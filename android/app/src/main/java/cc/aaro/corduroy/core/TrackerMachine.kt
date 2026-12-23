@@ -595,7 +595,7 @@ class TrackerMachine(
         // The tracker's own stopped ping, without `away`, is the last one; nothing running sends its own.
         if (byRider) ports.awayEnd(lastPing = !session.state.running)
         when {
-            session.state == TrackerState.WAITING -> stopWaiting(StopReason.USER)
+            session.state == TrackerState.WAITING -> stopWaiting(StopReason.USER, byRider = byRider)
             session.state.active -> stop(StopReason.USER)
         }
     }
@@ -1015,7 +1015,7 @@ class TrackerMachine(
             // Clear of every resort's geofence by more than the fix's own error: as its exit would, the wait ends.
             if (ports.waitEndsOnLeaving() && AutoStartRules.near(cfg, best.lat, best.lon, slackM = best.acc ?: 0.0) == null) {
                 ports.log("Left the area around every resort: waiting ends")
-                stopWaiting(StopReason.USER)
+                stopWaiting(StopReason.USER, byRider = false)
                 return
             }
         }
@@ -1340,8 +1340,9 @@ class TrackerMachine(
      * Waiting ended (Cancel, day over everywhere, battery). Contract 0.8.3:
      * only the stopped live ping goes out, no `state` event. [at] is when it
      * ended: the moment waiting gave up, if the phone only notices later.
+     * [byRider] false: Hesh ended it (left the area), though the reason sent is still `user`.
      */
-    private fun stopWaiting(reason: StopReason, at: Long = clock.now(), backHome: Boolean = false) {
+    private fun stopWaiting(reason: StopReason, at: Long = clock.now(), backHome: Boolean = false, byRider: Boolean = true) {
         val now = clock.now()
         val s = session
         val pct = battery.read()?.percent ?: s.lastBattery ?: t.batteryStopPct
@@ -1356,7 +1357,7 @@ class TrackerMachine(
                 "Hesh stopped at $pct%",
                 "So you still have enough battery to call or text. Charge up and tap Start, or keep going anyway.",
             )
-            else -> Triple("You stopped", "", "")
+            else -> Triple(if (byRider) "You stopped" else "Hesh stopped", "", "")
         }
         session = s.copy(
             state = TrackerState.STOPPED,
