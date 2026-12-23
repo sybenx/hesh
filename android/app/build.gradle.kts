@@ -44,8 +44,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // -PcorduroyVersionCode / -PcorduroyVersionName only for updater tests (a "newer" build).
-        versionCode = (findProperty("corduroyVersionCode") as String?)?.toInt() ?: 27
-        versionName = (findProperty("corduroyVersionName") as String?) ?: "0.6.1"
+        versionCode = (findProperty("corduroyVersionCode") as String?)?.toInt() ?: 28
+        versionName = (findProperty("corduroyVersionName") as String?) ?: "0.6.2"
         buildConfigField("boolean", "HAS_FCM", hasFcm.toString())
     }
 
