@@ -586,7 +586,7 @@ function replayCamera(first: boolean) {
 
 /** Where the viewer is: their own dot when they're out riding now, else the
  *  browser's location when this site may already read it (never asks). */
-async function viewerPosition(): Promise<{ lon: number; lat: number } | null> {
+export async function viewerPosition(): Promise<{ lon: number; lat: number } | null> {
   const me = state.me?.rider.id;
   if (me && isLive() && state.date === state.today) {
     const n = riderNow(me);

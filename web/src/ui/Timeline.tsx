@@ -628,7 +628,8 @@ export function Timeline({ rows = false }: { rows?: boolean }) {
   // The day is over: its highlights a tap away (in place of LIVE, which says little by then).
   const hl = highlightsReady();
   // Moved back in time (or to another day): the way back, always in the same spot.
-  const back = !live && !atHome();
+  // Nobody skiing today: there is no live to go back to.
+  const back = !live && canGoLive() && !atHome();
   const backBtn = <button class="live-btn is-lit" onClick={backToLive}><i />Back to live</button>;
 
   const put = (t: number) => scrubTo(clamp(t, lo, today ? hiNow - 1000 : hi));
@@ -759,7 +760,7 @@ function DaySlider({ lo, hi }: { lo: number; hi: number }) {
 export function SaveOffer() {
   const s = useStore();
   const pkg = s.pkg;
-  if (!pkg || !s.offerSave || s.offerSave !== pkgKey(pkg) || s.savedPackages.has(pkgKey(pkg)) || s.phase !== 'ready') return null;
+  if (!pkg || s.mountains || !s.offerSave || s.offerSave !== pkgKey(pkg) || s.savedPackages.has(pkgKey(pkg)) || s.phase !== 'ready') return null;
   const saving = s.saving === pkgKey(pkg);
   return (
     <button class="banner glass save-pill" disabled={saving} onClick={() => void cachePackage(pkg, { announce: true })}>

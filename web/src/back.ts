@@ -5,9 +5,10 @@
 // Order: the photo viewer, a "Leave the group?"-style question, a full-screen
 // page (its own back button, so Settings goes back to Your day), chat, a card or
 // sheet (run, lift, rider, lift status), any other panel, the rider being
-// followed, highlights, and an earlier time back to live.
+// followed, highlights, an earlier time back to live, and a mountain back to all
+// of them when nobody is skiing.
 
-import { goLive } from './live';
+import { goLive, hasMountains, openMountains } from './live';
 import { state, update } from './store';
 
 function shown(el: Element | null): el is HTMLElement {
@@ -46,6 +47,8 @@ export function back(): boolean {
   if (state.following && !state.followAuto) { update({ following: false, followIds: [] }); return true; }
   if (state.highlights) { update({ highlights: null, playing: false }); return true; }
   if (state.viewTime !== null && state.trip) { update({ playing: false }); goLive(); return true; }
+  // A mountain's map, nobody skiing: out to all of them.
+  if (!state.mountains && (state.trip || state.lookResort) && hasMountains() && !state.trips.some((t) => t.status === 'current')) { openMountains(); return true; }
   return false;
 }
 

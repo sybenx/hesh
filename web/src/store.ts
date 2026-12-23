@@ -60,6 +60,10 @@ export interface State {
   /** with no trips yet: the resorts to look around, and the one shown */
   resorts: ResortSummary[];
   lookResort: string | null;
+  /** zoomed far out on all the group's mountains (map/mountains.ts): no trip, no day */
+  mountains: boolean;
+  /** the mountains there are drawn big, not at their real size (remembered on this device) */
+  bigMountains: boolean;
   /** resort package versions kept for offline use ("resortId:version") */
   savedPackages: Set<string>;
   saving: string | null;
@@ -175,6 +179,8 @@ export const state: State = {
   userPickedTrip: false,
   resorts: [],
   lookResort: null,
+  mountains: false,
+  bigMountains: (() => { try { return localStorage.getItem('corduroy.bigMountains') !== '0'; } catch { return true; } })(),
   savedPackages: new Set(),
   saving: null,
   offerSave: null,

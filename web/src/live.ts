@@ -11,6 +11,7 @@ import { openOnViewer, resetAutoFollow } from './map/follow';
 import { setMomentSource } from './map/director';
 import { setSpots } from './spots';
 import { showingLive } from './derive';
+import { areaResort } from './area';
 import { autoSavePackage, checkSaved, setPrimer } from './offline';
 import { keepTrying } from './retry';
 import { openStatusInApp } from './nativeApp';
@@ -63,7 +64,7 @@ function refreshDays() {
 let resortShown: string | null = null;
 async function useTrip(trip: Trip, date?: string) {
   const same = state.trip?.id === trip.id;
-  update({ trip, phase: 'ready', lookResort: null });
+  update({ trip, phase: 'ready', lookResort: null, mountains: false });
   refreshDays();
   if (resortShown !== trip.resort.id) {
     const id = trip.resort.id;
@@ -117,7 +118,8 @@ export function refreshTripsSoon(delay = 1500) {
       setTrips(trips);
       const cur = state.trips.find((t) => t.status === 'current');
       if (!state.trip && !state.lookResort) {
-        const t = pickTrip(state.trips);
+        // On the mountains: only someone skiing now opens a trip (not over a viewer who went there by hand).
+        const t = state.mountains ? (state.userPickedTrip ? null : cur) : pickTrip(state.trips);
         if (t) void useTrip(t);
       } else if (cur && state.trip && cur.id !== state.trip.id && !state.userPickedTrip) {
         // Riding started at another resort, or a new trip began: follow it.
@@ -142,27 +144,68 @@ export async function lookAtResort(id: string) {
   resortShown = id;
   update({ pkg });
   void loadStatus(id);
-  await showResort(pkg);
+  // Already on the map (back from the mountains to the same one): nothing to draw again.
+  if (areaResort() !== id) await showResort(pkg);
   void openOnViewer();
   void checkSaved(pkg);
 }
 
-/** With trips around: leave the trip and look at any resort's map (say, Vail). */
-export function lookAround(id: string) {
+/** Off the shown trip and day. */
+function leaveTrip() {
   dayReq++;
   state.trip = null;
   state.tracks.clear(); state.segments.clear(); state.events.clear(); state.media.clear(); state.stats.clear(); state.moments = []; state.notes = []; state.momentCard = null;
   state.tracksRev++;
-  update({ date: null, days: [], viewTime: null, selected: null, following: false, followAuto: false, followIds: [], mediaZipUrl: null, phase: state.trips.length ? 'ready' : 'no-trip' });
+  update({ date: null, days: [], viewTime: null, selected: null, following: false, followAuto: false, followIds: [], mediaZipUrl: null, dayLoading: false, phase: state.trips.length ? 'ready' : 'no-trip' });
+}
+
+/** With trips around: leave the trip and look at any resort's map (say, Vail). */
+export function lookAround(id: string) {
+  leaveTrip();
+  update({ mountains: false });
   void lookAtResort(id);
+}
+
+// ---------------------------------------------------------------- all the mountains
+
+const currentTrip = () => state.trips.find((t) => t.status === 'current') ?? null;
+
+/** Two or more mountains: there is a map of them all. */
+export function hasMountains(): boolean {
+  return state.resorts.filter((r) => !r.hidden).length > 1;
+}
+
+/** Zoom out to all the mountains. */
+export function openMountains() {
+  leaveTrip();
+  // Gone there while someone is skiing: they stay, rather than being pulled back.
+  state.userPickedTrip = !!currentTrip();
+  update({ mountains: true, lookResort: null, highlights: null, history: false, playing: false, trail: null, panel: null });
+}
+
+/** A mountain tapped on the map of them all: live when someone is skiing there, else a look around. */
+export function openMountain(id: string) {
+  const cur = state.trips.find((t) => t.status === 'current' && t.resort.id === id);
+  if (cur) { state.userPickedTrip = false; void useTrip(cur); } else lookAround(id);
+}
+
+/** What the map opens on: whoever is skiing, live; nobody skiing, all the mountains. Never an old day. */
+async function goHome() {
+  const cur = currentTrip();
+  state.userPickedTrip = false;
+  if (cur) { state.trip = null; await useTrip(cur); return; }
+  if (!state.resorts.length) await loadResorts();
+  // No signal: the mountains of the trips saved on this phone.
+  if (!state.resorts.length) update({ resorts: [...new Map(state.trips.map((t) => [t.resort.id, t.resort])).values()] });
+  if (hasMountains()) { openMountains(); return; }
+  const only = state.resorts.find((r) => !r.hidden) ?? pickTrip(state.trips)?.resort;
+  if (only) lookAround(only.id);
 }
 
 /** From looking around back to the current trip, or the latest one. */
 export function backToTrip() {
-  const t = pickTrip(state.trips);
   update({ lookResort: null });
-  state.userPickedTrip = false;
-  if (t) { state.trip = null; void useTrip(t); }
+  void goHome();
 }
 
 export async function loadResorts() {
@@ -386,6 +429,8 @@ export function atHome(): boolean {
 /** Back to now: the trip and day the map opens on (today, or the last ride day when nobody rode today), at now. */
 export function goLive() {
   if (!state.trip) { backToTrip(); return; }
+  // Nobody skiing: there is no live to go to. The TV keeps its trip.
+  if (!state.tv && !currentTrip()) { void goHome(); return; }
   // Looking at another trip: back to the one on today, or the newest.
   const home = pickTrip(state.trips);
   if (home && state.trip?.id !== home.id) {
@@ -443,7 +488,7 @@ function onEvent(e: StreamEvent) {
       state.spots = e.spots ?? [];
       snapshots++;
       // The group's current trip, unless the viewer picked another to look at.
-      if (e.trip && !(state.lookResort && !state.trip) && (!state.userPickedTrip || !state.trip || state.trip.id === e.trip.id)) {
+      if (e.trip && !(state.lookResort && !state.trip) && !(state.mountains && state.userPickedTrip) && (!state.userPickedTrip || !state.trip || state.trip.id === e.trip.id)) {
         if (!state.trips.some((t) => t.id === e.trip!.id)) refreshTripsSoon(0);
         void useTrip(e.trip);
       }
@@ -711,7 +756,25 @@ function moments(cur: LastSeen, ls: LastSeen) {
   }
 }
 
+/** Midnight while showing live: the new day when someone is out already, else what the map opens on. */
+async function newDay() {
+  try { setTrips((await api.trips()).trips); } catch (e) { console.warn('trips', e); }
+  if (state.tv || currentTrip()) { if (state.today) void showDay(state.today); } else void goHome();
+}
+
+/** Left alone this long, Hesh opens fresh rather than on what was last looked at. */
+const AWAY_MS = 60 * 60_000;
+function openFresh() {
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (!hiddenAt || Date.now() - hiddenAt < AWAY_MS || state.tv || state.panel || state.viewer || state.phase !== 'ready') return;
+    void api.trips().then(({ trips }) => { setTrips(trips); if (!showingLive() || !currentTrip()) void goHome(); }).catch(() => { if (!currentTrip()) void goHome(); });
+  });
+}
+
 export async function startLive() {
+  openFresh();
   const stream = new LiveStream({ onEvent, onStatus: (s) => update({ stream: s }) });
   stream.start();
   // A new token (web join, the app handing one over, Corduroy.setToken) can
@@ -721,6 +784,7 @@ export async function startLive() {
   window.addEventListener('offline', () => update({ online: false }));
   void loadMe();
   void loadNewMessages();
+  void loadResorts();
 
   // The stream's snapshot names the current trip; the trip list covers the
   // time before it arrives and days with no current trip.
@@ -733,20 +797,24 @@ export async function startLive() {
     state.trip ? api.pkg(state.trip.resort.id) : null,
     state.trip && state.date ? api.day(state.trip.id, state.date) : null,
   ]));
+  // A link to the TV or to a moment is about the newest trip, skiing or not.
+  const asked = new URLSearchParams(location.search);
+  const needsTrip = asked.has('tv') || asked.has('moment');
   const res = await keepTrying(() => api.trips(), {
     label: 'trips',
     onFail: () => {
       if (state.trip) return;
       const saved = savedTrips();
       const t = saved && pickTrip(saved);
-      if (t) { state.trips = newestFirst(saved); void useTrip(t); }
+      if (t) { state.trips = newestFirst(saved); if (needsTrip) void useTrip(t); else void goHome(); }
       else update({ phase: 'error' });
     },
   });
   if (res) setTrips(res.trips);
   if (res && !state.trip) {
     const t = pickTrip(res.trips);
-    if (t) await useTrip(t);
+    if (t && needsTrip) await useTrip(t);
+    else if (t) await goHome();
     else void showEmptyState();
   }
 
@@ -756,7 +824,7 @@ export async function startLive() {
     if (trip) {
       const was = state.today;
       refreshDays();
-      if (was && state.today !== was && state.date === was && state.viewTime === null) void showDay(state.today!);
+      if (was && state.today !== was && state.date === was && state.viewTime === null) void newDay();
     }
     changed();
   }, 30_000);

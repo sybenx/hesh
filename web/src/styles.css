@@ -25,6 +25,9 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 h2, p { margin: 0; }
 
 #map { position: fixed; inset: 0; }
+/* All the mountains, over the resort's map (map/mountains.ts). */
+.mountains { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; touch-action: none; cursor: grab; transition: opacity 0.35s; }
+.mountains-list { position: absolute; z-index: 4; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #ui { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
 #ui > *, .bottom > * { pointer-events: auto; }
 .bottom { pointer-events: none !important; }
@@ -51,10 +54,13 @@ h2, p { margin: 0; }
   padding: 6px 8px 6px 4px;
   min-height: var(--size-topbar);
 }
+.topbar-out { flex: none; display: grid; place-items: center; width: 32px; height: 40px; margin-right: -6px; border-radius: 12px; }
+.topbar-out:active { background: var(--press); }
 .topbar-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 2px 8px; border-radius: 12px; }
 .topbar-text:not(:disabled):active { background: var(--press); }
 .topbar-text:disabled { cursor: default; }
 .topbar-title { font-weight: 650; font-size: var(--fs-title); line-height: 21px; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.topbar-title > svg { display: inline-block; margin-left: 4px; vertical-align: -1px; color: var(--muted); }
 .topbar-sub { font-size: var(--fs-caption); color: var(--muted); display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
 .topbar-day { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .topbar-warn { display: inline-flex; align-items: center; gap: 4px; flex: none; font-weight: 650; color: var(--warn); }

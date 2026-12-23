@@ -1,4 +1,4 @@
-import { openStatusPage } from '../live';
+import { hasMountains, openMountains, openStatusPage } from '../live';
 import { inApp } from '../nativeApp';
 import { update } from '../store';
 import { dayName, rangeLabel } from '../time';
@@ -33,7 +33,7 @@ export function NoSignal() {
 export function TopBar() {
   const s = useStore();
   const looking = !s.trip && s.lookResort ? s.resorts.find((r) => r.id === s.lookResort) : undefined;
-  const name = s.trip?.resort.name ?? looking?.name ?? (s.phase === 'loading' ? '' : 'Hesh');
+  const name = s.trip?.resort.name ?? looking?.name ?? (s.phase === 'loading' ? '' : s.mountains ? 'Mountains' : 'Hesh');
   const tr = s.tracker;
   let warn = '';
   // No signal has its own banner (NoSignal).
@@ -43,11 +43,10 @@ export function TopBar() {
   const canPick = s.trips.length > 0 || s.resorts.length > 1;
   let sub = '';
   if (s.date && s.trip) sub = s.trip.status === 'past' ? `${dayName(s.date, s.today, 'short')} · ${rangeLabel(s.trip.start_date, s.trip.end_date, s.today)}` : dayName(s.date, s.today, 'short');
-  else if (!s.trip && s.lookResort) sub = 'Looking around';
   else if (s.phase === 'loading') sub = 'Loading map';
   // What's open today, and Update lifts (opens the resort's page; the app reads it and shares it), in the top bar.
   // Update lifts always stays here, beside the counts: it is how the family updates the lifts. Don't move or hide it.
-  const pkg = s.pkg;
+  const pkg = s.mountains ? null : s.pkg;
   const st = s.resortStatus && s.resortStatus.resort_id === pkg?.resort.id ? s.resortStatus : null;
   const url = pkg ? statusUrl() : null;
   let counts: string[] | null = null;
@@ -72,14 +71,17 @@ export function TopBar() {
   const refresh = pkg && url ? { text: inApp() ? 'Update lifts' : 'Lift status', go: () => openStatusPage(pkg.resort.id, url) } : null;
   return (
     <header class="topbar glass">
+      {!s.mountains && s.phase === 'ready' && hasMountains() && (
+        <button class="topbar-out" aria-label="All mountains" onClick={openMountains}><IconChevron size={20} dir="left" /></button>
+      )}
       <button class="topbar-text" disabled={!canPick} onClick={() => update({ panel: s.panel === 'days' ? null : 'days' })}
         aria-haspopup="dialog" aria-expanded={s.panel === 'days'} aria-label="Pick a day">
-        <span class="topbar-title">{name || ' '}</span>
-        <span class="topbar-sub">
+        <span class="topbar-title">{name || ' '}{canPick && !sub && !warn && <IconChevron size={14} dir={s.panel === 'days' ? 'up' : 'down'} />}</span>
+        {(sub || warn) && <span class="topbar-sub">
           <span class="topbar-day">{sub}</span>
           {warn && <span class="topbar-warn"><i />{warn}</span>}
           {canPick && <IconChevron size={14} dir={s.panel === 'days' ? 'up' : 'down'} />}
-        </span>
+        </span>}
       </button>
       {counts && (
         <button class={old ? 'topbar-open old' : few ? 'topbar-open few' : 'topbar-open'} onClick={() => update({ panel: s.panel === 'status' ? null : 'status' })} aria-label={`${counts.join(', ')}. Runs and lifts`}>

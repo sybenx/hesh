@@ -37,6 +37,6 @@ export function BackToMountain() {
     map.on('moveend', on);
     return () => { map.off('moveend', on); };
   }, []);
-  if (!far || !s.pkg || s.selected || s.panel || s.following) return null;
+  if (!far || s.mountains || !s.pkg || s.selected || s.panel || s.following) return null;
   return <button type="button" class="banner glass to-mountain" onClick={() => fitResort()}>Back to the mountain</button>;
 }

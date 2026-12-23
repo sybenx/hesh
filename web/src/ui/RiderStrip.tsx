@@ -47,6 +47,8 @@ function wordFor(id: string, now: RiderNow, live: boolean): { text: string; tone
     if (ls.low_power) return { text: 'Saving battery', tone: 'warn' };
     return { text: 'Riding', tone: '' };
   }
+  // On the mountains there is no day to say anything about.
+  if (state.mountains) return { text: '', tone: '' };
   switch (now.look) {
     case 'none': return { text: live || state.date === state.today || state.tracks.get(id)?.t.length ? 'Not out yet' : "Didn't ski", tone: '' };
     case 'paused': return { text: 'Paused', tone: '' };
@@ -63,7 +65,9 @@ export function RiderStrip() {
   const firstId = useRef<string | null>(null);
   const live = showingLive();
   const meId = s.me?.rider.id;
-  const mine = meId ? myWord() : null;
+  // On the mountains only what my phone is doing now, not when it stopped.
+  const word0 = meId ? myWord() : null;
+  const mine = s.mountains && word0?.text.startsWith('Stopped ') && !word0.tone ? null : word0;
   const rows = [...s.riders.values()].map((r) => {
     const now = riderNow(r.id);
     // The same steady speed the dot's label shows.
@@ -84,6 +88,7 @@ export function RiderStrip() {
     // Your own chip opens your day, like anyone's (your picture up top opens You).
     const p = riderNow(r.id).pos;
     const road = onRoad(r.id);
+    if (s.mountains) return;
     update({ selected: r.id, panel: null, trail: null });
     // After their card is up, so the dot lands above it.
     if (p) requestAnimationFrame(() => requestAnimationFrame(() => (road ? showOnRoad(road) : focusOn(p.lon, p.lat, 14.5))));
@@ -108,7 +113,7 @@ export function RiderStrip() {
         const me = r.id === meId;
         const word = me && mine ? mine : null;
         const on = s.selected === r.id || (followed.size > 1 && followed.has(r.id));
-        const cls = `chip is-${now.look}${on ? ' is-selected' : ''}`;
+        const cls = `chip is-${s.mountains ? 'here' : now.look}${on ? ' is-selected' : ''}`;
         if (moving && !word) {
           const sp = fmt.speedParts(spd);
           return (
@@ -124,10 +129,10 @@ export function RiderStrip() {
         const w = word ?? wordFor(r.id, now, live);
         return (
           <button key={r.id} class={cls} style={{ '--c': r.color } as never} onClick={() => select(r)}>
-            <Avatar r={r} size={36} look={now.look === 'riding' ? undefined : now.look} />
+            <Avatar r={r} size={36} look={now.look === 'riding' || s.mountains ? undefined : now.look} />
             <span class="chip-text">
               <b>{r.name}</b>
-              <small class={w.tone ? `tone-${w.tone}` : ''}>{w.text}</small>
+              {w.text && <small class={w.tone ? `tone-${w.tone}` : ''}>{w.text}</small>}
             </span>
           </button>
         );

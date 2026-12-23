@@ -96,7 +96,7 @@ export function Controls() {
         <div class="ctl-group glass">
           <button class={`ctl${s.panel === 'menu' ? ' on' : ''}`} title="Map" aria-label="Map look, offline and runs" aria-expanded={s.panel === 'menu'}
             onClick={() => update({ panel: s.panel === 'menu' ? null : 'menu' })}><IconMountain /></button>
-          {bearing !== 0 && (
+          {bearing !== 0 && !s.mountains && (
             <button class="ctl" aria-label="Face north"
               onClick={() => map.easeTo({ bearing: 0, pitch: hasTerrain ? map.getPitch() : 0, duration: 500, freezeElevation: true })}>
               <IconCompass bearing={bearing} />
@@ -104,13 +104,13 @@ export function Controls() {
           )}
         </div>
         <div class="ctl-group glass">
-          {meId && (mePos ? (
+          {meId && !s.mountains && (mePos ? (
             <button class={`ctl${followingMe ? ' on' : ''}`} aria-label="Follow me" aria-pressed={followingMe}
               onClick={() => (followingMe ? update({ following: false, followIds: [] }) : follow([meId!]))}><IconFollow /></button>
           ) : (
             <button class="ctl" aria-label="Show everyone" onClick={showEveryone}><IconFollow /></button>
           ))}
-          {keepInView && (
+          {keepInView && !s.mountains && (
             <button class={`ctl${s.autoCamera ? ' on' : ''}`} aria-label="Keep skiers in view" aria-pressed={s.autoCamera}
               onClick={() => setAutoCamera(!s.autoCamera)}><IconPeople /></button>
           )}

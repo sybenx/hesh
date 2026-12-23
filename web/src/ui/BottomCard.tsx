@@ -32,17 +32,12 @@ function LookCard() {
   const s = state;
   const r = s.resorts.find((x) => x.id === s.lookResort);
   const cur = s.trips.find((t) => t.status === 'current');
-  const back = cur ?? s.trips[0];
   return (
     <section class="card glass empty" aria-label="Looking around">
       <div class="empty-body">
         <p class="empty-text"><b>{r?.name ?? 'Looking around'}.</b> Just looking around. Riding here starts a trip on its own.</p>
         <SaveMapButton />
-        {back && (
-          <button class={`btn wide${cur ? ' primary' : ''}`} onClick={goLive}>
-            {cur ? 'Go live' : `Back to ${back.resort.name}`}
-          </button>
-        )}
+        {cur && <button class="btn wide primary" onClick={goLive}>Go live</button>}
       </div>
     </section>
   );
@@ -79,6 +74,7 @@ export function BottomCard() {
   }
   if (s.phase === 'no-trip') return <EmptyCard />;
   if (s.phase === 'ready' && !s.trip && s.lookResort) return <LookCard />;
+  if (s.mountains && !s.riders.size) return null;
   if (s.phase !== 'ready' || !s.date) return <div class="card glass"><RiderStrip /></div>;
   const showLive = isLive() && s.date === s.today;
   return (

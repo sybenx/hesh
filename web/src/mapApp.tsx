@@ -14,7 +14,8 @@ import { drawBookmarks } from './bookmarks';
 import { drawSpots } from './spots';
 import { drawRoads } from './map/roads';
 import { serverNow, state, subscribe, update } from './store';
-import { onDayShown, startLive } from './live';
+import { hasMountains, onDayShown, openMountain, openMountains, startLive } from './live';
+import { drawMountains, installMountains } from './map/mountains';
 import { App } from './ui/App';
 import { watchFrames } from './frames';
 import { installBack } from './back';
@@ -48,6 +49,7 @@ export function startMap() {
     drawBookmarks();
     drawSpots();
     drawRoads();
+    drawMountains();
     autoFollow();
     applyFollow();
     drawLiveEdge();
@@ -89,6 +91,8 @@ export function startMap() {
   watchCamera();
   watchFollowZoom();
   watchFrames(map);
+  // Pinched far out with nobody skiing (someone on the drive home may be out there): all the mountains.
+  installMountains(openMountain, () => { if (hasMountains() && state.phase === 'ready' && !state.tv && !state.trips.some((t) => t.status === 'current')) openMountains(); });
   setHideClosed(map, state.hideClosed);
   setStatusShown(map, isToday());
 

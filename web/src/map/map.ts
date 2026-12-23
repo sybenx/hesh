@@ -407,6 +407,17 @@ export function fitResort(animate = true) {
   });
 }
 
+/**
+ * Take over from the all-mountains map (map/mountains.ts) at the spot it
+ * stopped: flat, north up. The returned call turns and tilts to the usual
+ * view. Null when the camera already has somewhere better to be.
+ */
+export function revealFrom(center: [number, number], zoom: number): (() => void) | null {
+  if (followingSomeone() || held === 'spot' || cameraOwner) return null;
+  map.jumpTo({ center, zoom, bearing: 0, pitch: 0 });
+  return () => { if (!followingSomeone() && held !== 'spot' && !handOnMap()) fitResort(true); };
+}
+
 /** `margin`: extra room on every side, in px, so dots and their labels sit clear of the edges. */
 export function fitPoints(points: [number, number][], margin = 0, maxZoom = 16) {
   if (!points.length) return;

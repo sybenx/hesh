@@ -20,6 +20,11 @@ export function hideClosedRuns(on: boolean) {
   setHideClosed(map, on);
 }
 
+function bigMountains(on: boolean) {
+  try { localStorage.setItem('corduroy.bigMountains', on ? '1' : '0'); } catch { /* fine */ }
+  update({ bigMountains: on });
+}
+
 function Switch({ label, hint, on, set }: { label: string; hint?: string; on: boolean; set: (on: boolean) => void }) {
   return (
     <label class="toggle menu-switch">
@@ -43,6 +48,17 @@ export function MapMenu() {
   const close = () => update({ panel: null });
   useEscape(close, open);
   if (!open) return null;
+  if (s.mountains) {
+    return (
+      <>
+        <div class="scrim clear" onClick={close} />
+        <div class="map-menu glass" role="dialog" aria-label="Map">
+          <Switch label="Big mountains" on={s.bigMountains} set={bigMountains} />
+          <p class="hint pad map-credit">Map: OpenStreetMap, Mapzen, USGS</p>
+        </div>
+      </>
+    );
+  }
   const pkg = s.pkg;
   const hasImagery = !!pkg?.files.imagery;
   const st = s.resortStatus && s.resortStatus.resort_id === pkg?.resort.id ? s.resortStatus : null;
