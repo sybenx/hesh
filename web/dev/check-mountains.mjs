@@ -72,8 +72,30 @@ try {
   const ready = (p) => p.waitForFunction(() => document.querySelectorAll('.mountains-list button').length > 1, null, { timeout: 40_000 }).then(() => p.waitForTimeout(3500));
 
   const part = process.argv[2];
-  // Only serve it, to try by hand.
-  if (part === 'serve') { console.log(BASE); await new Promise((r) => setTimeout(r, Number(process.env.FOR_MS ?? 1_200_000))); }
+  // One hidden phone screen, driven a line at a time on stdin, to try by hand:
+  // tap x y | drag x1 y1 x2 y2 | zoom x y in|out | back | wait ms | shot name
+  if (part === 'hand') {
+    const { page, shot } = await open();
+    const { createInterface } = await import('node:readline');
+    const quit = setTimeout(() => stop().then(() => process.exit(0)), Number(process.env.FOR_MS ?? 1_200_000));
+    console.log('ready');
+    for await (const line of createInterface({ input: process.stdin })) {
+      const [c, ...a] = line.trim().split(/\s+/), n = a.map(Number);
+      try {
+        if (c === 'tap') await page.touchscreen.tap(n[0], n[1]);
+        else if (c === 'drag') { await page.mouse.move(n[0], n[1]); await page.mouse.down(); await page.mouse.move(n[2], n[3], { steps: 12 }); await page.mouse.up(); }
+        else if (c === 'zoom') { await page.mouse.move(n[0], n[1]); for (let i = 0; i < 5; i++) { await page.mouse.wheel(0, a[2] === 'in' ? -100 : 100); await page.waitForTimeout(60); } }
+        else if (c === 'back') console.log('back', await page.evaluate(() => window.Corduroy.back()));
+        else if (c === 'wait') await page.waitForTimeout(Math.min(n[0], 10_000));
+        else if (c === 'shot') await shot(a[0]);
+        else if (c === 'quit') break;
+        console.log('done', line);
+      } catch (e) { console.log('error', String(e).split('\n')[0]); }
+    }
+    clearTimeout(quit);
+    await stop();
+    process.exit(0);
+  }
   // Nobody skiing.
   if (!part || part === 'open') {
   const { ctx, page, shot } = await open();
@@ -136,6 +158,60 @@ try {
   ok(await page.locator('.tl').count() === 1 && await page.locator('.live-btn').count() === 0, 'an old day opens from the name, with no Back to live'); await shot('oldday');
   await ctx.close();
   }
+  for (const half of ['fingers', 'quick']) if (!part || part === half) {
+    const { ctx, page, shot } = await open();
+    await ready(page);
+    const drag = async (x1, y1, x2, y2) => { await page.mouse.move(x1, y1); await page.mouse.down(); await page.mouse.move(x2, y2, { steps: 8 }); await page.mouse.up(); };
+    const pinch = async (x, y, d) => { await page.mouse.move(x, y); for (let i = 0; i < 5; i++) { await page.mouse.wheel(0, d); await page.waitForTimeout(40); } };
+    const same = () => page.screenshot({ clip: { x: 0, y: 70, width: 340, height: 760 } });
+    await page.waitForTimeout(1500);
+    const first = await same();
+    // Waits (a slow machine draws slowly) for the screen to be back as it began.
+    const asFirst = async (name) => {
+      for (let i = 0; i < 16; i++) { if (Buffer.compare(first, await same()) === 0) return true; await page.waitForTimeout(400); }
+      const { writeFileSync } = await import('node:fs');
+      writeFileSync(`${OUT}/diff-${name}-a.png`, first); writeFileSync(`${OUT}/diff-${name}-b.png`, await same());
+      return false;
+    };
+    if (half === 'fingers') {
+    for (let i = 0; i < 6; i++) await drag(200, 700, 200, 150);
+    for (let i = 0; i < 6; i++) await drag(350, 400, 30, 400);
+    await shot('far');
+    await page.locator('.topbar-text').tap(); await page.locator('.en-mountains .en-day', { hasText: 'Vail' }).tap();
+    await page.waitForFunction(() => document.querySelector('canvas.mountains').hidden, null, { timeout: 20_000 }).catch(() => {});
+    await page.waitForTimeout(1500);
+    let n = 0;
+    const z0 = await page.evaluate(() => { const m = window.corduroyMap; window.zOut = 0; window.sizes = new Set(); const c = document.querySelector('canvas.mountains').getContext('2d'), draw = c.setTransform.bind(c); c.setTransform = (...a) => { window.sizes.add(a[0]); draw(...a); }; m.on('zoomend', () => { window.zOut ||= window.corduroyStore.state.mountains ? m.getZoom() : 0; }); return m.getZoom(); });
+    for (; n < 12 && !(await on(page)); n++) {
+      // The scroll ends once the mountains are out: going on after that is zooming out there.
+      await page.mouse.move(200, 450);
+      for (let i = 0; i < 5 && !(await on(page)); i++) { await page.mouse.wheel(0, 100); await page.waitForTimeout(40); }
+      await page.waitForTimeout(400);
+    }
+    const far = z0 - await page.evaluate(() => window.zOut);
+    ok(await on(page) && far <= 2.2, `Vail zoomed out by hand reaches all the mountains (${far.toFixed(2)} halvings, ${n} scrolls)`);
+    await page.waitForTimeout(2200);
+    await page.waitForTimeout(1500);
+    const steps = await page.evaluate(() => window.sizes.size);
+    ok(steps >= 8, `it flies out rather than jumping (${steps} sizes drawn)`);
+    ok(await asFirst('out'), 'the first screen comes back exactly as it was'); await shot('again');
+    for (n = 0; n < 14 && await on(page); n++) { await pinch(328, 540, -100); if (n === 3) await shot('pinching'); await page.waitForTimeout(500); }
+    await page.waitForTimeout(1500);
+    ok(await title(page) === 'Vail' && !(await on(page)), `zooming in on Vail by hand opens it (${n} pinches)`);
+    } else {
+    await page.touchscreen.tap(328, 540);
+    await page.waitForFunction(() => document.querySelector('canvas.mountains').hidden, null, { timeout: 20_000 }).catch(() => {});
+    // Quick: out, then the other one while it is still flying.
+    await page.locator('.topbar-out').tap(); await page.waitForTimeout(350);
+    await page.touchscreen.tap(84, 480);
+    await page.waitForFunction(() => document.querySelector('canvas.mountains').hidden, null, { timeout: 20_000 }).catch(() => {});
+    ok(await title(page) === 'Park City', `out and straight into the other one (${await title(page)})`);
+    await page.locator('.topbar-out').tap(); await page.waitForTimeout(500);
+    await page.touchscreen.tap(200, 750); await page.waitForTimeout(3000);
+    ok(await asFirst('tap'), 'a tap on nothing lets it finish flying out'); await shot('settled');
+    }
+    await ctx.close();
+  }
 
   // Zoom in by hand till the mountain takes over; and a computer screen.
   if (!part || part === 'live') {
@@ -160,13 +236,14 @@ try {
   }
   // Someone starts while the mountains are open.
   skiing = null;
-  if (!part || part === 'live') {
+  if (!part || part === 'live' || part === 'later') {
     const { ctx, page } = await open();
     await ready(page);
     skiing = 'Vail';
     await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); const n = Date.now; Date.now = () => n() + 2 * 3600_000; Object.defineProperty(document, 'hidden', { value: false, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
-    await page.waitForTimeout(6000);
-    ok(await title(page) === 'Vail' && !(await on(page)), 'back in Hesh hours later with someone skiing: on them');
+    const t0 = Date.now();
+    await page.waitForFunction(() => document.querySelector('canvas.mountains').hidden, null, { timeout: 20_000 }).catch(() => {});
+    ok(await title(page) === 'Vail' && !(await on(page)), `back in Hesh hours later with someone skiing: on them (${Date.now() - t0} ms)`);
     await ctx.close();
   }
 } catch (e) { ok(false, String(e)); } finally { await stop(); }

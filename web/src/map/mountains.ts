@@ -30,8 +30,10 @@ const BIG_PX = 112;
 const BIG_MIN_PX = 44;
 /** The whole view never starts closer than this (map zoom). */
 const HOME_MAX_ZOOM = 8;
-/** Pinching the resort's map out past this zoom opens all the mountains. */
-export const OUT_ZOOM = 8.6;
+/** Big mountains grow this gently at first as the map zooms in (0: not at all, 1: as fast as the map). */
+const GROW = 0.25;
+/** The resort's map pinched out until the mountain is this much of the screen's width opens all the mountains. */
+const OUT_SHARE = 0.6;
 const FLY_MS = 1300;
 /** The resort's map gets at most this long to load before it shows anyway. */
 const WAIT_MS = 8000;
@@ -118,6 +120,13 @@ async function shadeOf(pkg: ResortPackage, box: Box): Promise<Shade | null> {
     d[j] = mix(243, 96); d[j + 1] = mix(246, 122); d[j + 2] = mix(250, 164); d[j + 3] = 255;
   }
   g.putImageData(px, 0, 0);
+  // Its edges fade into the wide picture around it.
+  g.globalCompositeOperation = 'destination-in';
+  for (const [ex, ey] of [[w, 0], [0, h]]) {
+    const f = g.createLinearGradient(0, 0, ex, ey);
+    f.addColorStop(0, '#0000'); f.addColorStop(0.15, '#000'); f.addColorStop(0.85, '#000'); f.addColorStop(1, '#0000');
+    g.fillStyle = f; g.fillRect(0, 0, w, h);
+  }
   const k = 2 ** z;
   return { box: [x0 / k, y0 / k, (x1 + 1) / k, (y1 + 1) / k], im: cv };
 }
@@ -195,6 +204,8 @@ let shown = false;
 let leaving = 0;
 let touched = false;
 let flight = 0;
+/** Where the flight under way is going. */
+let flightTo: Cam | null = null;
 let onPick: (id: string) => void = () => {};
 
 const W = () => cv!.clientWidth, H = () => cv!.clientHeight;
@@ -212,13 +223,16 @@ function home(): Cam {
   if (you) pts.push(you);
   if (!pts.length) return cam;
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-  return framed([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], state.bigMountains ? 74 : 50, 512 * 2 ** HOME_MAX_ZOOM);
+  const c = framed([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], state.bigMountains ? 74 : 50, 512 * 2 ** HOME_MAX_ZOOM);
+  homeS = c.s;
+  return c;
 }
 
 function fly(to: Cam, done?: () => void) {
   cancelAnimationFrame(flight);
+  flightTo = to;
   const from = { ...cam }, t0 = performance.now(), k = Math.log(to.s / from.s);
-  const end = () => { flight = 0; cam = to; draw(); done?.(); };
+  const end = () => { flight = 0; flightTo = null; cam = to; draw(); done?.(); };
   if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) { end(); return; }
   const step = (now: number) => {
     const u = clamp((now - t0) / FLY_MS, 0, 1);
@@ -242,13 +256,33 @@ interface Fit { k: number; x: number; y: number; w: number; top: number; bottom:
 function fits(): Fit[] {
   let near = Infinity;
   areas.forEach((a, i) => areas.slice(i + 1).forEach((b) => { near = Math.min(near, Math.hypot(a.mid[0] - b.mid[0], a.mid[1] - b.mid[1]) * cam.s); }));
-  const least = clamp(near * 0.85, BIG_MIN_PX, BIG_PX);
+  const least = Math.min(clamp(near * 0.85, BIG_MIN_PX, BIG_PX) * Math.max(1, cam.s / homeS) ** GROW, W() * 0.6);
   return areas.map((a) => {
     const rw = (a.box[2] - a.box[0]) * cam.s, rh = (a.box[3] - a.box[1]) * cam.s;
     const k = state.bigMountains ? Math.max(1, least / Math.max(rw, rh)) : 1;
     const x = (a.mid[0] - cam.x) * cam.s + W() / 2, y = (a.mid[1] - cam.y) * cam.s + H() / 2 + (rh * (k - 1)) / 2;
     return { k, x, y, w: Math.max(rw, rh) * k, top: y - (rh * k) / 2, bottom: y + (rh * k) / 2 };
   });
+}
+
+let homeS = Infinity;
+/** The last moment of the scroll that opened this view. */
+let outAt = -Infinity;
+/** Still flying out after it. */
+let arriving = false;
+/** The view stays on the drawn land, and the nearest mountain stays on screen: there is no getting lost out there. */
+function keepOneInView() {
+  if (!areas.length) return;
+  const hw = W() / 2 / cam.s, hh = H() / 2 / cam.s, [l, t, r, b] = RELIEF_BOX;
+  cam = { ...cam, x: r - l > hw * 2 ? clamp(cam.x, l + hw, r - hw) : cam.x, y: b - t > hh * 2 ? clamp(cam.y, t + hh, b - hh) : cam.y };
+  const p = uiPadding(), m = 40;
+  const x0 = p.left + m, x1 = W() - p.right - m, y0 = p.top + m, y1 = H() - p.bottom - m;
+  let best: P | null = null;
+  for (const f of fits()) {
+    const d: P = [f.x - clamp(f.x, x0, x1), f.y - clamp(f.y, y0, y1)];
+    if (!best || Math.hypot(...d) < Math.hypot(...best)) best = d;
+  }
+  if (best) cam = { ...cam, x: cam.x + best[0] / cam.s, y: cam.y + best[1] / cam.s };
 }
 
 let queued = false;
@@ -266,14 +300,14 @@ function paint() {
   const px = (p: P): P => [(p[0] - cam.x) * cam.s + w / 2, (p[1] - cam.y) * cam.s + h / 2];
   screen();
   g.globalAlpha = 1;
-  g.fillStyle = '#e8eaed';
+  g.fillStyle = '#eef1f5';
   g.fillRect(0, 0, w, h);
   g.lineCap = g.lineJoin = 'round';
   const zoom = Math.log2(cam.s / 512);
   const picture = (im: CanvasImageSource, b: Box) => { const p = px([b[0], b[1]]); g.drawImage(im, p[0], p[1], (b[2] - b[0]) * cam.s, (b[3] - b[1]) * cam.s); };
   // Close in, the wide picture is only a blur: it gives way to the mountain's own ground.
   const close = ease(zoom, 8.5, 10.5);
-  if (land && close < 1) { g.globalAlpha = 1 - close; picture(land, RELIEF_BOX); g.globalAlpha = 1; }
+  if (land) { g.globalAlpha = 1 - 0.7 * close; picture(land, RELIEF_BOX); g.globalAlpha = 1; }
   if (close > 0) for (const a of areas) if (a.shade) { g.globalAlpha = close; picture(a.shade.im, a.shade.box); g.globalAlpha = 1; }
   const font = (size: number, weight: number) => { g.font = `${weight} ${size}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`; };
   const text = (s: string, x: number, y: number, size: number, weight: number, color: string, align: CanvasTextAlign = 'center') => {
@@ -382,9 +416,17 @@ function faces(a: Area, x: number, top: number, g: CanvasRenderingContext2D) {
 // ---------------------------------------------------------------- fingers
 
 function zoomBy(q: number, x: number, y: number) {
-  const s = clamp(cam.s * q, Math.min(home().s * 0.7, cam.s), 512 * 2 ** 15);
+  const s = clamp(cam.s * q, Math.min(Math.max(homeS * 0.7, Math.min(homeS, Math.max(W() / (RELIEF_BOX[2] - RELIEF_BOX[0]), H() / (RELIEF_BOX[3] - RELIEF_BOX[1])))), cam.s), 512 * 2 ** 15);
+  // On a mountain, the zoom holds on to it (big ones aren't drawn at their real spot).
+  const F = fits(), on = F.findIndex((f) => Math.abs(x - f.x) < f.w / 2 + 24 && y > f.top - 24 && y < f.bottom + 40), was = F[on];
   const wx = cam.x + (x - W() / 2) / cam.s, wy = cam.y + (y - H() / 2) / cam.s;
   cam = { s, x: wx - (x - W() / 2) / s, y: wy - (y - H() / 2) / s };
+  if (was) {
+    const f = fits()[on];
+    cam.x += (f.x + ((x - was.x) / was.w) * f.w - x) / s;
+    cam.y += (f.y + ((y - was.y) / was.w) * f.w - y) / s;
+  }
+  keepOneInView();
   touched = true;
   draw();
   clearTimeout(settle);
@@ -395,17 +437,21 @@ let settle: ReturnType<typeof setTimeout> | undefined;
 /** Zoomed in by hand until one mountain fills the screen: its own map takes over. */
 function zoomedIn() {
   if (!shown || leaving || flight || fingers.size) return;
-  const i = fits().findIndex((f) => f.k < 1.05 && f.w > W() * 0.8 && Math.abs(f.x - W() / 2) < f.w / 2 && f.top < H() / 2 && f.bottom > H() / 2);
+  const i = fits().findIndex((f) => f.k < 1.05 && f.w > W() * 0.62 && Math.abs(f.x - W() / 2) < f.w / 2 && f.top < H() / 2 && f.bottom > H() / 2);
   if (i >= 0) onPick(areas[i].id);
 }
 
 const fingers = new Map<number, P>();
 function hands(c: HTMLCanvasElement) {
   let moved = 0;
+  /** The flight this finger stopped: a tap lets it go on. */
+  let stopped: Cam | null = null;
   const at = (e: MouseEvent): P => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
   c.addEventListener('pointerdown', (e) => {
     if (leaving) return;
-    cancelAnimationFrame(flight); flight = 0;
+    if (e.isPrimary) stopped = flightTo;
+    arriving = false;
+    cancelAnimationFrame(flight); flight = 0; flightTo = null;
     try { c.setPointerCapture(e.pointerId); } catch { /* lost */ }
     if (e.isPrimary) { fingers.clear(); moved = 0; }
     fingers.set(e.pointerId, at(e));
@@ -425,18 +471,27 @@ function hands(c: HTMLCanvasElement) {
     if (moved < 6) return;
     touched = true;
     cam = { ...cam, x: cam.x - (now[0] - was[0]) / cam.s, y: cam.y - (now[1] - was[1]) / cam.s };
+    keepOneInView();
     draw();
   });
   const up = (e: PointerEvent) => {
     if (!fingers.delete(e.pointerId) || leaving) return;
     if (e.type !== 'pointerup' || moved >= 6) { if (!fingers.size) zoomedIn(); return; }
     const p = at(e);
-    const best = fits().map((f, i) => ({ i, d: Math.hypot(f.x - p[0], (f.top + f.bottom + 28) / 2 - p[1]), r: Math.max(44, f.w / 2 + 16) })).sort((a, b) => a.d - b.d)[0];
-    if (best && best.d < best.r) onPick(areas[best.i].id);
+    const hit = () => fits().map((f, i) => ({ i, d: Math.hypot(f.x - p[0], (f.top + f.bottom + 28) / 2 - p[1]), r: Math.max(44, f.w / 2 + 16) })).filter((h) => h.d < h.r).sort((a, b) => a.d - b.d)[0];
+    let best = hit();
+    // Tapped while still flying out: where the mountain is about to be counts too.
+    if (!best && stopped) { const here = cam; cam = stopped; best = hit(); cam = here; }
+    if (best) onPick(areas[best.i].id);
+    else if (stopped) fly(stopped);
   };
   c.addEventListener('pointerup', up);
   c.addEventListener('pointercancel', up);
-  c.addEventListener('wheel', (e) => { e.preventDefault(); if (!leaving) zoomBy(Math.exp(-e.deltaY * 0.004), ...at(e)); }, { passive: false });
+  c.addEventListener('wheel', (e) => { e.preventDefault();
+    // The scroll that brought us out here runs on for a moment: it isn't meant for this map.
+    const now = performance.now(), same = arriving || now - outAt < 300;
+    if (same) { outAt = now; return; }
+    if (!leaving) zoomBy(Math.exp(-e.deltaY * 0.004), ...at(e)); }, { passive: false });
 }
 
 /** The same mountains as buttons, for screen readers and keyboards. */
@@ -450,6 +505,13 @@ function names() {
 
 // ---------------------------------------------------------------- in and out
 
+/** The resort's own map is zoomed out until its mountain is small on screen. */
+function small(): boolean {
+  if (!resortBounds) return false;
+  const a = world(resortBounds.getWest(), resortBounds.getNorth()), b = world(resortBounds.getEast(), resortBounds.getSouth());
+  return Math.max(b[0] - a[0], b[1] - a[1]) * 512 * 2 ** map.getZoom() < Math.min(map.getContainer().clientWidth, map.getContainer().clientHeight) * OUT_SHARE;
+}
+
 export function installMountains(pick: (id: string) => void, zoomedOut: () => void) {
   onPick = pick;
   cv = document.createElement('canvas');
@@ -462,7 +524,7 @@ export function installMountains(pick: (id: string) => void, zoomedOut: () => vo
   map.getContainer().append(cv, list);
   hands(cv);
   window.addEventListener('resize', () => { if (shown && !leaving && !touched) cam = home(); draw(); });
-  map.on('zoomend', (e) => { if ((e as { originalEvent?: Event }).originalEvent && !state.mountains && map.getZoom() < OUT_ZOOM) zoomedOut(); });
+  map.on('zoomend', (e) => { if ((e as { originalEvent?: Event }).originalEvent && !state.mountains && small()) { zoomedOut(); if (state.mountains) { outAt = performance.now(); arriving = true; } } });
 }
 
 let drawnBig = true;
@@ -477,6 +539,8 @@ export function drawMountains() {
   draw();
 }
 
+/** About to fly out from a resort's map. */
+let outSoon: object | null = null;
 function enter() {
   const fromResort = !!resortBounds;
   leaving = 0;
@@ -485,12 +549,14 @@ function enter() {
   cv!.hidden = list!.hidden = false;
   cv!.style.opacity = '1';
   void loadBackdrop();
-  void viewerPosition().then((p) => { you = p ? world(p.lon, p.lat) : null; if (shown && !leaving && !touched && !flight) cam = home(); draw(); });
+  void viewerPosition().then((p) => { you = p ? world(p.lon, p.lat) : null; if (shown && !leaving && !touched && !flight && !outSoon) cam = home(); draw(); });
   if (fromResort && areas.length) {
     const m = map.getCenter(), p = world(m.lng, m.lat);
     cam = { x: p[0], y: p[1], s: 512 * 2 ** map.getZoom() };
-    fly(home());
-  } else cam = home();
+    // Once the bottom card has changed to this view's: home is framed clear of it.
+    const mine = (outSoon = {});
+    setTimeout(() => { if (outSoon !== mine) return; outSoon = null; if (shown && !leaving && !touched) fly(home(), () => { arriving = false; outAt = performance.now(); }); else arriving = false; }, 90);
+  } else { cam = home(); arriving = false; }
   draw();
 }
 
@@ -498,6 +564,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Into the resort just opened: fly there while its map loads, then hand over at the same spot. */
 async function leave() {
+  outSoon = null;
+  arriving = false;
   const run = (leaving = performance.now());
   const id = state.trip?.resort.id ?? state.lookResort;
   const a = areas.find((x) => x.id === id);

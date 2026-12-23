@@ -1014,7 +1014,7 @@ try {
       await shot('look-picker', 300);
       await page.locator('.en-popover .en-mountains .en-day', { hasText: 'Silver Fork' }).click();
       const switched = await page.waitForFunction(() => document.querySelector('.topbar-title')?.textContent === 'Silver Fork'
-        && document.querySelector('.bottom')?.textContent?.includes('Just looking around')
+        && !window.corduroyStore.state.trip
         && window.corduroyMap?.querySourceFeatures('boundary').length > 0
         && window.corduroyMap?.querySourceFeatures('runs').length === 0
         && !document.querySelector('.rdot'), null, { timeout: 15_000 }).then(() => true, () => false);

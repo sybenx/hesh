@@ -30,12 +30,12 @@ function SaveMapButton() {
 /** Looking at another resort while trips exist: its map, saving it, and the way back. */
 function LookCard() {
   const s = state;
-  const r = s.resorts.find((x) => x.id === s.lookResort);
+  // Nothing to offer: the map alone.
+  if (!s.trips.some((t) => t.status === 'current') && (!s.pkg || s.pkg.resort.id !== s.lookResort || !canSaveOffline() || s.savedPackages.has(pkgKey(s.pkg)))) return null;
   const cur = s.trips.find((t) => t.status === 'current');
   return (
     <section class="card glass empty" aria-label="Looking around">
       <div class="empty-body">
-        <p class="empty-text"><b>{r?.name ?? 'Looking around'}.</b> Just looking around. Riding here starts a trip on its own.</p>
         <SaveMapButton />
         {cur && <button class="btn wide primary" onClick={goLive}>Go live</button>}
       </div>
