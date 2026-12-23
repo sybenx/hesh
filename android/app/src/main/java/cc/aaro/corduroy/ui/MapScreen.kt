@@ -15,6 +15,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
@@ -167,6 +168,12 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
     fun open(w: WebView, url: String) {
         page.asked(url, SystemClock.elapsedRealtime())
         w.loadUrl(url)
+    }
+
+    /** The page again. A server's own error page already sits at the same address, where loading it again would do nothing. */
+    fun openAgain(w: WebView, url: String) {
+        page.asked(url, SystemClock.elapsedRealtime())
+        if (w.url?.substringBefore('#') == url.substringBefore('#')) w.reload() else w.loadUrl(url)
     }
 
     fun signOutNow() {
@@ -358,6 +365,12 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
         }
     }
 
+    // Under that screen sits the browser's own error page: not for a screen reader.
+    LaunchedEffect(web, noMap) {
+        web?.importantForAccessibility =
+            if (noMap) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    }
+
     // Until our page answers: say so when it can't be fetched, and ask again by itself.
     LaunchedEffect(web, noMap) {
         val w = web ?: return@LaunchedEffect
@@ -369,7 +382,7 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
                         noMap = page.covered
                     }
                 }
-                page.look(SystemClock.elapsedRealtime())?.let { open(w, it) }
+                page.look(SystemClock.elapsedRealtime())?.let { openAgain(w, it) }
                 noMap = page.covered
                 delay(500)
             }
