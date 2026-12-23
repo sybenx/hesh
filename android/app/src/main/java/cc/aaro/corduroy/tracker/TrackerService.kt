@@ -911,7 +911,9 @@ class TrackerService : Service(), TrackerPorts, BatterySource {
     // At 1 PM this is lunch, not the end of the day: without it only the 15-minute check would notice them go.
     override fun backAtLodging() = AutoTrack.markHereIfNear(this, "back at the lodging")
 
-    override fun waitEndsOnLeaving(): Boolean = prefs.autoWaiting
+    // Off for now: once the wait ends, coming back is only noticed by Android's geofence or the 15-minute check,
+    // and neither could be shown to work in a test. Missing the way back costs more than a GPS check every 5 minutes.
+    override fun waitEndsOnLeaving(): Boolean = false
 
     override fun lodging(): cc.aaro.corduroy.core.Lodging? = prefs.lodging
 
