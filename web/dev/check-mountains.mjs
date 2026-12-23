@@ -128,6 +128,8 @@ try {
   await page.waitForFunction(() => document.querySelector('canvas.mountains').hidden, null, { timeout: 20_000 }).catch(() => {});
   ok(await title(page) === 'Park City' && !(await on(page)), `tapping Park City opens its map (${await title(page)})`);
   await page.waitForTimeout(4500); await shot('parkcity');
+  const fit = await page.evaluate(() => { const t = document.querySelector('.topbar-title'); return [t.scrollWidth, t.clientWidth, t.clientHeight]; });
+  ok(fit[0] <= fit[1] && fit[2] < 30, `the name and its arrow fit on one line (${fit})`);
   const cam = () => page.evaluate(() => { const m = window.corduroyMap; return { z: m.getZoom(), b: m.getBearing(), p: m.getPitch(), c: m.getCenter() }; });
   const landed = await cam();
   await page.locator('.controls .ctl').first().tap(); await page.waitForTimeout(300);

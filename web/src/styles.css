@@ -60,7 +60,9 @@ h2, p { margin: 0; }
 .topbar-text:not(:disabled):active { background: var(--press); }
 .topbar-text:disabled { cursor: default; }
 .topbar-title { font-weight: 650; font-size: var(--fs-title); line-height: 21px; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.topbar-title > svg { display: inline-block; margin-left: 4px; vertical-align: -1px; color: var(--muted); }
+.topbar-title:has(> svg) { white-space: nowrap; text-overflow: clip; }
+.topbar-text:has(.topbar-title > svg) { padding-right: 0; }
+.topbar-title > svg { display: inline-block; margin-left: 1px; vertical-align: -1px; color: var(--muted); }
 .topbar-sub { font-size: var(--fs-caption); color: var(--muted); display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
 .topbar-day { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .topbar-warn { display: inline-flex; align-items: center; gap: 4px; flex: none; font-weight: 650; color: var(--warn); }
