@@ -1410,6 +1410,7 @@ class TrackerMachineTest {
      * 2026-12-11: the geofence exit leaving the resort was missed (crossed while still
      * recording), so auto start's wait went on 180 km away until the lifts closed. Each waiting
      * check now looks: clear of every resort's geofence, the wait ends as that exit would.
+     * The rule is ready but off in 0.6.2 (TrackerService.waitEndsOnLeaving), so this turns it on.
      */
     @Test fun autoStartsWaitEndsAtACheckClearOfEveryResortsGeofence() {
         ports.waitAgain = true
