@@ -74,7 +74,7 @@ data folder.
 
 From a plain shell with Docker instead: `cd server && docker compose up -d --build`.
 
-To update: `git pull` in the checkout, then rebuild and redeploy the stack.
+To update the live one: `./hesh deploy` (see `../OPERATING.md`).
 The database moves forward by itself on start.
 
 ## Set up (admin CLI)

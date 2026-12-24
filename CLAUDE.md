@@ -13,6 +13,7 @@ Spec: https://claude.ai/artifact/Aj7jiHqYgzbStArxygj3xy ("Family ski tracker: bu
 
 ## Hosting
 
+- **Use `./hesh` to back up, deploy, undo and release Android; `OPERATING.md` explains it.** Don't do those by hand over ssh. If a step is missing, add it to `hesh`, and keep `OPERATING.md` true and to one page.
 - The server runs on one of Aaron's Umbrel boxes as a Docker stack, behind a reverse proxy, most likely a Cloudflare tunnel.
 - Fallback for setup, not runtime failover: if Cloudflare gives trouble during the build, or the chosen machine has no tunnel set up, put the reverse proxy on racknerd or racknerd2 instead. The apps talk to one address; no automatic switching. Keep the server free of anything that only works behind one proxy.
 - Design for that proxy: every request under 100 MB (media goes up in 8 MiB chunks), and the live stream sends a keepalive every 20 s so it outlives the proxy's idle timeout.
