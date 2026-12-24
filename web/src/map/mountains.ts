@@ -570,7 +570,7 @@ async function findYou() {
   const was = you;
   you = p ? world(p.lon, p.lat) : null;
   // Nothing new to make room for: the view stays put.
-  if (was === you || (was && you && Math.hypot(was[0] - you[0], was[1] - you[1]) < 1e-6)) return;
+  if (was === you || (was && you && Math.hypot(was[0] - you[0], was[1] - you[1]) < 1e-6)) { draw(); return; }
   if (shown && !leaving && !touched && !flight && !outSoon) {
     // A late answer glides, so the map never jumps under a finger.
     if (areas.length && performance.now() - t0 > 400) fly(home());

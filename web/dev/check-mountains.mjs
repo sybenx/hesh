@@ -131,11 +131,13 @@ try {
   const fit = await page.evaluate(() => { const t = document.querySelector('.topbar-title'); return [t.scrollWidth, t.clientWidth, t.clientHeight]; });
   ok(fit[0] <= fit[1] && fit[2] < 30, `the name and its arrow fit on one line (${fit})`);
   const cam = () => page.evaluate(() => { const m = window.corduroyMap; return { z: m.getZoom(), b: m.getBearing(), p: m.getPitch(), c: m.getCenter() }; });
-  const landed = await cam();
+  /** A slow machine is still turning into 3D after a few seconds: wait until the view has held still. */
+  const still = async () => { let was = '', held = 0; for (let i = 0; i < 40 && held < 4; i++) { const c = await cam(), now = JSON.stringify(c); held = now === was && c.p > 1 ? held + 1 : 0; was = now; await page.waitForTimeout(500); } return cam(); };
+  const landed = await still();
   await page.locator('.controls .ctl').first().tap(); await page.waitForTimeout(300);
   await page.locator('.whole').tap(); await page.waitForTimeout(1500);
-  const whole = await cam();
-  ok(Math.abs(landed.z - whole.z) < 0.1 && Math.abs(landed.p - whole.p) < 2 && Math.abs(landed.c.lng - whole.c.lng) < 0.01, `lands on the whole mountain, as usual (zoom ${landed.z.toFixed(2)} / ${whole.z.toFixed(2)})`);
+  const whole = await still();
+  ok(Math.abs(landed.z - whole.z) < 0.1 && Math.abs(landed.p - whole.p) < 2 && Math.abs(landed.c.lng - whole.c.lng) < 0.01, `lands on the whole mountain, as usual (zoom ${landed.z.toFixed(2)} / ${whole.z.toFixed(2)}, tilt ${landed.p.toFixed(1)} / ${whole.p.toFixed(1)}, ${((landed.c.lng - whole.c.lng) * 1000).toFixed(1)} thousandths of a degree apart)`);
   await page.locator('.topbar-out').tap();
   await page.waitForTimeout(500); await shot('out');
   await page.waitForTimeout(1600);
