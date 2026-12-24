@@ -12,6 +12,7 @@ import reliefUrl from '../generated/relief.webp?url';
 import roadsUrl from '../generated/roads.json?url';
 import { avatarOf, state } from '../store';
 import { viewerPosition } from './follow';
+import { appPlace } from '../nativeApp';
 import { map, resortBounds, revealFrom, uiPadding } from './map';
 
 type P = [number, number];
@@ -366,6 +367,16 @@ function paint() {
     g.restore();
   });
 
+  /** At a mountain, your dot goes on it as drawn, however big that is. */
+  const youAt = (): P => {
+    const i = areas.findIndex((a) => {
+      const mx = (a.box[2] - a.box[0]) * 0.1, my = (a.box[3] - a.box[1]) * 0.1;
+      return you![0] > a.box[0] - mx && you![0] < a.box[2] + mx && you![1] > a.box[1] - my && you![1] < a.box[3] + my;
+    });
+    if (i < 0) return px(you!);
+    const f = F[i], a = areas[i];
+    return [f.x + (you![0] - a.mid[0]) * cam.s * f.k, f.y + (you![1] - a.mid[1]) * cam.s * f.k];
+  };
   // Names over everything, then cities where there is room.
   areas.forEach((a, i) => {
     const f = F[i];
@@ -376,6 +387,8 @@ function paint() {
     text(a.name, f.x, f.bottom + 21, 17, 700, '#1b1f26');
     faces(a, f.x, f.top, g);
   });
+  // City names keep clear of your dot and its "You".
+  if (you) { const q = youAt(); taken.push([q[0] - 16, q[1] - 32, q[0] + 16, q[1] + 12]); }
   if (roads && zoom < 9) for (const [name, p] of roads.cities) {
     const q = px(p);
     if (q[0] < 0 || q[0] > w || q[1] < 0 || q[1] > h) continue;
@@ -385,7 +398,7 @@ function paint() {
     text(name, q[0] + 6, q[1] + 4, 12, 400, '#4a515c', 'left');
   }
   if (you) {
-    const q = px(you);
+    const q = youAt();
     g.save(); g.shadowColor = 'rgba(0,0,0,0.3)'; g.shadowBlur = 8 * r;
     g.beginPath(); g.arc(q[0], q[1], 11, 0, 7); g.fillStyle = '#ffffff'; g.fill(); g.restore();
     g.beginPath(); g.arc(q[0], q[1], 8, 0, 7); g.fillStyle = state.me?.rider.color ?? '#2368e1'; g.fill();
@@ -547,6 +560,23 @@ export function drawMountains() {
   draw();
 }
 
+let looks = 0;
+/** Your own dot; the view makes room for it, unless you've moved the map. */
+async function findYou() {
+  const look = ++looks, t0 = performance.now();
+  const p = (await viewerPosition()) ?? (await appPlace());
+  if (look !== looks) return;
+  you = p ? world(p.lon, p.lat) : null;
+  if (shown && !leaving && !touched && !flight && !outSoon) {
+    // A late answer glides, so the map never jumps under a finger.
+    if (performance.now() - t0 > 400) fly(home());
+    else cam = home();
+  }
+  draw();
+}
+// Back in Hesh, maybe somewhere else by now.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && shown && !leaving) void findYou(); });
+
 /** About to fly out from a resort's map. */
 let outSoon: object | null = null;
 function enter() {
@@ -557,7 +587,7 @@ function enter() {
   cv!.hidden = list!.hidden = false;
   cv!.style.opacity = '1';
   void loadBackdrop();
-  void viewerPosition().then((p) => { you = p ? world(p.lon, p.lat) : null; if (shown && !leaving && !touched && !flight && !outSoon) cam = home(); draw(); });
+  void findYou();
   if (fromResort && areas.length) {
     const m = map.getCenter(), p = world(m.lng, m.lat);
     cam = { x: p[0], y: p[1], s: 512 * 2 ** map.getZoom() };

@@ -77,14 +77,19 @@ import cc.aaro.corduroy.tracker.StatusHub
 import cc.aaro.corduroy.tracker.TrackerService
 import cc.aaro.corduroy.update.Updater
 import cc.aaro.corduroy.upload.Uploads
+import com.google.android.gms.location.CurrentLocationRequest
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.Tasks
+import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
-import java.io.File
-import kotlin.concurrent.thread
 
 /** The token the page should hold: the rider's, unless the server stopped taking it (needs a new join). */
 private fun pageToken(prefs: Prefs): String? = prefs.token?.takeIf { !prefs.needsJoin }
@@ -224,6 +229,15 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
                     showSetup(SetupRequest(welcome = false)) // the phone's location is on; Hesh may not use it
                 } else {
                     openSettings(context, Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                }
+            }
+
+            override fun askPlace() {
+                scope.launch {
+                    val json = phonePlace(context)
+                    if (told.ready) web?.evaluateJavascript(
+                        "(function(){var c=window.Corduroy;if(c&&c.onPlace)c.onPlace(${JSONObject.quote(json)});})()", null,
+                    )
                 }
             }
 
@@ -536,6 +550,24 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
     }
 }
 
+/** Where the phone is for the dot on the big map: a place it already knows, else one quick look without GPS. "" when it can't tell. */
+private suspend fun phonePlace(c: Context): String = withContext(Dispatchers.IO) {
+    if (!Health.hasLocation(c) && !Health.hasCoarse(c)) return@withContext ""
+    val loc = try {
+        val client = LocationServices.getFusedLocationProviderClient(c)
+        val req = CurrentLocationRequest.Builder()
+            .setPriority(Priority.PRIORITY_BALANCED_POWER_ACCURACY)
+            .setMaxUpdateAgeMillis(10 * 60_000L)
+            .setDurationMillis(8_000)
+            .build()
+        runCatching { Tasks.await(client.getCurrentLocation(req, null), 9, TimeUnit.SECONDS) }.getOrNull()
+            ?: Tasks.await(client.lastLocation, 2, TimeUnit.SECONDS)
+    } catch (e: Exception) {
+        null
+    } ?: return@withContext ""
+    Bridge.place(loc.latitude, loc.longitude, (SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos) / 1_000_000)
+}
+
 /**
  * `window.CorduroyApp`: what the web map can ask of the app. Strings in and
  * out, safe to call at any time in any state: every argument is checked
@@ -562,6 +594,8 @@ class AppBridge(private val app: Context, private val prefs: Prefs, private val 
         fun installUpdate()
         fun share(text: String)
         fun keepScreenOn(on: Boolean)
+        /** Your dot on the map of all the mountains: answered with `Corduroy.onPlace`. */
+        fun askPlace()
     }
 
     /** The page on screen is on the group's server. */
@@ -683,6 +717,10 @@ class AppBridge(private val app: Context, private val prefs: Prefs, private val 
         val v = Bridge.flag(on) ?: return
         act("keepScreenOn") { it.keepScreenOn(v) }
     }
+
+    /** Where this phone is, roughly; the answer comes as `Corduroy.onPlace(json)`, "" when unknown. Never asks the person. */
+    @JavascriptInterface
+    fun askPlace() = act("askPlace") { it.askPlace() }
 
     @JavascriptInterface
     fun share(text: String?) {

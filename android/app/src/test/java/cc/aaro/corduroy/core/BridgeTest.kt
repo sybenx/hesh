@@ -30,6 +30,15 @@ class BridgeTest {
         assertNull(Bridge.token(null))
     }
 
+    @Test fun yourDotIsWhereThePhoneIsNowOrNowhere() {
+        val j = JSONObject(Bridge.place(40.76, -111.89, 5_000))
+        assertEquals(40.76, j.getDouble("lat"), 0.0)
+        assertEquals(-111.89, j.getDouble("lon"), 0.0)
+        assertEquals("yesterday's place is not where you are", "", Bridge.place(39.62, -106.37, Bridge.PLACE_MAX_AGE_MS + 1))
+        assertEquals("", Bridge.place(Double.NaN, 0.0, 0))
+        assertEquals("", Bridge.place(91.0, 0.0, 0))
+    }
+
     @Test fun flagsAreTheWordsTrueAndFalse() {
         assertEquals(true, Bridge.flag("true"))
         assertEquals(false, Bridge.flag("false"))

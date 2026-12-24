@@ -155,7 +155,7 @@ try {
   await page.locator('.topbar-text').tap();
   await page.locator('.en-trip:not(.en-mountains) .en-day').first().tap();
   await page.waitForTimeout(500);
-  if (await page.locator('.en-popover').count()) await page.locator('.en-trip:not(.en-mountains) .en-day').nth(1).tap();
+  if (await page.locator('.en-popover').count()) await page.locator('.en-trip:not(.en-mountains) [role=option]').first().tap();
   await page.waitForTimeout(4000);
   ok(await page.locator('.tl').count() === 1 && await page.locator('.live-btn').count() === 0, 'an old day opens from the name, with no Back to live'); await shot('oldday');
   await ctx.close();
@@ -266,6 +266,31 @@ try {
     ok(await page.evaluate(() => window.Corduroy.back()) === true && await on(page), "the phone's Back undoes zooming on the first screen");
     await page.waitForTimeout(2500);
     ok(await page.evaluate(() => window.Corduroy.back()) === false, 'and then leaves Hesh');
+    await ctx.close();
+  }
+  // Your own dot, as the Android app hands it over: late, somewhere new after coming back, unknown, or an older app.
+  if (!part || part === 'dot') {
+    skiing = null;
+    const { ctx, page, shot } = await open();
+    await page.addInitScript(() => {
+      window.place = { lat: 38.57, lon: -109.55 }; window.asked = 0;
+      window.CorduroyApp = { askPlace: () => { window.asked++; setTimeout(() => window.Corduroy.onPlace(window.place ? JSON.stringify(window.place) : ''), 900); } };
+      const f = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (t, x, y, ...r) { if (t === 'You') window.youAt = [x, y, performance.now()]; return f.call(this, t, x, y, ...r); };
+    });
+    await page.goto(BASE); await ready(page); await page.addStyleTag({ content: '#ui{visibility:hidden}' }); await shot('you'); // no sign-in here, so its screen would cover the picture
+    const seen = () => page.evaluate(() => window.youAt && performance.now() - window.youAt[2] < 1500 ? window.youAt.slice(0, 2) : null);
+    const back = () => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await back(); await page.waitForTimeout(1900); const one = await seen();
+    ok(!!one && one[0] > 0 && one[0] < 412 && one[1] > 64 && one[1] < 830, `your dot is on screen (${one})`);
+    await page.evaluate(() => { window.place = { lat: 40.76, lon: -111.89 }; }); await back(); await page.waitForTimeout(1900); const two = await seen();
+    ok(!!two && Math.hypot(two[0] - one[0], two[1] - one[1]) > 20, `back in Hesh somewhere else: the dot moved (${two})`);
+    await page.evaluate(() => { window.place = { lat: 40.65, lon: -111.51 }; }); await back(); await page.waitForTimeout(1900); const at = await seen(); await shot('you-parkcity');
+    ok(!!at && at[0] > 115 && at[0] < 155 && at[1] > 440 && at[1] < 500, `at Park City: the dot is on the big Park City (${at})`);
+    await page.evaluate(() => { window.place = null; }); await back(); await page.waitForTimeout(2600);
+    ok(!(await seen()), 'no place known: no dot');
+    await page.addInitScript(() => { window.CorduroyApp = {}; }); await page.goto(BASE); await ready(page);
+    ok(await on(page) && !(await page.evaluate(() => window.youAt)), 'an older app: the big map as before, no dot');
     await ctx.close();
   }
   // Someone starts while the mountains are open.

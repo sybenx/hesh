@@ -22,6 +22,7 @@
 //   CorduroyApp.deviceId(), deviceName()   optional: a join from the app is the app's device
 //   CorduroyApp.share(text)                optional: the system share sheet
 //   CorduroyApp.changeServer()             optional: the app's server address screen
+//   CorduroyApp.askPlace()                 optional: where the phone is; answers with Corduroy.onPlace('{"lat","lon"}' or '') (0.6.3)
 //   CorduroyApp.bookmark(): string         optional: bookmark now, {"id","t"} or "" (bookmarks.ts)
 //   CorduroyApp.keepScreenOn(on)           optional: "true" while a replay, the highlights or the TV view plays (awake.ts)
 // The app calls `window.Corduroy.onTrackerState(json)` whenever the state
@@ -85,6 +86,7 @@ interface NativeApp {
   deviceName?(): string;
   share?(text: string): void;
   keepScreenOn?(on: string): void;
+  askPlace?(): void;
   changeServer?(): void;
   allowPhotos?(): void;
   shareLog?(): void;
@@ -109,6 +111,23 @@ function native(): NativeApp | null {
 /** Running inside the Android or iPhone app (it records; the browser only watches). */
 export function inApp(): boolean {
   return !!native();
+}
+
+/** Where the phone is, as the app knows it; null in a browser, in an older app, or when it can't tell. */
+export function appPlace(): Promise<{ lon: number; lat: number } | null> {
+  const app = native();
+  const c = (window as unknown as { Corduroy?: { onPlace?: (json: string) => void } }).Corduroy;
+  if (!app?.askPlace || !c) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    setTimeout(() => resolve(null), 15_000);
+    c.onPlace = (json) => {
+      try {
+        const p = JSON.parse(json) as { lat?: unknown; lon?: unknown };
+        resolve(typeof p.lat === 'number' && typeof p.lon === 'number' ? { lat: p.lat, lon: p.lon } : null);
+      } catch { resolve(null); }
+    };
+    app.askPlace!();
+  });
 }
 
 const PHASES: TrackerPhase[] = ['idle', 'waiting', 'recording', 'paused', 'stopped'];

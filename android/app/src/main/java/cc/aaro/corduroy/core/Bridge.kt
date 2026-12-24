@@ -27,6 +27,14 @@ object Bridge {
     /** Text for the share sheet: something to share, and not a book. */
     fun text(s: String?, max: Int = 2000): String? = s?.trim()?.takeIf { it.isNotEmpty() && it.length <= max }
 
+    /** Older than this and the phone may have gone somewhere else since: better no dot than a wrong one. */
+    const val PLACE_MAX_AGE_MS = 3_600_000L
+
+    /** `Corduroy.onPlace`: where the phone is, `{"lat":..,"lon":..}`, or "" when it isn't known. */
+    fun place(lat: Double, lon: Double, ageMs: Long): String =
+        if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0 || ageMs > PLACE_MAX_AGE_MS) ""
+        else JSONObject().put("lat", lat).put("lon", lon).toString()
+
     /** Where a chat alert opens the map: a path on the server ("/..."), never another site. */
     fun path(s: String?): String? = s?.trim()?.takeIf { p ->
         p.startsWith("/") && !p.startsWith("//") && '\\' !in p && p.length <= 2048 && p.none { it.isWhitespace() || it.isISOControl() }

@@ -52,6 +52,7 @@ return `""` and the actions do nothing.
 | `deviceId()`, `deviceName()` | What the web sends to `/api/join`: the same values the tracker uses. A new id after `signOut()`. |
 | `share(text)` | The share sheet with that text. |
 | `keepScreenOn(on)` | `"true"` while a replay, the highlights or the TV view plays: the screen stays on. `"false"` after, and every new page starts off. |
+| `askPlace()` | Where the phone is, roughly, for your dot on the map of all the mountains. The answer comes as `Corduroy.onPlace(json)`: `{"lat","lon"}`, or `""` when it isn't known or is over an hour old. |
 | `bookmark()` | Bookmarks this moment (contract 0.9.13), recording or not: a `bookmark` event into the same queue as jumps and state events. Returns `{"id":"<uuid>","t":<ms>}`, or `""` when not signed in to a rider. |
 
 While recording (Riding or Paused) the ongoing notification also has a
