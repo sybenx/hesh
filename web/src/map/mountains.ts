@@ -220,9 +220,10 @@ function framed(b: Box, extra: number, maxS = Infinity): Cam {
 }
 
 function home(): Cam {
+  // Not on you alone: with no mountain in it yet, the view would zoom right in on you.
+  if (!areas.length) return cam;
   const pts = areas.map((a) => a.mid);
   if (you) pts.push(you);
-  if (!pts.length) return cam;
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   const c = framed([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], state.bigMountains ? 74 : 50, 512 * 2 ** HOME_MAX_ZOOM);
   homeS = c.s;
@@ -569,7 +570,7 @@ async function findYou() {
   you = p ? world(p.lon, p.lat) : null;
   if (shown && !leaving && !touched && !flight && !outSoon) {
     // A late answer glides, so the map never jumps under a finger.
-    if (performance.now() - t0 > 400) fly(home());
+    if (areas.length && performance.now() - t0 > 400) fly(home());
     else cam = home();
   }
   draw();

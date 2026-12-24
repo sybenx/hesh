@@ -274,11 +274,16 @@ try {
     const { ctx, page, shot } = await open();
     await page.addInitScript(() => {
       window.place = { lat: 38.57, lon: -109.55 }; window.asked = 0;
-      window.CorduroyApp = { askPlace: () => { window.asked++; setTimeout(() => window.Corduroy.onPlace(window.place ? JSON.stringify(window.place) : ''), 900); } };
+      window.CorduroyApp = { askPlace: () => { window.asked++; const wait = window.asked === 1 ? 500 : 900; setTimeout(() => window.Corduroy.onPlace(window.place ? JSON.stringify(window.place) : ''), wait); } };
       const f = CanvasRenderingContext2D.prototype.fillText;
-      CanvasRenderingContext2D.prototype.fillText = function (t, x, y, ...r) { if (t === 'You') window.youAt = [x, y, performance.now()]; return f.call(this, t, x, y, ...r); };
+      CanvasRenderingContext2D.prototype.fillText = function (t, x, y, ...r) { if (t === 'You') window.youAt = [x, y, performance.now()]; if (t === 'Park City' || t === 'Vail') (window.names ??= {})[t] = [x, y, performance.now()]; return f.call(this, t, x, y, ...r); };
     });
     await page.goto(BASE); await ready(page); await page.addStyleTag({ content: '#ui{visibility:hidden}' }); await shot('you'); // no sign-in here, so its screen would cover the picture
+    // Known before the mountains have loaded, your place alone must not take over the view.
+    // Names from the same drawing as the latest dot: whatever is on screen now.
+    const names = await page.evaluate(() => Object.fromEntries(Object.entries(window.names ?? {}).filter(([, v]) => window.youAt && Math.abs(v[2] - window.youAt[2]) < 40)));
+    const inView = (p) => !!p && p[0] > 0 && p[0] < 412 && p[1] > 64 && p[1] < 830;
+    ok(inView(names['Park City']) && inView(names.Vail), 'both mountains are on screen with you');
     const seen = () => page.evaluate(() => window.youAt && performance.now() - window.youAt[2] < 1500 ? window.youAt.slice(0, 2) : null);
     const back = () => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
     await back(); await page.waitForTimeout(1900); const one = await seen();
