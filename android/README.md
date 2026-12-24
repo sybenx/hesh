@@ -44,7 +44,7 @@ return `""` and the actions do nothing.
 | `openStatus(resortId)` | Runs and lifts for that resort. |
 | `joined(token, riderId)` | After the web's join: the app keeps the token, fetches the rider, shows Setup if needed. |
 | `signOut()` | Asks first when recording or something hasn't uploaded, then stops, forgets the group and reloads `/`. |
-| `appInfo()` | `{v:1, version_name, version_code, update_line, update_needs_tap, photos_allowed, cell_upload, server, unsent_points, set_aside_points}`. |
+| `appInfo()` | `{v:1, version_name, version_code, update_line, update_needs_tap, photos_allowed, cell_upload, pick_many, server, unsent_points, set_aside_points}`. |
 | `setCellUpload(on)` | Photo and video originals over cell too. Takes `true`/`false`. |
 | `allowPhotos()` | The photos question (or the app's settings when blocked). |
 | `shareLog()` | The debug log in the share sheet. |

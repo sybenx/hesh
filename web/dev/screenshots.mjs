@@ -158,6 +158,7 @@ try {
       await page.waitForTimeout(500);
       ok(/, \d+:\d+/.test(await page.locator('.viewer-who small').innerText()), "an older trip's photo says its day");
       await shot('photos-open', 600);
+      ok(/ of 5$/.test(await page.locator('.viewer-count').innerText()), 'and steps through its own trip, as many as Save all says');
       await page.keyboard.press('Escape');
       await page.waitForTimeout(300);
       ok(await page.locator('.ph-page').count() === 1 && Math.abs(await page.locator('.en-scroll').evaluate((e) => e.scrollTop) - y) < 2, 'closing a photo goes back to the same place in Photos');

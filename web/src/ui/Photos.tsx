@@ -59,7 +59,6 @@ export function Photos() {
   const trips = (waiting >= 0 ? s.trips.slice(0, waiting) : s.trips)
     .flatMap((t) => { const g = got.get(t.id); return g?.list.length ? [{ t, ...g }] : []; });
   const failed = s.trips.some((t) => got.get(t.id) === null);
-  const all = trips.flatMap((x) => x.list);
   return (
     <section class="en-overlay" role="dialog" aria-label="Photos">
       <div class="en-scroll">
@@ -80,15 +79,15 @@ export function Photos() {
                 {byDay(list, t.resort.timezone).map(([d, items]) => (
                   <div key={d}>
                     <h3>{dayName(d, today, 'long')}</h3>
-                    <MediaTiles list={items} open={(id) => openMediaList(all, id)} />
+                    <MediaTiles list={items} open={(id) => openMediaList(list, id)} />
                   </div>
                 ))}
               </section>
             );
           })}
-          {failed ? <p class="en-text" role="status">{all.length ? "Some photos didn't load." : "The photos didn't load."} Check your connection and open this again.</p>
+          {failed ? <p class="en-text" role="status">{trips.length ? "Some photos didn't load." : "The photos didn't load."} Check your connection and open this again.</p>
             : loading ? <p class="en-text" role="status">Loading</p>
-            : !all.length && <p class="en-text">No photos yet.</p>}
+            : !trips.length && <p class="en-text">No photos yet.</p>}
         </div>
       </div>
     </section>

@@ -68,7 +68,7 @@ function clampZoom(z: Zoom, frame: HTMLElement | null, m: Media): Zoom {
 /** Opened from a rider's card: their whole trip's photos, not the shown day's. */
 let fromList: Media[] | null = null;
 
-/** Open the viewer on `id`, stepping through `list` (a rider's trip, RiderPhotos.tsx, or everyone's, Photos.tsx). */
+/** Open the viewer on `id`, stepping through `list` (a trip's, one rider's or everyone's: RiderPhotos.tsx, Photos.tsx). */
 export function openMediaList(list: Media[], id: string) {
   fromList = list;
   update({ viewer: id });
