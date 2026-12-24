@@ -1,6 +1,6 @@
 // Map buttons down the right edge: the map menu (Map look), and the compass
 // only while the map is turned; then Follow me (or Show everyone), Keep
-// skiers in view and Chat with how many messages are new, always in the same
+// skiers in view, Photos (Photos.tsx) and Chat with how many messages are new, always in the same
 // place; Bookmark under them while your dot is live on the map. Show every
 // run is in the map menu. Nothing here goes in the bottom card: that is the
 // timeline and the rider strip (BottomCard.tsx).
@@ -14,7 +14,7 @@ import { isLive, state, update } from '../store';
 import { unreadCount } from './Chat';
 import { onRoad } from '../map/roads';
 import { useStore } from './common';
-import { IconBookmark, IconChat, IconCompass, IconFollow, IconMountain, IconPeople } from './icons';
+import { IconBookmark, IconChat, IconCompass, IconFollow, IconMountain, IconPeople, IconPhotos } from './icons';
 
 /** Everyone in view (or the whole mountain when nobody is out). */
 export function showEveryone() {
@@ -114,6 +114,7 @@ export function Controls() {
             <button class={`ctl${s.autoCamera ? ' on' : ''}`} aria-label="Keep skiers in view" aria-pressed={s.autoCamera}
               onClick={() => setAutoCamera(!s.autoCamera)}><IconPeople /></button>
           )}
+          <button class="ctl" aria-label="Photos" onClick={() => update({ panel: 'photos' })}><IconPhotos /></button>
           <button class="ctl" aria-label={unread ? `Chat, ${unread} new` : 'Chat'}
             onClick={() => update({ panel: 'chat', selected: null })}>
             <IconChat />

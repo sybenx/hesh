@@ -70,6 +70,8 @@ object Bridge {
         put("photos_allowed", photosAllowed)
         put("cell_upload", cellUpload)
         put("auto_track", autoTrack)
+        // The file picker takes several photos and videos at once (the page asks for one from an app that doesn't say).
+        put("pick_many", true)
         put("server", server)
         put("unsent_points", unsentPoints.coerceAtLeast(0))
         put("set_aside_points", setAsidePoints.coerceAtLeast(0))

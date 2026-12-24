@@ -35,6 +35,7 @@ export const IconBattery = (p: { pct: number; size?: number }) => {
   );
 };
 export const IconChat = (p: { size?: number }) => <S {...p} d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A1.5 1.5 0 0 1 4 14.5Z" />;
+export const IconPhotos = (p: { size?: number }) => <S {...p} d="M6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-11A2.5 2.5 0 0 1 6.5 4Z M9 10.500a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3Z M4.500 18l5-5 3 3 3-3.500 4.500 4.500" />;
 export const IconDownload = (p: { size?: number }) => <S {...p} d="M12 4v11M7 10.5l5 5 5-5M5 20h14" />;
 export const IconChevron = (p: { size?: number; dir?: 'down' | 'left' | 'right' | 'up' }) => (
   <S size={p.size} d={{ down: 'M6 9l6 6 6-6', up: 'M6 15l6-6 6 6', left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6' }[p.dir ?? 'down']} />

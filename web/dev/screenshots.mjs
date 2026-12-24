@@ -139,6 +139,40 @@ try {
       await tapChip(page, 'Ava');
       await shot('stale', 1500);
     });
+    // Photos: everyone's, every trip, from the button over Chat.
+    await session('phone', PHONE, '/#token=dev-token', async (page, shot) => {
+      const order = await page.locator('.controls .ctl').evaluateAll((e) => e.map((x) => x.getAttribute('aria-label')));
+      ok(order[order.findIndex((x) => /^Chat/.test(x)) - 1] === 'Photos', 'Photos sits just over Chat');
+      await page.locator('.ctl[aria-label="Photos"]').click();
+      await page.locator('.ph-trip').nth(1).waitFor({ timeout: 15_000 });
+      ok(JSON.stringify(await page.locator('.ph-trip h2').allInnerTexts()) === '["Juniper Ridge","Cedar Basin"]', 'every trip, newest first');
+      ok((await page.locator('.ph-trip').first().locator('h3').allInnerTexts()).join() === 'Today,Yesterday', 'by day, newest first');
+      const n = await page.locator('.ph-trip').first().locator('li').count();
+      const save = page.locator('.ph-trip').first().locator('.save-all');
+      ok(await save.innerText().then((t) => t.trim()) === `Save all ${n}` && !/rider=|days/.test(await save.getAttribute('href')), "Save all is the whole trip's, everyone's");
+      await shot('photos', 600);
+      const old = page.locator('.ph-trip').nth(1).locator('li button').first();
+      await old.scrollIntoViewIfNeeded();
+      const y = await page.locator('.en-scroll').evaluate((e) => e.scrollTop);
+      await old.click();
+      await page.waitForTimeout(500);
+      ok(/, \d+:\d+/.test(await page.locator('.viewer-who small').innerText()), "an older trip's photo says its day");
+      await shot('photos-open', 600);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(300);
+      ok(await page.locator('.ph-page').count() === 1 && Math.abs(await page.locator('.en-scroll').evaluate((e) => e.scrollTop) - y) < 2, 'closing a photo goes back to the same place in Photos');
+      await page.evaluate(() => { window.Corduroy.back(); });
+      await page.waitForTimeout(300);
+      ok(await page.locator('.ph-page').count() === 0, 'Back closes Photos');
+      await page.locator('.en-me').click();
+      ok(await page.locator('.yb-save, .am-block').count() === 0, 'Your day has no Add or Save');
+    });
+    // Someone just watching: the photos, and nothing to add.
+    await session('phone', PHONE, '/', async (page) => {
+      await page.locator('.ctl[aria-label="Photos"]').click();
+      await page.locator('.ph-trip').first().waitFor({ timeout: 15_000 });
+      ok(await page.locator('.ph-add').count() === 0 && await page.locator('.save-all').count() > 0, 'watching: Save all, no Add');
+    });
     // A rider's photos from the whole trip: the first row peeks under the buttons, pull up for all.
     await session('phone', PHONE, '/', async (page, shot) => {
       await tapChip(page, 'Theo');

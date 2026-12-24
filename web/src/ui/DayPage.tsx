@@ -15,8 +15,8 @@ import type { components } from '../generated/api';
 import { serverNow, state, update } from '../store';
 import { dayName, localDate } from '../time';
 import { Avatar, useEscape, useStore } from './common';
-import { fmt, mediaWords } from './format';
-import { IcBack, IcChevronDown, IcDownload, IcShare, shareText, watchLink } from './entryParts';
+import { fmt } from './format';
+import { IcBack, IcChevronDown, IcShare, shareText, watchLink } from './entryParts';
 import { IconSliders } from './icons';
 import { compareFor, rankingFor } from './compareData';
 import { bestBits } from './bestBits';
@@ -27,7 +27,6 @@ import { momentMarks } from './MomentCard';
 import { Bookmarks, fromLastSeen, Recording, useTracker } from './You';
 import { inApp } from './entryBridge';
 import { liftsOf } from '../dayline';
-import { AddMediaButton } from './AddMedia';
 import { LevelPicker, OnTheTv, SomethingNewButton } from './TvBits';
 import './entry.css';
 
@@ -145,14 +144,6 @@ function TheGroup({ here }: { here: 'you' | 'summary' }) {
   );
 }
 
-/** Save the shown day's photos and videos (everyone's), when there are any. */
-function SavePhotos() {
-  useStore();
-  const { n, zip, words } = mediaWords();
-  if (!zip || !n) return null;
-  return <a class="en-mid yb-save" href={zip} download><IcDownload size={18} />Save {words}</a>;
-}
-
 /** The day page, for whichever of the three panels is open. */
 export function DayPage() {
   const s = useStore();
@@ -218,8 +209,6 @@ export function DayPage() {
           <DayStrip only={id} />
           {(runs || rides.length > 0) && <Elevation id={id!} color={r!.color} />}
           {mine && <Bookmarks id={id!} />}
-          {mine && <AddMediaButton />}
-          {(mine || kind === 'summary') && <SavePhotos />}
           {runs && <Runs id={id!} />}
           {id && !runs && !rides.length && s.trip && s.date && <p class="en-text">{mine ? 'No runs this day.' : `${r!.name} has no runs this day.`}</p>}
           {kind === 'numbers' && <SideBySide id={id!} name={r!.name} />}

@@ -1,7 +1,6 @@
 // The picker under the resort name: every trip (newest first) with its ride
 // days, any resort, any day. The shown trip is open; older trips fold to
-// "3 days" until tapped. The shown day offers its summary and its photos and
-// videos as one download. Mountains with no trip yet are at the end, to look
+// "3 days" until tapped. The shown day offers its summary. Mountains with no trip yet are at the end, to look
 // around.
 import { useEffect, useState } from 'preact/hooks';
 import type { Trip } from '../api';
@@ -10,8 +9,7 @@ import { loadResorts, lookAround } from '../live';
 import { serverNow, update } from '../store';
 import { dayName, localDate, rangeLabel } from '../time';
 import { useEscape, useStore } from './common';
-import { mediaWords } from './format';
-import { IcDownload, IcStats } from './entryParts';
+import { IcStats } from './entryParts';
 import './entry.css';
 
 const todayFor = (t: Trip) => localDate(serverNow(), t.resort.timezone);
@@ -44,8 +42,6 @@ export function DayPicker() {
           const shown = t.id === s.trip?.id;
           const isOpen = shown || t.status === 'current' || unfolded.has(t.id);
           const days = [...(shown ? s.days : t.days)].reverse();
-          // The shown day's download, counted as everywhere else.
-          const { n: count, zip, words } = mediaWords();
           return (
             <section key={t.id} class="en-trip" aria-label={t.resort.name}>
               <div class="en-trip-head"><b>{t.resort.name}</b><small>{rangeLabel(t.start_date, t.end_date, today)}</small></div>
@@ -72,12 +68,6 @@ export function DayPicker() {
                   <button type="button" class="en-day-action" onClick={() => update({ panel: s.me ? 'you' : 'summary' })}>
                     <IcStats size={18} />{s.me ? 'Your day' : 'Day summary'}
                   </button>
-                  {zip && count > 0 && (
-                    <a class="en-day-action" href={zip} download>
-                      <IcDownload size={18} />
-                      Save {words}
-                    </a>
-                  )}
                 </div>
               )}
             </section>

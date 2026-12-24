@@ -1,41 +1,50 @@
-// Adding photos and videos by hand. AddMediaButton sits on Your day, with
-// what's on its way under it; AddMedia is the page after picking: each one's
+// Adding photos and videos by hand. AddMediaButton sits at the top of Photos,
+// with what's on its way under it (AddProgress); AddMedia is the page after picking: each one's
 // picture and when it was taken, to check, and Add.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { addPicked, canAddMedia, clearPicks, onTrack, pickFiles, picks, rideDays, removeUnfinished, trackTimes, unfinished, type Pick } from '../addMedia';
-import { appPlatform } from '../nativeApp';
+import { appInfo, appPlatform } from '../nativeApp';
 import { serverNow, update } from '../store';
 import { dayName, dtf, localDate, zonedMs } from '../time';
 import { useEscape, useStore } from './common';
-import { IcBack, IcCamera } from './entryParts';
+import { IcBack, IcPlus } from './entryParts';
 
 export function AddMediaButton() {
-  const s = useStore();
+  useStore();
   const input = useRef<HTMLInputElement>(null);
   const [opening, setOpening] = useState(false);
-  const block = useRef<HTMLDivElement>(null);
-  // Back from adding: what's on its way is further down the page, so go there.
-  useEffect(() => { if (s.adding) block.current?.scrollIntoView({ block: 'center' }); }, []);
   if (!canAddMedia()) return null;
-  // The Android app's picker takes one kind and one file at a time; asked for anything, it offers both kinds.
+  // The Android app's picker takes one kind; asked for anything, it offers both. Before 0.6.4 it also took one file at a time.
   const android = appPlatform() === 'android';
-  const a = s.adding;
-  const cut = unfinished();
-  const pct = a?.part != null ? `${Math.floor(a.part * 100)}%` : '';
-  const what = a ? (a.of > 1 ? `Adding ${a.n} of ${a.of}` : `Adding your ${a.kind}`) : '';
-  const one = cut.length === 1;
+  const many = !android || appInfo()?.pick_many === true;
   return (
-    <div class="am-block" ref={block}>
-      <button type="button" class="en-mid yb-save" disabled={opening} onClick={() => input.current?.click()}>
-        <IcCamera size={19} />{opening ? 'Opening…' : 'Add photos or videos'}
+    <>
+      <button type="button" class="en-mid primary ph-add" disabled={opening} onClick={() => input.current?.click()}>
+        <IcPlus size={18} />{opening ? 'Opening' : 'Add'}
       </button>
-      <input ref={input} type="file" accept={android ? '*/*' : 'image/*,video/*'} multiple={!android} hidden onChange={(e) => {
+      <input ref={input} type="file" accept={android ? '*/*' : 'image/*,video/*'} multiple={many} hidden onChange={(e) => {
         const el = e.currentTarget as HTMLInputElement;
         const files = [...(el.files ?? [])];
         el.value = '';
         setOpening(true);
         void pickFiles(files).finally(() => setOpening(false));
       }} />
+    </>
+  );
+}
+
+/** What's on its way, and what was cut off. */
+export function AddProgress() {
+  const s = useStore();
+  if (!canAddMedia()) return null;
+  const a = s.adding;
+  const cut = unfinished();
+  if (!a && !cut.length) return null;
+  const pct = a?.part != null ? `${Math.floor(a.part * 100)}%` : '';
+  const what = a ? (a.of > 1 ? `Adding ${a.n} of ${a.of}` : `Adding your ${a.kind}`) : '';
+  const one = cut.length === 1;
+  return (
+    <div class="am-block">
       {a && (
         <div class="am-going" role="status">
           <div class="am-line"><span>{a.waiting ? 'Waiting for a connection' : what}</span><span class="am-pct">{pct}</span></div>
@@ -118,7 +127,7 @@ export function AddMedia() {
   const s = useStore();
   const [, redraw] = useState(0);
   const open = s.panel === 'add-media' && picks.length > 0;
-  const close = () => { clearPicks(); update({ panel: 'you' }); };
+  const close = () => { clearPicks(); update({ panel: 'photos' }); };
   useEscape(close, open);
   if (!open) return null;
   const ready = picks.every((p) => p.t !== null && p.t <= serverNow());
@@ -131,13 +140,13 @@ export function AddMedia() {
     <section class="en-overlay" role="dialog" aria-label={title}>
       <div class="en-scroll">
         <div class="en-body top you">
-          <div class="en-you-top"><button type="button" class="en-back" onClick={close}><IcBack />Your day</button></div>
+          <div class="en-you-top"><button type="button" class="en-back" onClick={close}><IcBack />Photos</button></div>
           <h1 class="en-display am-title">{title}</h1>
           {picks.map((p) => <Item key={p.key} p={p} onChange={() => redraw((n) => n + 1)} />)}
         </div>
       </div>
       <div class="am-foot">
-        <button type="button" class="en-big primary" disabled={!ready || !fresh} onClick={() => { addPicked(); update({ panel: 'you' }); }}>Add</button>
+        <button type="button" class="en-big primary" disabled={!ready || !fresh} onClick={() => { addPicked(); update({ panel: 'photos' }); }}>Add</button>
       </div>
     </section>
   );

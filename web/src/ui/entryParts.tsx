@@ -20,6 +20,7 @@ export const IcNext = (p: P) => <I size={18} {...p} d="M9 6l6 6-6 6" />;
 export const IcShare = (p: P) => <I size={18} {...p} d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" />;
 export const IcMore = (p: P) => <I size={20} {...p} d="M5 12h.01M12 12h.01M19 12h.01" />;
 export const IcDownload = (p: P) => <I size={19} {...p} d="M12 4v11M7 10.5l5 5 5-5M5 20h14" />;
+export const IcPlus = (p: P) => <I size={19} {...p} d="M12 5v14M5 12h14" />;
 export const IcCamera = (p: P) => <I size={22} {...p} d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z M12 16a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z" />;
 export const IcPeople = (p: P) => <I size={19} {...p} d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5 M16 4.3a3.5 3.5 0 0 1 0 6.4 M18 14.8c2 .8 3.2 2.6 3.5 5.2" />;
 export const IcPin = (p: P) => <I size={19} {...p} d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" />;

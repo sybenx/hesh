@@ -28,8 +28,24 @@ export function useRiderPhotos(id: string | null): RiderPhotos | null {
   return got?.key === key ? got.v : null;
 }
 
-export function SaveAll({ zip }: { zip: string }) {
-  return <a class="btn save-all" href={zip} download><IconDownload size={18} /> Save all</a>;
+export function SaveAll({ zip, label = 'Save all' }: { zip: string; label?: string }) {
+  return <a class="btn save-all" href={zip} download><IconDownload size={18} /> {label}</a>;
+}
+
+/** Square pictures, three across; a tap opens one full screen. */
+export function MediaTiles({ list, open }: { list: Media[]; open: (id: string) => void }) {
+  return (
+    <ul class="rider-photos" aria-label="Photos and videos">
+      {list.map((m) => (
+        <li key={m.id}>
+          <button type="button" aria-label={m.kind === 'video' ? 'Video' : 'Photo'} onClick={() => open(m.id)}>
+            <img src={m.preview_url ?? undefined} alt="" loading="lazy" draggable={false} />
+            {m.kind === 'video' && <span class="rp-play" aria-hidden="true"><IconPlay /></span>}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export function PhotoGrid({ list }: { list: Media[] }) {
@@ -38,16 +54,7 @@ export function PhotoGrid({ list }: { list: Media[] }) {
   return (
     <>
     <h3 class="label rp-head">{what} · {list.length}</h3>
-    <ul class="rider-photos" aria-label="Photos and videos">
-      {list.map((m) => (
-        <li key={m.id}>
-          <button type="button" aria-label={m.kind === 'video' ? 'Video' : 'Photo'} onClick={() => openMediaList(list, m.id)}>
-            <img src={m.preview_url ?? undefined} alt="" loading="lazy" draggable={false} />
-            {m.kind === 'video' && <span class="rp-play" aria-hidden="true"><IconPlay /></span>}
-          </button>
-        </li>
-      ))}
-    </ul>
+    <MediaTiles list={list} open={(id) => openMediaList(list, id)} />
     </>
   );
 }

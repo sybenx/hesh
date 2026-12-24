@@ -78,6 +78,7 @@ class BridgeTest {
         assertEquals(12, o.getInt("unsent_points"))
         assertEquals(0, o.getInt("set_aside_points"))
 
+        assertEquals(true, o.getBoolean("pick_many"))
         val unknown = Bridge.appInfo("0.4.0", 12, UpdateRules.Status.UNKNOWN, null, false, true, "s", 0, 0)
         assertTrue("nothing known yet", unknown.isNull("update_line"))
         assertFalse(unknown.getBoolean("update_needs_tap"))

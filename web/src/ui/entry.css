@@ -385,7 +385,6 @@ button.en-group-who { background: none; border: 0; padding: 0; font: inherit; co
 .yb-what small { font-size: var(--fs-secondary); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .yb-play { display: inline-flex; align-items: center; gap: 6px; }
 .yb-play svg { width: 12px; height: 12px; }
-.yb-save { flex: none; height: 46px; justify-content: center; text-decoration: none; color: var(--text); }
 .en-settings-title { margin: 4px 0 6px; }
 
 /* ------------------------------------------------------------ Group settings */
@@ -416,6 +415,16 @@ button.en-group-who { background: none; border: 0; padding: 0; font: inherit; co
 .tvb-tv { display: flex; flex-direction: column; gap: 6px; }
 
 /* ------------------------------------------------------------ adding photos and videos */
+/* Photos: everyone's, by trip and day */
+.ph-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ph-head .en-display { margin: 0; }
+.ph-add { flex: none; padding: 0 18px 0 14px; }
+.ph-trip + .ph-trip { margin-top: 12px; }
+.ph-trip-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ph-trip-head h2 { margin: 0; font-size: var(--fs-sheet-title); line-height: var(--lh-sheet-title); font-weight: 700; letter-spacing: -0.01em; }
+.ph-trip-head small { display: block; font-size: var(--fs-secondary); color: var(--muted); }
+.ph-trip-head .save-all { background: var(--press); }
+.ph-trip h3 { margin: 14px 0 0; font-size: var(--fs-secondary); line-height: var(--lh-secondary); font-weight: 600; color: var(--body-ink); }
 .am-block { display: flex; flex-direction: column; gap: 12px; }
 .am-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--fs-body); line-height: 1.4; }
 .am-pct { font-variant-numeric: tabular-nums; color: var(--muted); }

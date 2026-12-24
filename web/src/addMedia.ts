@@ -1,4 +1,4 @@
-// Photos and videos a rider adds by hand from Your day: a video from another
+// Photos and videos a rider adds by hand from Photos: a video from another
 // camera, say, which the phone apps leave alone. Picking reads what each
 // file says about when it was filmed and settles on the time that fits the
 // rider's day; adding sends a still first (it's on the map right away), then
@@ -191,7 +191,7 @@ const isMedia = (f: File) => /^(image|video)\//.test(f.type) || (!f.type && /\.(
 
 // ---------------------------------------------------------------- sending
 
-/** What is on its way, for Your day. */
+/** What is on its way, for Photos. */
 export interface Adding { n: number; of: number; kind: 'photo' | 'video'; /** 0 to 1; null while the file is being read. */ part: number | null; waiting: boolean }
 
 const sending = new Set<string>();

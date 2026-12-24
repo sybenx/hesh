@@ -146,7 +146,7 @@ Pages:
   time and "Now" under it; then the rider strip, every time, live or looking
   back, signed in or watching. Nothing else goes in it: Chat (with how many
   are new) and Keep skiers in view are map buttons on the right, Your day is
-  your picture in the top bar (Save photos is in it), Show all of the day's
+  your picture in the top bar, Show all of the day's
   tracks is in the map menu. Live, only the slider's knob can be grabbed.
   Sliding it only moves the time (the card keeps its size); a tap opens the
   history over it: a fine slider covering one
@@ -168,10 +168,14 @@ Pages:
 - **Chat**: floating panel. Reading needs nothing; writing needs a token.
   Messages are posted with a client id and shown at once, confirmed when the
   server answers, with a retry if it fails.
-- **Photos and videos**: pins with thumbnails. The viewer plays video with
+- **Photos and videos**: the Photos button over Chat (always there, on the
+  map of all the mountains too) opens everyone's photos from every trip, newest
+  first and by day (`src/ui/Photos.tsx`): Add at the top, Save all for each
+  trip. It took the place of Add and Save on Your day and Save in the day
+  picker. On the map: pins with thumbnails. The viewer plays video with
   `playsinline` and `preload="metadata"` straight from `original_url` (the
   server answers Range requests, which iPhone needs). Save uses the server's
-  URL plus `download=1`; the whole day uses `media_zip_url`. Media URLs are
+  URL plus `download=1`; a trip's Save all uses the trip's `zip_url`. Media URLs are
   never built here.
 - **Watching** needs nothing: a shared link opens the live map with no join
   prompt. The top bar ends, for a watcher, with a More menu: Sign in with
@@ -368,7 +372,7 @@ What the page relies on from the app:
 - A file chooser (`WebChromeClient.onShowFileChooser`) for the picture and
   watch-file pickers. The picture input is `accept="image/*"`, so the chooser
   can offer the camera.
-- A `DownloadListener` for Save, Save the whole day and `/corduroy.apk` links
+- A `DownloadListener` for Save, Save all and `/corduroy.apk` links
   (they are plain links; `download=1` makes the server send them as files).
 - Fragment `#token=` or `window.Corduroy.setToken(...)` for the token (above).
 - Optional `window.CorduroyApp.openStatus(resortId)`: "Runs and lifts" calls

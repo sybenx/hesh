@@ -73,6 +73,8 @@ export interface AppInfo {
   cell_upload?: boolean;
   /** Recording starts by itself on reaching a mountain (contract 0.8.6). Absent in older apps. */
   auto_track?: boolean;
+  /** Its file picker takes several photos and videos at once (0.6.4). Absent in older apps. */
+  pick_many?: boolean;
   server?: string;
   unsent_points?: number;
   set_aside_points?: number;

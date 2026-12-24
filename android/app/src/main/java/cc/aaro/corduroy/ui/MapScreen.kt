@@ -146,7 +146,7 @@ fun MapScreen(onOpenSetup: (SetupRequest) -> Unit, onOpenStatus: (String) -> Uni
     val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val callback = pendingFiles[0] ?: return@rememberLauncherForActivityResult
         pendingFiles[0] = null
-        var uris = WebChromeClient.FileChooserParams.parseResult(res.resultCode, res.data)
+        var uris = pickedFiles(res.resultCode, res.data)
         if (uris == null && res.resultCode == Activity.RESULT_OK) uris = captured[0]?.let { arrayOf(it) }
         callback.onReceiveValue(uris)
     }
@@ -746,6 +746,13 @@ fun startTracker(context: Context, anyway: Boolean) {
     StatusHub.message.value = null
     runCatching { TrackerService.send(context, if (anyway) TrackerService.ACTION_START_ANYWAY else TrackerService.ACTION_START) }
         .onFailure { DebugLog.log("Start didn't reach the tracker: ${it.javaClass.simpleName} ${it.message}") }
+}
+
+/** What was picked: every file when several were (parseResult alone gives only one), else the one. */
+private fun pickedFiles(resultCode: Int, data: Intent?): Array<Uri>? {
+    val clip = data?.clipData
+    if (resultCode != Activity.RESULT_OK || clip == null || clip.itemCount == 0) return WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+    return (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }.distinct().toTypedArray().takeIf { it.isNotEmpty() }
 }
 
 /**

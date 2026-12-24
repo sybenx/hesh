@@ -32,7 +32,9 @@ export type Panel = null | 'chat' | 'menu' | 'status' | 'trail' | 'stop' | 'spot
   // You's settings (the gear in You), and Play on a TV's two choices
   | 'settings' | 'tv-pick'
   // looking over picked photos and videos before adding them (ui/AddMedia.tsx)
-  | 'add-media';
+  | 'add-media'
+  // everyone's photos and videos from every trip (ui/Photos.tsx)
+  | 'photos';
 
 /** A run or lift tapped on the map (TrailCard). */
 export interface TrailPick {
@@ -96,7 +98,6 @@ export interface State {
   segments: Map<string, Segment[]>;
   events: Map<string, Event[]>;
   media: Map<string, Media>;
-  mediaZipUrl: string | null;
   /**
    * The shown day's moments (contract 0.9.8), in time order: the whole day,
    * from the day and the live stream. Each has `t` (the instant), `start` and
@@ -204,7 +205,6 @@ export const state: State = {
   segments: new Map(),
   events: new Map(),
   media: new Map(),
-  mediaZipUrl: null,
   moments: [],
   notes: [],
   momentCard: null,

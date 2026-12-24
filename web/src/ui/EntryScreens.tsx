@@ -1,10 +1,11 @@
 // Every entry screen that sits over the map, mounted once by App.tsx. Each
 // shows itself when state.panel names it:
 //   'join'       JoinOverlay (group code, then name, color and picture)
-//   'you'        DayPage, your day (recording, bookmarks, photos, numbers)
+//   'you'        DayPage, your day (recording, bookmarks, numbers)
 //   'numbers'    DayPage, another rider's day (their card, The group)
 //   'summary'    DayPage, the group's day for someone watching (the day picker)
-//   'add-media'  AddMedia (photos and videos picked on your day)
+//   'photos'     Photos (everyone's, every trip: Add, and Save all for a trip)
+//   'add-media'  AddMedia (photos and videos picked on Photos)
 //   'settings'   Settings (the gear on your day)
 //   'garmin'     Garmin (from Settings)
 //   'invite'     Invite (Share the mountain)
@@ -23,6 +24,7 @@ import { Garmin } from './Garmin';
 import { Invite } from './Invite';
 import { JoinOverlay } from './JoinFlow';
 import { LinkSheet, ScanSheet } from './ScanSignIn';
+import { Photos } from './Photos';
 import { WatchMenu } from './WatchMenu';
 import { Settings } from './You';
 import './entry.css';
@@ -34,6 +36,7 @@ export function EntryScreens() {
       <WatchMenu />
       <Invite />
       <DayPage />
+      <Photos />
       <AddMedia />
       <Settings />
       <Garmin />

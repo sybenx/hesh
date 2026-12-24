@@ -220,14 +220,3 @@ export function onColor(hex: string): string {
 export function shownMedia() {
   return [...state.media.values()].filter((m) => m.preview_url).sort((a, b) => a.taken_at - b.taken_at);
 }
-
-/** "6 photos", "the video", "5 photos and videos": what Save would save. */
-export function mediaWords(): { n: number; zip: string | null; words: string } {
-  const list = shownMedia();
-  const videos = list.filter((m) => m.kind === 'video').length;
-  const n = list.length;
-  const words = videos === 0 ? (n === 1 ? 'the photo' : `${n} photos`)
-    : videos === n ? (n === 1 ? 'the video' : `${n} videos`)
-    : `${n} photos and videos`;
-  return { n, zip: state.mediaZipUrl, words };
-}

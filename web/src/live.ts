@@ -156,7 +156,7 @@ function leaveTrip() {
   state.trip = null;
   state.tracks.clear(); state.segments.clear(); state.events.clear(); state.media.clear(); state.stats.clear(); state.moments = []; state.notes = []; state.momentCard = null;
   state.tracksRev++;
-  update({ date: null, days: [], viewTime: null, selected: null, following: false, followAuto: false, followIds: [], mediaZipUrl: null, dayLoading: false, phase: state.trips.length ? 'ready' : 'no-trip' });
+  update({ date: null, days: [], viewTime: null, selected: null, following: false, followAuto: false, followIds: [], dayLoading: false, phase: state.trips.length ? 'ready' : 'no-trip' });
 }
 
 /** With trips around: leave the trip and look at any resort's map (say, Vail). */
@@ -316,7 +316,6 @@ function applyDay(d: Day, full: boolean) {
   if (d.notes) state.notes = [...d.notes].sort((a, b) => a.t - b.t);
   else if (full) state.notes = [];
   addMessages(d.messages);
-  state.mediaZipUrl = d.media_zip_url;
   if (d.last_seen) {
     for (const ls of d.last_seen) {
       const cur = state.lastSeen.get(ls.rider_id);
@@ -355,7 +354,6 @@ export async function showDay(date: string, loaded?: Day) {
   state.moments = [];
   state.notes = [];
   state.momentCard = null;
-  state.mediaZipUrl = null;
   state.tracksRev++;
   if (date < trip.start_date || date > trip.end_date) {
     update({ dayLoading: false });

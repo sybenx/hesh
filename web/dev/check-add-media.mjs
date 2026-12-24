@@ -54,7 +54,7 @@ try {
   const trips = (await (await fetch(`${BASE}/api/trips`)).json()).trips;
   const trip = trips.at(-1), tz = trip.resort.timezone, date = trip.days.at(-1);
   const day = async () => (await (await fetch(`${BASE}/api/trips/${trip.id}/days/${date}`)).json());
-  // Wait for the day's runs: until they're worked out, Your day is short and grows later.
+  // Wait for the day's runs to be worked out.
   for (let i = 0; i < 90 && !((await day()).stats[0]?.run_count > 0); i++) await new Promise((r) => setTimeout(r, 1000));
   const d0 = await day();
   const track = d0.tracks[0].t, sam = d0.tracks[0].rider_id;
@@ -90,11 +90,11 @@ try {
     await page.goto(url);
   };
   const shot = async (n) => { await page.waitForTimeout(500); await page.screenshot({ path: join(OUT, `${n}.png`) }); };
-  const openDay = async () => {
-    await page.locator('.en-me').click({ timeout: 20_000 });
-    await page.locator('.am-block').scrollIntoViewIfNeeded({ timeout: 20_000 });
+  const openPhotos = async () => {
+    await page.locator('.ctl[aria-label="Photos"]').click({ timeout: 20_000 });
+    await page.locator('.ph-add').waitFor({ timeout: 20_000 });
   };
-  const pick = async (...f) => { await quiet(); await page.setInputFiles('.am-block input', f); await page.locator('.am-item').first().waitFor({ timeout: 40_000 }); };
+  const pick = async (...f) => { await quiet(); await page.setInputFiles('.ph-head input', f); await page.locator('.am-item').first().waitFor({ timeout: 40_000 }); };
   const shownTime = () => page.locator('.am-when input').first().inputValue();
   const quiet = () => page.locator('.toast').waitFor({ state: 'detached', timeout: 15_000 });
   const added = () => page.locator('.toast', { hasText: 'added' }).waitFor({ timeout: 90_000 });
@@ -102,8 +102,8 @@ try {
   const hm = (ms) => wall(ms).slice(11, 16);
 
   await open();
-  await openDay();
-  await shot('1-your-day');
+  await openPhotos();
+  await shot('1-photos');
 
   await pick(named);
   ok(await shownTime() === hm(t), `time from the file's name, on the mountain's clock (${await shownTime()})`);
@@ -129,7 +129,7 @@ try {
   ok(m.length === 1 && hm(m[0].taken_at) === hm(t + 600_000), 'a new time moves it, no second copy');
 
   await open();
-  await openDay();
+  await openPhotos();
   await pick(wallInFile, noTime);
   const times = await page.locator('.am-when input').evaluateAll((e) => e.map((x) => x.value));
   ok(times[0] === hm(t + 300_000), `the camera's own clock written as UTC is understood (${times[0]})`);
@@ -145,7 +145,7 @@ try {
 
   // Cut off partway: lose the connection, then close the page, then pick it again.
   await open();
-  await openDay();
+  await openPhotos();
   const cdp = await ctx.newCDPSession(page);
   await cdp.send('Network.enable');
   const net = (offline) => cdp.send('Network.emulateNetworkConditions', { offline, latency: 20, downloadThroughput: 5e6, uploadThroughput: 5e6 });
@@ -163,7 +163,7 @@ try {
   await page.waitForFunction((x) => parseInt(document.querySelector('.am-pct')?.textContent || '0') > x, at, { timeout: 60_000 });
   ok(true, 'carries on by itself when the connection is back');
   await open();
-  await openDay();
+  await openPhotos();
   ok(await page.locator('.am-cut').count() === 1, 'says it stopped partway');
   await shot('9-stopped-partway');
   const id = (await mine()).find((x) => !x.original_url).id;

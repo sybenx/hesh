@@ -555,6 +555,11 @@ function seedMedia() {
   add(3, START - 31 * 60_000, 'photo', 20);
 }
 seedMedia();
+if (OTHER_RESORTS.length) {
+  // The older trip's, for the Photos page.
+  const mine = MEDIA.filter((m) => m.rider_id !== undefined).slice(0, 5);
+  mine.forEach((m, k) => { const id = randomUUID(); MEDIA.push({ ...m, id, trip_id: OLD_TRIP_ID, lat: null, lon: null, taken_at: m.taken_at - (k < 2 ? 9 : 8) * 86_400_000, hue: 40 * k, preview_url: m.preview_url.replace(m.id, id), original_url: m.original_url.replace(m.id, id) }); });
+}
 const visibleMedia = (req) => MEDIA.filter((m) => m.public || riderFor(req)).map(({ hue, ...m }) => m);
 
 function photoSvg(hue, label, tall = false) {
@@ -1067,11 +1072,11 @@ const server = createServer(async (req, res) => {
       }
       return json(res, 200, day(m[2], url.searchParams.get('since'), req));
     }
-    // One rider's photos and videos for the whole trip (0.9.28).
+    // A trip's photos and videos, everyone's or one rider's (0.9.28).
     m = p.match(/^\/api\/trips\/([^/]+)\/media$/);
     if (m) {
       const who = url.searchParams.get('rider');
-      const list = visibleMedia(req).filter((x) => !who || x.rider_id === who).sort((a, b) => a.taken_at - b.taken_at);
+      const list = visibleMedia(req).filter((x) => x.trip_id === m[1] && (!who || x.rider_id === who)).sort((a, b) => a.taken_at - b.taken_at);
       const q = new URLSearchParams(who ? { rider: who } : {});
       if (list.some((x) => !x.public)) q.set('sig', 'dev');
       return json(res, 200, { media: list, zip_url: list.some((x) => x.original_url) ? `/api/trips/${m[1]}/media.zip${q.size ? `?${q}` : ''}` : null });

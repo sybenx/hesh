@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { downloadUrl, type Media } from '../api';
 import { focusOn } from '../map/map';
-import { isLive, update } from '../store';
+import { isLive, serverNow, update } from '../store';
 import { Avatar, useStore } from './common';
 import { fmt, shownMedia } from './format';
 import { IconChat, IconChevron, IconClose, IconDownload, IconPin } from './icons';
@@ -68,7 +68,7 @@ function clampZoom(z: Zoom, frame: HTMLElement | null, m: Media): Zoom {
 /** Opened from a rider's card: their whole trip's photos, not the shown day's. */
 let fromList: Media[] | null = null;
 
-/** Open the viewer on `id`, stepping through `list` (a rider's trip, RiderPhotos.tsx). */
+/** Open the viewer on `id`, stepping through `list` (a rider's trip, RiderPhotos.tsx, or everyone's, Photos.tsx). */
 export function openMediaList(list: Media[], id: string) {
   fromList = list;
   update({ viewer: id });
@@ -262,12 +262,14 @@ export function MediaViewer() {
   const r = s.riders.get(m.rider_id);
   // The run or lift they were on when they took it.
   const place = segmentAt(m.rider_id, m.taken_at, 30_000)?.name ?? null;
-  const tz = s.trip?.resort.timezone;
+  // Its own trip's clock: from Photos it can be any trip's, with none on the map.
+  const trip = s.trips.find((t) => t.id === m.trip_id) ?? s.trip;
+  const tz = trip?.resort.timezone;
   const itsDate = tz ? localDate(m.taken_at, tz) : s.date;
-  const otherDay = !!itsDate && itsDate !== s.date;
+  const otherDay = !!itsDate && (itsDate !== s.date || trip?.id !== s.trip?.id);
   const dayWord = list ? '' : s.date ? dayName(s.date, s.today, 'long').toLowerCase() : '';
   const showOnMap = () => {
-    update({ viewer: null, ...(isLive() && s.date === s.today ? {} : { viewTime: m.taken_at }) });
+    update({ viewer: null, ...(s.panel === 'photos' ? { panel: null } : {}), ...(isLive() && s.date === s.today ? {} : { viewTime: m.taken_at }) });
     if (m.lon != null && m.lat != null) focusOn(m.lon, m.lat, 15.5);
   };
 
@@ -296,7 +298,7 @@ export function MediaViewer() {
         {r && <Avatar r={r} size={34} />}
         <div class="viewer-who">
           <b>{r?.name ?? 'Someone'}</b>
-          <small>{otherDay && itsDate ? `${dayName(itsDate, s.today)}, ` : ''}{fmt.clock(m.taken_at)}{!otherDay && place ? ` · ${place}` : ''}</small>
+          <small>{otherDay && itsDate ? `${dayName(itsDate, s.today ?? localDate(serverNow(), tz ?? 'UTC'))}, ` : ''}{fmt.clock(m.taken_at)}{!otherDay && place ? ` · ${place}` : ''}</small>
         </div>
         <button class="icon-btn dark" aria-label="Close" onClick={() => update({ viewer: null })}><IconClose size={20} /></button>
       </header>
