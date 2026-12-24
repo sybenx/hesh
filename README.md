@@ -4,6 +4,8 @@ A ski tracker for a group at a resort. Everyone taps START in the morning; one
 web map shows where everybody is right now and replays any day, with photos,
 videos and chat right where they happened.
 
+Running it day to day (status, backups, putting a version live): [OPERATING.md](OPERATING.md).
+
 ## Layout
 
 | Folder | What lives there |

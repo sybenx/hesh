@@ -1,0 +1,355 @@
+#!/bin/bash
+# Runs Hesh from the Mac. ./hesh on its own lists the commands; OPERATING.md explains them.
+#
+# The server is a Dockge stack on xumbrel. ssh there can change the files but can't restart
+# anything, so a deploy or undo gets everything ready, opens Dockge for the one click, and then
+# checks that the right version came up.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+HOST=${HESH_HOST:-umbrel@xumbrel}
+BASE=${HESH_BASE:-/home/umbrel/umbrel/app-data/dockge/data}
+STACK=${HESH_STACK:-$BASE/dockge-stacks/corduroy}      # compose.yaml, src, src.prev
+DATA=${HESH_DATA:-$BASE/docker/corduroy}               # database, photos, app download, backups
+URL=${HESH_URL:-http://xumbrel:7490}
+PUBLIC=${HESH_PUBLIC:-https://ski.aaro.cc}
+DOCKGE=${HESH_DOCKGE:-http://xumbrel:5005/compose/corduroy}
+OPEN=${HESH_OPEN:-open}
+WAIT_SECONDS=${HESH_WAIT:-900}
+FIREBASE=${HESH_FIREBASE:-$HOME/corduroy-data/private/google-services.json}
+SDK=${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}
+GRADLE=android/app/build.gradle.kts
+
+die() { echo; echo "Stopped: $*" >&2; exit 1; }
+ask() { local a; printf '%s [y/N] ' "$1"; read -r a || a=; [[ $a == [yY]* ]] || { echo "Nothing changed."; exit 0; }; }
+
+# Runs the script on stdin on xumbrel, with the two folders and any arguments set.
+remote() {
+  local args; args=$(printf '%q ' "$STACK" "$DATA" "$@")
+  { echo 'set -euo pipefail; S=$1; D=$2; shift 2'; cat; } |
+    ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "bash -s -- $args"
+}
+
+# ---- What's on xumbrel ----
+
+# Sets LIVE (version in compose.yaml), PREV, WAIT_* (a deploy or undo not finished), RESTARTED.
+read_server() {
+  local out
+  out=$(remote <<'R'
+tag() { sed -nE 's/^ *image: corduroy-server:([^ ]+).*/\1/p' "$1" 2>/dev/null | head -1; }
+echo "LIVE=$(tag "$S/compose.yaml")"
+echo "PREV=$(tag "$S/compose.yaml.prev")"
+echo "WAIT_KIND= WAIT_FROM= WAIT_SINCE=0"
+[ ! -f "$S/.hesh-waiting" ] || cat "$S/.hesh-waiting"
+# The server writes a backup each time it starts, so the newest one shows when it last did.
+newest=$(ls -1d "$D"/backups/20??-??-?? 2>/dev/null | sort | tail -1)
+echo "RESTARTED=$([ -n "$newest" ] && stat -c %Y "$newest" || echo 0)"
+R
+) || die "can't reach xumbrel. Is Tailscale on, and is xumbrel running?"
+  grep -qvE '^[A-Z_]+=[A-Za-z0-9._-]*( [A-Z_]+=[A-Za-z0-9._-]*)*$' <<<"$out" && die "didn't understand xumbrel's answer: $out"
+  eval "$out"
+  [[ -n $LIVE ]] || die "no version found in compose.yaml on xumbrel."
+}
+
+answers() { [[ $(curl -fsS -m 8 "$URL/api/health" 2>/dev/null) == *'"ok":true'* ]]; }
+built() { local b; b=$(curl -fsS -m 8 "$URL/build.txt" 2>/dev/null | head -1 || true); [[ $b =~ ^[0-9a-f]{7,40}$ ]] && echo "$b" || true; }
+
+# True once the waiting version is the one running.
+came_up() {
+  (( RESTARTED > WAIT_SINCE )) && [[ $LIVE != "$WAIT_FROM" ]] || return 1
+  answers || return 1
+  local b; b=$(built)
+  [[ -z $b || $b == "$LIVE" ]]
+}
+finish() { remote <<<'rm -rf "$S/.hesh-waiting" "$S/src.older" "$S/compose.yaml.older"'; }
+
+describe() { git log -1 --format='%h  %s (%cd)' --date=format:'%b %-d' "$1" 2>/dev/null || echo "$1"; }
+
+wait_for_click() {
+  cat <<TXT
+
+One step is yours. Dockge is opening in your browser:
+  1. Click Edit. The image line must end in  $1
+  2. Click Deploy.
+($DOCKGE)
+
+TXT
+  $OPEN "$DOCKGE" >/dev/null 2>&1 || true
+  echo "Waiting for it to come up. A new version takes about a minute..."
+  local end=$((SECONDS + WAIT_SECONDS))
+  while (( SECONDS < end )); do
+    sleep 4
+    read_server
+    [[ $LIVE == "$1" ]] || die "Dockge put $LIVE back, because its page was out of date. Run ./hesh undo, reload the Dockge page, then try again."
+    if came_up; then finish; echo "Live: $(describe "$1")"; return; fi
+  done
+  die "it isn't up yet. If Dockge shows an error, run ./hesh undo. If you haven't clicked yet, click, then run ./hesh status."
+}
+
+# ---- Commands ----
+
+status() {
+  read_server
+  if [[ -n $WAIT_KIND ]] && came_up; then finish; WAIT_KIND=; fi
+  if answers; then echo "Server    up"; else echo "Server    NOT ANSWERING. Logs and restart: $DOCKGE"; fi
+  curl -fsS -m 12 "$PUBLIC/api/health" >/dev/null 2>&1 && echo "Website   up  $PUBLIC" || echo "Website   NOT ANSWERING  $PUBLIC"
+  if [[ -n $WAIT_KIND && $LIVE == "$WAIT_FROM" ]]; then
+    echo "Version   $(describe "$LIVE")"
+    echo "          The last $WAIT_KIND didn't take: an out-of-date Dockge page put this version back."
+    echo "          Run ./hesh undo to tidy up, reload the Dockge page, then try again."
+  elif [[ -n $WAIT_KIND ]]; then
+    echo "Version   $(describe "$WAIT_FROM")"
+    echo "          WAITING for your click in Dockge: $(describe "$LIVE")"
+    echo "          $DOCKGE   (or ./hesh undo to call it off)"
+  else
+    echo "Version   $(describe "$LIVE")"
+    [[ -z $PREV ]] || echo "Before    $(describe "$PREV")"
+  fi
+  remote <<'R'
+python3 - "$D" <<'P'
+import glob, json, os, sqlite3, sys, time
+d = sys.argv[1]
+db = sqlite3.connect(f"file:{d}/corduroy.db?mode=ro", uri=True, timeout=20)
+n = db.execute("select count(*) from last_seen where t > ?", ((time.time() - 600) * 1000,)).fetchone()[0]
+print(f"Phones    {n} heard from in the last 10 minutes")
+try: print("Android  ", json.load(open(f"{d}/apk/android.json"))["version_name"])
+except (OSError, KeyError, ValueError): print("Android   no app on the server")
+b = glob.glob(f"{d}/backups/20??-??-??/corduroy.db") + glob.glob(f"{d}/backups/hesh-*.db")
+if b:
+    h = (time.time() - max(map(os.path.getmtime, b))) / 3600
+    print(f"Backup    {h:.0f} hours ago" + ("   TOO OLD: it should run every night" if h > 26 else ""))
+else: print("Backup    NONE")
+s = os.statvfs(d); print(f"Disk      {s.f_bavail * s.f_frsize / 1e9:.0f} GB free on xumbrel")
+P
+R
+}
+
+backup() {
+  remote "${1:-by-hand}" <<'R' || die "the backup didn't work, so nothing else was done."
+python3 - "$D" "$1" <<'P'
+import glob, os, sqlite3, sys, time
+d, why = sys.argv[1:3]
+out = f"{d}/backups/hesh-{time.strftime('%Y%m%d-%H%M%S')}-{why}.db"
+src = sqlite3.connect(f"file:{d}/corduroy.db?mode=ro", uri=True, timeout=30)
+os.umask(0o077)
+dst = sqlite3.connect(out + ".part")
+src.backup(dst)
+dst.execute("pragma journal_mode=delete")
+ok = dst.execute("pragma quick_check").fetchone()[0]
+riders, points = (dst.execute(f"select count(*) from {t}").fetchone()[0] for t in ("riders", "points"))
+dst.close()
+if ok != "ok" or not riders:
+    os.remove(out + ".part"); sys.exit(f"The copy didn't check out: {ok}, {riders} riders")
+os.rename(out + ".part", out)
+for old in sorted(glob.glob(f"{d}/backups/hesh-*.db"))[:-10]: os.remove(old)   # only this command's own
+print(f"Backed up and checked: {riders} riders, {points:,} points\n  xumbrel:{out}")
+P
+R
+}
+
+check_code() {   # what every release from this folder must pass
+  [[ -z $(git status --porcelain -- "$@") ]] || { git status --short -- "$@"; die "these changes aren't committed. Commit them first."; }
+  git cat-file -e "$LIVE^{commit}" 2>/dev/null || die "the live version ($LIVE) isn't in this folder's git, so I can't tell what you'd lose. Try: git fetch"
+  git merge-base --is-ancestor "$LIVE" HEAD || {
+    echo "Live now but missing here:"; git log --format='  %h %s' "HEAD..$LIVE" | head -15
+    die "this folder would take those away from everyone. Merge $LIVE in first."; }
+}
+
+deploy() {
+  read_server
+  if [[ -n $WAIT_KIND ]]; then
+    if came_up; then finish; else die "an earlier $WAIT_KIND is still waiting for its Dockge click. Finish it, or run ./hesh undo to call it off."; fi
+  fi
+  check_code server web
+  local new; new=$(git rev-parse --short=7 HEAD)
+  [[ $(git rev-parse HEAD) != "$(git rev-parse "$LIVE")" ]] || { echo "Already live: $(describe HEAD)"; return; }
+  echo "Going live, from $(git branch --show-current):"
+  git log --format='  %h %s' "$LIVE..HEAD" | head -25
+  git diff --quiet "$LIVE" HEAD -- server web && echo "  (none of this changes the server or the map)"
+  git diff --quiet "$LIVE" HEAD -- server/src/db.ts || echo "  This one also changes the database, so going back afterwards is harder."
+  status | grep '^Phones' || true
+  ask "Put it live? Hesh is off for a few seconds."
+  backup before-deploy
+  local tmp; tmp=$(mktemp -d); echo "$new" > "$tmp/build.txt"
+  remote <<<'rm -rf "$S/src.new"; mkdir "$S/src.new"'
+  git archive --prefix=web/public/ --add-file="$tmp/build.txt" --prefix= HEAD |
+    ssh -o BatchMode=yes "$HOST" "tar -x -C $(printf %q "$STACK")/src.new" || die "the upload failed. Nothing live changed."
+  rm -rf "$tmp"
+  remote "$LIVE" "$new" <<'R' || die "nothing live changed. Try again."
+grep -q "image: corduroy-server:$1\$" "$S/compose.yaml" || { echo "Someone else changed the live version just now."; exit 1; }
+[ "$(cat "$S/src.new/web/public/build.txt")" = "$2" ] && [ -f "$S/src.new/server/Dockerfile" ] || { echo "The upload is incomplete."; exit 1; }
+rm -rf "$S/src.older" "$S/compose.yaml.older"
+[ ! -d "$S/src.prev" ] || mv "$S/src.prev" "$S/src.older"
+[ ! -f "$S/compose.yaml.prev" ] || mv "$S/compose.yaml.prev" "$S/compose.yaml.older"
+printf 'WAIT_KIND=deploy WAIT_FROM=%s WAIT_SINCE=%s\n' "$1" "$(date +%s)" > "$S/.hesh-waiting"
+cp "$S/compose.yaml" "$S/compose.yaml.prev"
+mv "$S/src" "$S/src.prev"; mv "$S/src.new" "$S/src"
+sed -E "s|^( *image: corduroy-server:).*|\1$2|" "$S/compose.yaml.prev" > "$S/compose.yaml"
+R
+  wait_for_click "$new"
+}
+
+undo() {
+  read_server
+  if [[ -n $WAIT_KIND ]] && came_up; then finish; WAIT_KIND=; fi
+  if [[ -n $WAIT_KIND ]] && { (( RESTARTED <= WAIT_SINCE )) || [[ $LIVE == "$WAIT_FROM" ]]; }; then
+    echo "The last $WAIT_KIND never went live. Calling it off."
+    remote "$WAIT_KIND" "$WAIT_FROM" <<'R'
+if [ "$1" = deploy ]; then
+  rm -rf "$S/src"; mv "$S/src.prev" "$S/src"; mv "$S/compose.yaml.prev" "$S/compose.yaml"
+  [ ! -d "$S/src.older" ] || mv "$S/src.older" "$S/src.prev"
+  [ ! -f "$S/compose.yaml.older" ] || mv "$S/compose.yaml.older" "$S/compose.yaml.prev"
+else
+  mv "$S/src" "$S/src.swap"; mv "$S/src.prev" "$S/src"; mv "$S/src.swap" "$S/src.prev"
+  mv "$S/compose.yaml" "$S/compose.swap"; mv "$S/compose.yaml.prev" "$S/compose.yaml"; mv "$S/compose.swap" "$S/compose.yaml.prev"
+fi
+grep -q "image: corduroy-server:$2\$" "$S/compose.yaml"
+rm -f "$S/.hesh-waiting"
+R
+    echo "Done. $WAIT_FROM is still running, and there's nothing to click."
+    return
+  fi
+  [[ -n $PREV && $PREV != "$LIVE" ]] || die "there's no earlier version on xumbrel to go back to."
+  echo "Live now:    $(describe "$LIVE")"
+  echo "Going back:  $(describe "$PREV")"
+  if ! git diff --quiet "$PREV" "$LIVE" -- server/src/db.ts 2>/dev/null; then
+    echo "Careful: the database changed between these two. The older version may not work with it."
+  fi
+  ask "Go back? Everything recorded since stays. Hesh is off for a few seconds."
+  backup before-undo
+  remote "$LIVE" "$PREV" <<'R' || die "nothing live changed. Try again."
+grep -q "image: corduroy-server:$1\$" "$S/compose.yaml" || { echo "Someone else changed the live version just now."; exit 1; }
+[ -d "$S/src.prev" ] || { echo "The earlier version's files are gone."; exit 1; }
+rm -rf "$S/src.older" "$S/compose.yaml.older"
+printf 'WAIT_KIND=undo WAIT_FROM=%s WAIT_SINCE=%s\n' "$1" "$(date +%s)" > "$S/.hesh-waiting"
+mv "$S/src" "$S/src.swap"; mv "$S/src.prev" "$S/src"; mv "$S/src.swap" "$S/src.prev"
+mv "$S/compose.yaml" "$S/compose.swap"; mv "$S/compose.yaml.prev" "$S/compose.yaml"; mv "$S/compose.swap" "$S/compose.yaml.prev"
+R
+  wait_for_click "$PREV"
+}
+
+# ---- Android ----
+
+android_live() { remote <<<'cat "$D/apk/android.json"' | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["version_code"], d["version_name"], d.get("commit",""))'; }
+
+android_check() {   # code name sha256: what phones are offered must be that exact file
+  local got
+  curl -fsS -m 15 "$PUBLIC/api/app/android" | python3 -c '
+import json,sys
+d=json.load(sys.stdin); sys.exit(0 if [str(d["version_code"]),d["version_name"],d["sha256"]]==sys.argv[1:] else 1)' "$1" "$2" "$3" || return 1
+  got=$(curl -fsS -m 180 "$PUBLIC/corduroy.apk?v=$1&check=$(date +%s)" | shasum -a 256 | cut -d' ' -f1)
+  [[ $got == "$3" ]]
+}
+
+android() {
+  local name=${1:-} code live_code live_name live_commit tools apk out sha
+  [[ -z $name || $name =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "a version looks like 0.6.3"
+  [[ -f $FIREBASE ]] || die "$FIREBASE is missing. Without it, chat alerts stop working for everyone."
+  [[ -f $HOME/.android/corduroy/signing.properties ]] || die "the signing key (~/.android/corduroy) is missing. Phones would refuse the update."
+  read_server; check_code android
+  out=$(android_live) || die "can't read the live Android version."
+  read -r live_code live_name live_commit <<<"$out"
+  if [[ -n $live_commit ]]; then
+    git merge-base --is-ancestor "$live_commit" HEAD 2>/dev/null || die "the live app ($live_name) was built from $live_commit, which isn't in this folder. Merge it in first."
+  fi
+  code=$(sed -nE 's/.*versionCode = .*\?: ([0-9]+).*/\1/p' "$GRADLE")
+  [[ $code =~ ^[0-9]+$ ]] || die "can't find the version in $GRADLE."
+  if [[ -n $name ]]; then
+    [[ $name != "$live_name" ]] || die "$name is already live."
+    code=$((live_code + 1))
+  else
+    name=$(sed -nE 's/.*versionName = .*\?: "([^"]+)".*/\1/p' "$GRADLE")
+    (( code > live_code )) || die "$name is already live. Give the new version a number, like: ./hesh android 0.6.3"
+  fi
+  echo "Live now:  $live_name"
+  echo "New:       $name, from $(describe HEAD)"
+  ask "Build it and offer it to every Android phone?"
+
+  sed -E -i '' -e "s/(versionCode = .*\?: )[0-9]+/\1$code/" -e "s/(versionName = .*\?: )\"[^\"]+\"/\1\"$name\"/" "$GRADLE"
+  git diff --quiet -- "$GRADLE" || git commit -qm "Android $name ($code)" -- "$GRADLE"
+  cp "$FIREBASE" android/app/google-services.json
+  echo "Building and testing. This takes a few minutes..."
+  tools=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
+  export ANDROID_HOME=$SDK JAVA_HOME; JAVA_HOME=$(/usr/libexec/java_home -v 17)
+  (cd android && ./gradlew -q testReleaseUnitTest assembleRelease) || die "the build or its tests failed. Nothing was published."
+  apk=android/app/build/outputs/apk/release/app-release.apk
+
+  # Read each dump whole: grep -q on a pipe would cut aapt2 off, which counts as a failure here.
+  out=$("$tools/aapt2" dump badging "$apk")
+  grep -q "^package: name='cc.aaro.corduroy' versionCode='$code' versionName='$name'" <<<"$out" || die "the built app has the wrong name or version. Nothing was published."
+  out=$("$tools/aapt2" dump resources "$apk")
+  grep -q 'string/google_app_id' <<<"$out" || die "the built app has no chat alerts. Nothing was published."
+  local tmp; tmp=$(mktemp -d)
+  curl -fsS -m 180 "$PUBLIC/corduroy.apk?v=$live_code" -o "$tmp/live.apk" || die "can't download the live app to compare. Nothing was published."
+  signer() { "$tools/apksigner" verify --print-certs "$1" | sed -nE 's/^Signer #1 certificate SHA-256 digest: //p'; }
+  [[ -n $(signer "$apk") && $(signer "$apk") == "$(signer "$tmp/live.apk")" ]] || die "the new app is signed with a different key, so phones would refuse it. Nothing was published."
+  sha=$(shasum -a 256 "$apk" | cut -d' ' -f1)
+  printf '{"version_code": %s, "version_name": "%s", "commit": "%s"}\n' "$code" "$name" "$(git rev-parse --short=7 HEAD)" > "$tmp/android.json"
+  if [[ -n ${HESH_BUILD_ONLY:-} ]]; then rm -rf "$tmp"; echo "Built and checked, not published: $apk"; return; fi
+
+  remote <<<'rm -rf "$D/apk.new"; mkdir -m 755 "$D/apk.new"'
+  scp -q -o BatchMode=yes "$apk" "$HOST:$DATA/apk.new/corduroy.apk"
+  scp -q -o BatchMode=yes "$tmp/android.json" "$HOST:$DATA/apk.new/android.json"
+  rm -rf "$tmp"
+  remote "$sha" "$live_name" "$live_code" <<'R' || die "the live app wasn't changed."
+[ "$(sha256sum "$D/apk.new/corduroy.apk" | cut -d' ' -f1)" = "$1" ] || { echo "The upload is damaged."; exit 1; }
+grep -q "\"version_code\": *$3\b" "$D/apk/android.json" || { echo "Someone else published just now."; exit 1; }
+old="$D/apk-$2"; [ ! -e "$old" ] || old="$old-$(date +%s)"
+chmod 644 "$D"/apk.new/*
+mv "$D/apk" "$old"; mv "$D/apk.new" "$D/apk" || { mv "$old" "$D/apk"; exit 1; }
+R
+  android_check "$code" "$name" "$sha" || die "it's published, but the download doesn't match. Run ./hesh android undo."
+  echo "Android $name is live, and the download matches. Phones offer it when Hesh is opened."
+  echo "Save the new version number to GitHub: git push"
+}
+
+android_undo() {
+  local out code name dir sha
+  out=$(remote <<'R'
+python3 - "$D" <<'P'
+import glob, hashlib, json, os, sys
+d = sys.argv[1]
+def code(p): return json.load(open(p + "/android.json"))
+now = code(d + "/apk")
+old = []
+for p in glob.glob(d + "/apk-*"):
+    try:
+        v = code(p)
+        if v["version_code"] < now["version_code"]: old.append((v["version_code"], v["version_name"], p))
+    except (OSError, KeyError, ValueError): pass
+if not old: sys.exit("There is no earlier app on xumbrel.")
+c, n, p = max(old)
+print(c, n, os.path.basename(p), hashlib.sha256(open(p + "/corduroy.apk", "rb").read()).hexdigest(), now["version_name"])
+P
+R
+) || die "nothing changed."
+  local cur; read -r code name dir sha cur <<<"$out"
+  echo "New downloads go back from $cur to $name."
+  echo "Phones that already updated stay on $cur. To move them too, release the fixed app under a new number."
+  ask "Go back to $name?"
+  remote "$dir" "$cur" <<'R' || die "the live app wasn't changed."
+keep="$D/apk-$2"; [ ! -e "$keep" ] || keep="$keep-$(date +%s)"
+mv "$D/apk" "$keep"; mv "$D/$1" "$D/apk" || { mv "$keep" "$D/apk"; exit 1; }
+R
+  android_check "$code" "$name" "$sha" || die "it's back on xumbrel, but the website isn't giving it out. Run ./hesh status."
+  echo "Done. $name is what people download now."
+}
+
+case "${1:-}${2:+ $2}" in
+  status) status ;;
+  backup) backup ;;
+  deploy) deploy ;;
+  undo) undo ;;
+  "android undo") android_undo ;;
+  android*) android "${2:-}" ;;
+  ""|help|-h|--help) cat <<'TXT'
+./hesh status           Is it up, which version, last backup
+./hesh backup           Back up the database now
+./hesh deploy           Put this folder's version live
+./hesh undo             Go back to the version before
+./hesh android 0.6.3    Build a new Android app and offer it to phones
+./hesh android undo     Go back to the Android app before
+TXT
+  ;;
+  *) echo "There's no \"$*\". Run ./hesh to see the commands." >&2; exit 2 ;;
+esac
