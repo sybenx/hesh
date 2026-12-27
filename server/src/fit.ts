@@ -145,7 +145,8 @@ export function importFit(db: DB, ingest: Ingest, hub: Hub, rider: RiderRow, byt
 
 /**
  * The ride days the file's points went to, each processed now (so the
- * answer carries runs and vertical), with the rider's totals for the day.
+ * answer carries runs and vertical). The numbers are the watch's own, the
+ * same as phone vs watch shows; the day's totals also count the phone.
  */
 function fitDays(db: DB, rider: RiderRow, start: number, end: number, processor?: Processor): FitDay[] {
   const days = db.prepare(
@@ -153,6 +154,8 @@ function fitDays(db: DB, rider: RiderRow, start: number, end: number, processor?
   ).all(rider.id, SRC.garmin, start, end) as Array<{ trip_id: string; day: string }>;
   const stats = db.prepare('SELECT run_count, vertical_m, processed_seq FROM day_stats WHERE rider_id = ? AND trip_id = ? AND day = ?');
   const newest = db.prepare('SELECT MAX(seq) AS s FROM points WHERE rider_id = ? AND trip_id = ? AND day = ?');
+  // Kept only when the day has phone points too; otherwise the day is the watch's.
+  const own = db.prepare('SELECT stats FROM source_days WHERE rider_id = ? AND trip_id = ? AND day = ? AND src = ?');
   return days.map((d) => {
     let st = stats.get(rider.id, d.trip_id, d.day) as { run_count: number; vertical_m: number; processed_seq: number } | undefined;
     const s = (newest.get(rider.id, d.trip_id, d.day) as { s: number | null }).s ?? 0;
@@ -160,6 +163,8 @@ function fitDays(db: DB, rider: RiderRow, start: number, end: number, processor?
       processor.runNow({ tripId: d.trip_id, day: d.day, riderId: rider.id, groupId: rider.group_id });
       st = stats.get(rider.id, d.trip_id, d.day) as typeof st;
     }
-    return { trip_id: d.trip_id, date: d.day, run_count: st?.run_count ?? 0, vertical_m: st?.vertical_m ?? 0 };
+    const w = own.get(rider.id, d.trip_id, d.day, SRC.garmin) as { stats: string } | undefined;
+    const shown = w ? (JSON.parse(w.stats) as { run_count: number; vertical_m: number }) : st;
+    return { trip_id: d.trip_id, date: d.day, run_count: shown?.run_count ?? 0, vertical_m: shown?.vertical_m ?? 0 };
   });
 }

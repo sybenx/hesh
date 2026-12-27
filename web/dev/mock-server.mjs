@@ -856,7 +856,7 @@ const server = createServer(async (req, res) => {
       const result = {
         import_id: randomUUID(), points: outside ? 0 : 21_600, dropped: outside ? 9_000 : 120,
         start: now - 6 * 3600_000 - 10 * 60_000, end: now - 10 * 60_000, duplicate: false,
-        // 0.8.0: the ride days the file went to, with the rider's totals after the import
+        // 0.8.0: the ride days the file went to, with the watch's own numbers
         days: outside ? [] : [{ trip_id: TRIP_ID, date: localDate(now), run_count: 16, vertical_m: 6675 }],
       };
       FIT_SEEN.set(key, result);
