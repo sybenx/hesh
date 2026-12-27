@@ -7,6 +7,7 @@
 // the arrow keys and Esc.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { downloadUrl, type Media } from '../api';
+import { topUpSoon } from '../live';
 import { focusOn } from '../map/map';
 import { isLive, update } from '../store';
 import { Avatar, useStore } from './common';
@@ -267,8 +268,16 @@ export function MediaViewer() {
   const otherDay = !!itsDate && itsDate !== s.date;
   const dayWord = list ? '' : s.date ? dayName(s.date, s.today, 'long').toLowerCase() : '';
   const showOnMap = () => {
-    update({ viewer: null, ...(isLive() && s.date === s.today ? {} : { viewTime: m.taken_at }) });
-    if (m.lon != null && m.lat != null) focusOn(m.lon, m.lat, 15.5);
+    // Like a bookmark tapped: the map is on the photo now, not on whoever it followed, showed or played,
+    // or their next position takes it away again.
+    update({
+      viewer: null, selected: null, trail: null, following: false, playing: false, highlights: null,
+      ...(isLive() && s.date === s.today ? {} : { viewTime: m.taken_at }),
+    });
+    // Opened from a list with the map not told of it yet (just added, or the phone was asleep): its pin comes now.
+    if (!s.media.has(m.id)) topUpSoon(0);
+    // Once an open card has closed, so the photo lands in the middle of what's clear.
+    if (m.lon != null && m.lat != null) requestAnimationFrame(() => requestAnimationFrame(() => focusOn(m.lon!, m.lat!, 15.5)));
   };
 
   // Dragging down shrinks the photo and lets the map show through.
