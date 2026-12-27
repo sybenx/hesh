@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.9.30
+  version: 0.9.31
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -3818,9 +3818,10 @@ components:
         days:
           type: array
           description: |
-            The ride days this file's points went to (0.8.0), oldest first,
-            with the rider's totals for each day after the import ("Monday,
-            Dec 7 · 16 runs · 21,900 ft").
+            The ride days this file's points went to (0.8.0), oldest first.
+            `run_count` and `vertical_m` are the watch's own for that day
+            (0.9.31), the same as `DayCompare.watch`; the phone's part of
+            the day is not in them. The day's totals are `DayStats`.
           items:
             type: object
             required: [trip_id, date, run_count, vertical_m]
