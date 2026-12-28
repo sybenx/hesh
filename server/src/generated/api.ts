@@ -3422,9 +3422,10 @@ export interface components {
         };
         FitImportResult: {
             /**
-             * @description The ride days this file's points went to (0.8.0), oldest first,
-             *     with the rider's totals for each day after the import ("Monday,
-             *     Dec 7 · 16 runs · 21,900 ft").
+             * @description The ride days this file's points went to (0.8.0), oldest first.
+             *     `run_count` and `vertical_m` are the watch's own for that day
+             *     (0.9.31), the same as `DayCompare.watch`; the phone's part of
+             *     the day is not in them. The day's totals are `DayStats`.
              */
             days: {
                 trip_id: components["schemas"]["Id"];

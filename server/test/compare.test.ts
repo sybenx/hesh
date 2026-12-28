@@ -15,29 +15,32 @@ const semi = (deg: number) => Math.round((deg * 2 ** 31) / 180);
 const t0 = Math.floor((Date.now() - 900_000) / 1000) * 1000;
 const N = 240;
 
+/** Turns, so a stretch on its own reads as a run: dead straight at one speed is a lift. */
+const turn = (i: number) => 0.0002 * Math.sin(i / 4);
+
 /** Phone fixes: a steady run down, one per second. */
-function phoneFixes() {
+function phoneFixes(turns = false) {
   const out = [];
-  for (let i = 0; i < N; i++) out.push({ t: t0 + i * 1000, lat: IN.lat + i * 0.00006, lon: IN.lon + i * 0.00002, alt: 3000 - i * 1.5, spd: 9, acc: 5 });
+  for (let i = 0; i < N; i++) out.push({ t: t0 + i * 1000, lat: IN.lat + i * 0.00006, lon: IN.lon + i * 0.00002 + (turns ? turn(i) : 0), alt: 3000 - i * 1.5, spd: 9, acc: 5 });
   return out;
 }
 
 /** The watch over the same stretch, reading a little steeper and faster. */
-function watchFile(): Buffer {
+function watchFile(from = 0, turns = false): Buffer {
   const enc = new Encoder();
   enc.onMesg(Profile.MesgNum.FILE_ID, { manufacturer: 'garmin', product: 0, timeCreated: new Date(t0), type: 'activity' });
-  for (let i = 0; i < N; i++) {
-    enc.onMesg(Profile.MesgNum.RECORD, { timestamp: new Date(t0 + i * 1000), positionLat: semi(IN.lat + i * 0.00006), positionLong: semi(IN.lon + i * 0.00002), enhancedAltitude: 3000 - i * 2, enhancedSpeed: 11 });
+  for (let i = from; i < N; i++) {
+    enc.onMesg(Profile.MesgNum.RECORD, { timestamp: new Date(t0 + i * 1000), positionLat: semi(IN.lat + i * 0.00006), positionLong: semi(IN.lon + i * 0.00002 + (turns ? turn(i) : 0)), enhancedAltitude: 3000 - i * 2, enhancedSpeed: 11 });
   }
   return Buffer.from(enc.close());
 }
 
-const sendPhone = (auth: object) => t.app.inject({
-  method: 'POST', url: '/api/points/batch', payload: ndjson(phoneFixes()),
+const sendPhone = (auth: object, turns = false) => t.app.inject({
+  method: 'POST', url: '/api/points/batch', payload: ndjson(phoneFixes(turns)),
   headers: { ...auth, 'content-type': 'application/x-ndjson', 'x-batch-id': randomUUID(), 'content-encoding': 'gzip' },
 });
-const sendWatch = (auth: object) => t.app.inject({
-  method: 'POST', url: '/api/import/fit', payload: watchFile(), headers: { ...auth, 'content-type': 'application/vnd.ant.fit' },
+const sendWatch = (auth: object, from = 0, turns = false) => t.app.inject({
+  method: 'POST', url: '/api/import/fit', payload: watchFile(from, turns), headers: { ...auth, 'content-type': 'application/vnd.ant.fit' },
 });
 // Phone vs watch goes to its own rider only (0.9.10): read as Ann.
 let as: object = {};
@@ -87,6 +90,25 @@ describe('phone vs watch', () => {
     const again = await readDay();
     expect(again.compare).toEqual(day.compare);
     expect(again.stats).toEqual(day.stats);
+  });
+
+  it("answers an import with the watch's own numbers, and leaves the day's totals merged", async () => {
+    const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    as = a.auth;
+    await sendPhone(a.auth, true);
+    // The watch started a quarter of the way down; the phone had the top alone.
+    const first = (await sendWatch(a.auth, N / 4, true)).json();
+    const day = await readDay();
+    const watch = day.compare[0].watch.stats;
+    const total = day.stats.find((s: { rider_id: string }) => s.rider_id === a.rider.id);
+    expect(watch.vertical_m).toBeGreaterThan(0);
+    expect(total.vertical_m).toBeGreaterThan(watch.vertical_m + 20);
+    const own = [{ trip_id: t.trip.id, date: t.today, run_count: watch.run_count, vertical_m: watch.vertical_m }];
+    expect(first.days).toEqual(own);
+    // The same file again says the same.
+    const again = (await sendWatch(a.auth, N / 4, true)).json();
+    expect(again.duplicate).toBe(true);
+    expect(again.days).toEqual(own);
   });
 
   it('follows `stats` on top-ups, and goes with the rider', async () => {
