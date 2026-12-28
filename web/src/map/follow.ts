@@ -407,8 +407,8 @@ function settle(pts: [number, number][], key: string, tries: number) {
   if (map.getPitch() < 1 || tries <= 0) return;
   const at = performance.now();
   map.once('moveend', () => {
-    // Another stretch since, or the viewer took the map: leave it.
-    if (framed !== key || viewerTouchedAt() > at || handOnMap() || !stretchCameraOn()) return;
+    // Another stretch since, the viewer took the map, or nobody is followed any more (a photo shown on the map): leave it.
+    if (!state.following || framed !== key || viewerTouchedAt() > at || handOnMap() || !stretchCameraOn()) return;
     const pad = uiPadding(), m = STRETCH_MARGIN_PX * 0.6;
     const c = map.getContainer();
     const left = pad.left + m, right = c.clientWidth - pad.right - m, top = pad.top + m, bottom = c.clientHeight - pad.bottom - m;

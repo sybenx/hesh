@@ -520,5 +520,27 @@ export function focusOn(lon: number, lat: number, minZoom?: number, duration = 7
   // ground height frozen after an ease, and with 3D terrain the next move
   // can put the camera under the mountain.
   const p = uiPadding();
-  map.easeTo({ center: [lon, lat], zoom: minZoom ? Math.max(map.getZoom(), minZoom) : undefined, ...(bearing != null ? { bearing } : {}), offset: [(p.left - p.right) / 2, (p.top - p.bottom) / 2], duration, freezeElevation: true });
+  // Frozen at the height the move sets off from, though, a spot higher up the
+  // mountain lands under the top bar or off the screen, and a lower one behind
+  // the cards. So the frozen height is brought to the spot's own on the way.
+  map.stop();
+  const from = map.transform.elevation;
+  const climb = (k: number) => {
+    const to = map.queryTerrainElevation([lon, lat]);
+    if (to != null) cameraInMove()?.setElevation(from + (to - from) * k);
+  };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) duration = 0;
+  // A move that takes no time never asks for its easing.
+  if (!duration) climb(1);
+  map.easeTo({
+    center: [lon, lat], zoom: minZoom ? Math.max(map.getZoom(), minZoom) : undefined, ...(bearing != null ? { bearing } : {}),
+    offset: [(p.left - p.right) / 2, (p.top - p.bottom) / 2], duration, freezeElevation: true,
+    // Called once a frame, just before MapLibre places the camera.
+    easing: (t) => { const k = 1 - (1 - t) ** 3; climb(k); return k; },
+  });
+}
+
+/** The camera a move is working on: MapLibre 5.24's own (pinned version), a copy of the shown one until it is drawn. */
+function cameraInMove() {
+  return (map as unknown as { _getTransformForUpdate?: () => { setElevation(m: number): void } })._getTransformForUpdate?.();
 }

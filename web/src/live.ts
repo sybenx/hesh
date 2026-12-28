@@ -449,7 +449,8 @@ export function goLive() {
 let topUpTimer: number | null = null;
 let toppingUp = false;
 let topUpAgain = false;
-function topUpSoon(delay = 1200) {
+/** Fetch what's new in the shown day. */
+export function topUpSoon(delay = 1200) {
   if (topUpTimer !== null) return;
   topUpTimer = window.setTimeout(async () => {
     topUpTimer = null;
