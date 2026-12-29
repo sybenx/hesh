@@ -13,7 +13,7 @@ Every session: read this first, add a new request the day he makes it, and updat
   - Someone picked who never reaches the mountain: their drive is thrown away.
   - Any other day, or anyone not going: nothing about where they are. Aunty driving to the store on an unrelated Wednesday never shows.
   - No day set: skiing still records by itself at the mountain, as always.
-  - Where it is: drawing the screen for Aaron's yes. Nothing built.
+  - Where it is: drawn (web/docs/drawings/ski-day.png), and a fresh reader got through it. Waiting on Aaron's yes to build it and put it live. Nothing built.
 
 ## Waiting on Aaron
 
