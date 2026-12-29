@@ -17,7 +17,7 @@ Date.now = () => realNow() + shift;
 const { buildApp } = await import(join(root, 'server/dist/app.js'));
 const { loadConfig } = await import(join(root, 'server/dist/config.js'));
 const { importPackage } = await import(join(root, 'server/dist/packages.js'));
-const { zonedTime, localDate } = await import(join(root, 'server/dist/time.js'));
+const { addDays, zonedTime, localDate } = await import(join(root, 'server/dist/time.js'));
 
 const TZ = 'America/Denver', MIN = 60_000;
 const PACKAGES = process.env.PACKAGES ?? join(homedir(), 'corduroy-data', 'packages');
@@ -27,7 +27,7 @@ const { app, ctx } = await buildApp(loadConfig({ dataDir, webDir: join(root, 'we
 await app.listen({ port: PORT, host: '127.0.0.1' });
 const group = ctx.store.createGroup('The family', 'POWDER');
 const pc = importPackage(ctx.store, ctx.cfg?.packagesDir ?? join(dataDir, 'packages'), join(PACKAGES, 'park-city'), {});
-importPackage(ctx.store, ctx.cfg?.packagesDir ?? join(dataDir, 'packages'), join(PACKAGES, 'vail'), {});
+const vail = importPackage(ctx.store, ctx.cfg?.packagesDir ?? join(dataDir, 'packages'), join(PACKAGES, 'vail'), {});
 
 const people = {};
 for (const [name, color, platform, problems] of [['Ann', '#e6194b', 'android', []], ['Ben', '#4363d8', 'android', []], ['Kimb', '#911eb4', 'android', ['only_while_open']],
@@ -75,7 +75,11 @@ async function ski(who, h) {
 }
 const today = () => localDate(Date.now(), TZ);
 const going = (names) => ctx.skiDays.put(group.id, people.Ann.id, { id: randomUUID(), resort_id: pc.id, dates: [today()], rider_ids: names.map((n) => people[n].id) });
-const wipe = () => { for (const t of ['ski_days', 'drives', 'drive_points', 'last_seen', 'points', 'trip_days', 'trips', 'segments', 'day_stats']) ctx.db.exec(`DELETE FROM ${t}`); ctx.skiDays['cache'].clear(); };
+const wipe = () => { for (const t of ['ski_days', 'drives', 'drive_points', 'last_seen', 'points', 'trip_days', 'trips', 'segments', 'day_stats']) ctx.db.exec(`DELETE FROM ${t}`); ctx.skiDays['cache'].clear();
+  // They have skied before, like the real family: Hesh opens on all the mountains.
+  const t = ctx.store.createTrip(group.id, vail.id, addDays(localDate(realNow(), TZ), -20), addDays(localDate(realNow(), TZ), -19));
+  for (const n of [20, 19]) ctx.filing.addDay(t.id, addDays(localDate(realNow(), TZ), -n));
+};
 let down = false;
 app.server.prependListener('request', (req) => { if (down && req.method !== 'GET') req.socket.destroy(); });
 const scenes = {

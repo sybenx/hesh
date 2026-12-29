@@ -5,14 +5,14 @@ import url from '../generated/roads.json?url';
 
 const SRC = 'roads-far';
 
-/** Draws them under the layer [under]. Without signal the drive shows on its own. */
-export async function addRoads(map: MLMap, under: string): Promise<void> {
+/** Draws them under the layer [under]. [hide]: a town with a label of its own. Without signal the drive shows on its own. */
+export async function addRoads(map: MLMap, under: string, hide = ''): Promise<void> {
   try {
     const res = await fetch(url);
     if (!res.ok) throw new Error(String(res.status));
     const data = await res.json();
     // Closed again meanwhile.
-    if (map.getContainer().isConnected && map.getLayer(under)) add(map, data, under);
+    if (map.getContainer().isConnected && map.getLayer(under)) add(map, { ...data, features: data.features.filter((f: GeoJSON.Feature) => !hide || f.properties?.name !== hide) }, under);
   } catch (e) {
     console.warn('roads', e);
   }

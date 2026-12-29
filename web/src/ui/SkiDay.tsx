@@ -126,15 +126,15 @@ function Form({ was, isNew }: { was: SkiDay; isNew: boolean }) {
               })}
             </div>
           </div>
-          {problems.map((p) => <p key={p} class="skd-warn">{p}</p>)}
           <p class="skd-say">The family sees roughly how far along the drive they are, there and back.</p>
+          {!isNew && <button type="button" class="skd-remove" disabled={busy} onClick={() => { setError(null); setAsking(true); }}>Remove ski day</button>}
         </div>
       </div>
       <div class="skd-foot">
+        {problems.length > 0 && <div class="skd-warns">{problems.map((p) => <p key={p} class="skd-warn">{p}</p>)}</div>}
         {error && !asking && <p class="en-error" role="alert">{error}</p>}
         <button type="button" class="en-big primary" disabled={!ready || busy}
           onClick={() => void run(() => saveSkiDay({ id: was.id, resort_id: resort, dates, rider_ids: going }), 'Not saved. Check your connection and try again.')}>Save</button>
-        {!isNew && <button type="button" class="skd-remove" disabled={busy} onClick={() => { setError(null); setAsking(true); }}>Remove ski day</button>}
       </div>
       {asking && (
         <>
@@ -180,6 +180,7 @@ function DriveMap({ d }: { d: Drive }) {
   const color = state.me?.rider.color ?? '#2368e1';
   const times = [d.left_at !== undefined && `Left ${fmt.clock(d.left_at)}`, d.back_at !== undefined && `Back ${fmt.clock(d.back_at)}`].filter(Boolean).join(' · ');
   useEffect(() => {
+    const resort = state.trip?.resort.id === d.resort_id ? state.trip.resort : state.resorts.find((r) => r.id === d.resort_id);
     const pts = d.legs.flat();
     const bounds = new maplibregl.LngLatBounds();
     for (const p of pts) bounds.extend([p.lon, p.lat]);
@@ -194,7 +195,7 @@ function DriveMap({ d }: { d: Drive }) {
       const layout = { 'line-cap': 'round' as const, 'line-join': 'round' as const };
       m.addLayer({ id: 'drive-edge', type: 'line', source: 'drive', layout, paint: { 'line-color': '#fff', 'line-width': 9 } });
       m.addLayer({ id: 'drive', type: 'line', source: 'drive', layout, paint: { 'line-color': color, 'line-width': 5 } });
-      void addRoads(m, 'drive-edge');
+      void addRoads(m, 'drive-edge', resort?.name);
     });
     const dot = (lon: number, lat: number, cls: string) => {
       const el = document.createElement(cls === 'stop' ? 'button' : 'div');
@@ -205,7 +206,6 @@ function DriveMap({ d }: { d: Drive }) {
     };
     const start = d.legs[0][0];
     if (d.left_at !== undefined) dot(start.lon, start.lat, 'start');
-    const resort = state.trip?.resort.id === d.resort_id ? state.trip.resort : state.resorts.find((r) => r.id === d.resort_id);
     // The mountain is where the way up ends, or the way back begins.
     const top = d.left_at !== undefined ? d.legs[0][d.legs[0].length - 1] : start;
     if (resort) dot(top.lon, top.lat, 'mountain').textContent = resort.name;

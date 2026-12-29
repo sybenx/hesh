@@ -26,6 +26,8 @@ browser = await chromium.launch({ headless: true, args: ['--use-angle=metal', '-
 const open = async (token) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: 'America/Denver', serviceWorkers: 'block' });
   const page = await ctx.newPage();
+  page.on('console', (m) => ['error', 'warning'].includes(m.type()) && console.log(`  [${m.type()}] ${m.text().slice(0, 200)}`));
+  page.on('requestfailed', (r) => console.log(`  [failed] ${r.url().slice(0, 120)}`));
   page.on('pageerror', (e) => ok(false, `page error: ${e}`));
   await page.goto(`http://localhost:${PORT}/${token ? `#token=${token}` : ''}`);
   return page;
@@ -87,7 +89,7 @@ if (process.argv[2] === 'hand') {
     ok(await p.locator('.strip').isVisible(), 'the rider strip is still there');
     await btn('Set a ski day').tap();
     ok(await btn('Save').isDisabled(), 'nothing picked: Save waits');
-    await btn('Park City').tap();
+    await p.locator('.skd-resorts button', { hasText: 'Park City' }).tap();
     await btn('Month after').tap();
     await p.locator('.skd-grid button').nth(5).tap();
     await p.locator('.skd-grid button').nth(6).tap();
@@ -99,6 +101,7 @@ if (process.argv[2] === 'hand') {
     const page1 = await text('.skd-page');
     ok(/Kimb's drive won't show yet\. On their phone, open Hesh, go to Settings/.test(page1), 'a phone that is not ready says what to do');
     ok(/Theo's drive won't show/.test(page1) && !/Ben's drive/.test(page1), 'no app says so; a ready phone says nothing');
+    ok(await p.locator('.skd-warn').last().evaluate((e) => { const r = e.getBoundingClientRect(); return r.bottom < innerHeight && r.top > 0; }), 'both warnings are in sight');
     await shot('2-pick');
     await scene('offline'); await btn('Save').tap(); await p.waitForTimeout(800);
     ok(/Not saved\. Check your connection and try again\./.test(await text('.skd-foot')), 'not saved says so, and keeps what was picked');
@@ -117,14 +120,14 @@ if (process.argv[2] === 'hand') {
     await p.waitForFunction(() => !document.querySelector('.skd-card'), null, { timeout: 5000 });
     ok(true, 'removed for everyone');
     await btn('Set a ski day').tap(); await p.waitForTimeout(300);
-    ok(await p.evaluate(() => window.Corduroy.back()) && await p.locator('.skd-page').count() === 0, "the phone's Back button closes the page");
+    ok(await p.evaluate(() => window.Corduroy.back()) && (await p.waitForTimeout(300), true) && await p.locator('.skd-page').count() === 0, "the phone's Back button closes the page");
     await p.context().close(); await ben.context().close();
 
     await scene('morning');
     const m = await open(people.Ann.token); await settled(m);
     const strip = await text('.strip', m);
     console.log(strip.replace(/\n/g, ' | ')); await shot('5-morning', m);
-    ok(/Ben\s+On the way to Park City · about \d+ min/.test(strip), 'the morning: how long until they are there');
+    ok(/^\S*\s*Ben\s+On the way to Park City · about \d+ min/.test(strip), 'the morning: how long until they are there');
     ok(/Kimb\s+Phone needs setting up/.test(strip), 'a phone that will not show says so');
     ok(!/(mi|min|In \w+)[^|]*$/.test(strip.split(/Aunty May/)[1] ?? '') && !/Duncan\s+(In|Off|\d|On)/.test(strip), 'nobody else shows where they are');
     ok(await btn('Set a ski day', m).count() === 0 && /Park City · Today/.test(await text('.skd-card', m)), 'on the day the card says Today');
@@ -135,13 +138,16 @@ if (process.argv[2] === 'hand') {
     await scene('evening');
     const e = await open(people.Ann.token); await e.waitForSelector('.strip .chip'); await e.waitForTimeout(5000);
     const s2 = await text('.strip', e); console.log(s2.replace(/\n/g, ' | ')); await shot('6-evening', e);
-    ok(/Heading back · about \d+ min/.test(s2) && /Back for the day/.test(s2), 'the evening: heading back, then back for the day');
+    ok((s2.match(/Heading back · about \d+ min/g) ?? []).length === 2 && /Back for the day/.test(s2), 'the evening: heading back, then back for the day');
     await e.locator('.topbar button').last().tap(); await e.waitForTimeout(1500); await shot('7-day', e);
     await btn('See your drive', e).tap(); await e.waitForTimeout(3500); await shot('7-drive', e);
     ok(/Left 7:3\d AM · Back 5:\d\d PM/.test(await text('.skd-head', e)), `your own drive (${await text('.skd-head', e)})`);
     ok(await e.locator('.skd-dot.stop').count() === 2, 'with its stops');
     await e.locator('.skd-dot.stop').first().tap(); await e.waitForTimeout(400); await shot('7-stop', e);
-    ok(await e.evaluate(() => window.Corduroy.back()) && await btn('See your drive', e).isVisible(), 'back to your day');
-  } catch (err) { ok(false, String(err?.stack ?? err)); }
+    ok(await e.evaluate(() => window.Corduroy.back()) && (await e.waitForTimeout(500), true) && await btn('See your drive', e).isVisible(), 'back to your day');
+  } catch (err) {
+    ok(false, String(err?.stack ?? err));
+    for (const [i, c] of browser.contexts().entries()) for (const pg of c.pages()) { await pg.screenshot({ path: join(OUT, `ski-day-failed-${i}.png`) }).catch(() => {}); console.log((await pg.locator('body').innerText().catch(() => '')).slice(0, 400).replace(/\n/g, ' ')); }
+  }
   await stop();
 }

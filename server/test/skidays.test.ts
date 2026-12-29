@@ -107,6 +107,9 @@ describe('ski days (0.9.32)', () => {
     // Coffee for ten minutes, then on.
     await pos(a, 40, km(25)); await pos(a, 50, km(25));
     for (let i = 26; i <= 55; i++) await pos(a, 25 + i, km(i), { spd: 17 });
+    // Within reach of the mountain, and past its towns: still how long, never which town.
+    const near = await seen(b, a);
+    expect(WHERE.filter((k) => near[k] !== undefined)).toEqual(['heading']);
     await ride(a, 90);
     expect((await seen(b, a)).heading).toBeUndefined();
     await ride(a, 300);

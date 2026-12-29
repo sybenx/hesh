@@ -848,9 +848,12 @@ export function lastSeenView(row: LastSeenRow, tun: StaleTunables, now = Date.no
     if (spot) out.spot = spot;
   }
   if (off.drive) {
-    // Still in town, or at a place the group named: that says it better than the distance.
-    if (members && !out.away && !out.place && !out.spot) Object.assign(out, off.drive);
-    if (members && out.back_at !== undefined) delete out.heading;
+    if (members && !out.spot) {
+      // On the road: how long, not which town they are passing. Standing still or
+      // walking in town: the town or the dot says it better than the distance.
+      if (off.drive.heading?.eta_s !== undefined) { delete out.away; delete out.place; delete out.here_since; }
+      if (!out.away && !out.place) Object.assign(out, off.drive);
+    }
   } else if (members && row.far) {
     const hideMs = (tun.away_hide_after_s ?? (TUNABLE_DEFAULTS.away_hide_after_s as number)) * 1000;
     const far = JSON.parse(row.far) as FarReport[];

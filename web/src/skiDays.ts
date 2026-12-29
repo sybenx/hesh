@@ -75,12 +75,13 @@ async function loadPhones() {
   try {
     phones = new Map((await api.groupPhones()).phones.map((p) => [p.rider_id, p]));
     changed();
-  } catch { loadedAt = 0; }
+  } catch { /* asked again in a while */ }
 }
 
 /** Why this rider's drive would not show on `date`, and what to do. Null when it will (or nobody knows yet). */
 export function driveProblem(riderId: string, date: string): string | null {
-  if (!phones) return null;
+  // Asked for when the ski day arrives, unless who I am wasn't known yet.
+  if (!phones) { void loadPhones(); return null; }
   const me = riderId === state.me?.rider.id;
   const who = me ? 'Your' : `${state.riders.get(riderId)?.name ?? 'Their'}'s`;
   const p = phones.get(riderId);

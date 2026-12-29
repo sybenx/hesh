@@ -93,11 +93,14 @@ export function RiderStrip() {
     const spd = shownSpeed(r.id, now);
     return { r, now, spd, moving: spd != null };
   });
+  const said = new Map(s.mountains ? rows.map(({ r }) => [r.id, !!onSkiDay(r.id).text]) : []);
+  const rank = (id: string) => (said.get(id) ? 0 : goingToday(id) ? 1 : 2);
   rows.sort((a, b) => {
     // My own phone first when it has something to say (waiting, saving battery, stopped).
     if (mine && a.r.id === meId) return -1;
     if (mine && b.r.id === meId) return 1;
-    if (s.mountains && !goingToday(a.r.id) !== !goingToday(b.r.id)) return goingToday(a.r.id) ? -1 : 1;
+    // On a ski day: whoever is on the road first, then the others going.
+    if (s.mountains && rank(a.r.id) !== rank(b.r.id)) return rank(a.r.id) - rank(b.r.id);
     if (a.moving !== b.moving) return a.moving ? -1 : 1;
     if (a.moving && b.moving) return (b.spd ?? 0) - (a.spd ?? 0);
     return ORDER[a.now.look] - ORDER[b.now.look] || a.r.name.localeCompare(b.r.name);
