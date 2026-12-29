@@ -149,12 +149,13 @@ function TheGroup({ here }: { here: 'you' | 'summary' }) {
 export function DayPage() {
   const s = useStore();
   const panel = s.panel;
-  const kind = panel === 'you' && s.me ? 'you' : panel === 'numbers' && s.me && numbersWhose() ? 'numbers' : panel === 'summary' ? 'summary' : null;
+  // Your drive opens over it, and closes back to it.
+  const kind = (panel === 'you' || panel === 'drive') && s.me ? 'you' : panel === 'numbers' && s.me && numbersWhose() ? 'numbers' : panel === 'summary' ? 'summary' : null;
   const id = kind === 'you' ? s.me!.rider.id : kind === 'numbers' ? numbersWhose() : null;
   const tracker = useTracker();
   const [days, setDays] = useState<{ id: string; list: RiderDay[] } | null>(null);
   const close = () => update({ panel: kind === 'numbers' ? numbersBack() : null });
-  useEscape(close, !!kind);
+  useEscape(close, !!kind && panel !== 'drive');
   useEffect(() => {
     if (!id) return;
     let live = true;

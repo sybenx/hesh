@@ -56,7 +56,9 @@ function road(f) {
 }
 const clock = (h, m = 0) => { shift = 0; shift = zonedTime(localDate(realNow(), TZ), TZ, h, m) - realNow(); };
 const live = (who, body) => app.inject({ method: 'POST', url: '/api/live', headers: people[who].h, payload: { t: Date.now(), batt: 80, ...body } });
-const away = (who, f) => live(who, { state: 'waiting', away: { t: Date.now(), ...road(f), acc: 25 } });
+/** Been skiing: phones say stopped on the way home, waiting on the way there. */
+let home = false;
+const away = (who, f) => live(who, { ...(home ? { state: 'stopped', reason: 'boundary' } : { state: 'waiting' }), away: { t: Date.now(), ...road(f), acc: 25 } });
 async function drive(who, h, m, from, to, minutes, stopAt = null) {
   let at = h * 60 + m;
   for (let i = 0; i <= minutes; i++, at++) {
@@ -75,7 +77,7 @@ async function ski(who, h) {
 }
 const today = () => localDate(Date.now(), TZ);
 const going = (names) => ctx.skiDays.put(group.id, people.Ann.id, { id: randomUUID(), resort_id: pc.id, dates: [today()], rider_ids: names.map((n) => people[n].id) });
-const wipe = () => { for (const t of ['ski_days', 'drives', 'drive_points', 'last_seen', 'points', 'trip_days', 'trips', 'segments', 'day_stats']) ctx.db.exec(`DELETE FROM ${t}`); ctx.skiDays['cache'].clear();
+const wipe = () => { home = false; for (const t of ['ski_days', 'drives', 'drive_points', 'last_seen', 'points', 'trip_days', 'trips', 'segments', 'day_stats']) ctx.db.exec(`DELETE FROM ${t}`); ctx.skiDays['cache'].clear();
   // They have skied before, like the real family: Hesh opens on all the mountains.
   const t = ctx.store.createTrip(group.id, vail.id, addDays(localDate(realNow(), TZ), -20), addDays(localDate(realNow(), TZ), -19));
   for (const n of [20, 19]) ctx.filing.addDay(t.id, addDays(localDate(realNow(), TZ), -n));
@@ -97,7 +99,8 @@ const scenes = {
     for (const w of ['Ann', 'Ben', 'Nessa']) { clock(6, 50); await away(w, 0); }
     await drive('Ann', 7, 31, 0, 1, 42, 20); await drive('Ben', 7, 40, 0, 1, 42); await drive('Nessa', 7, 45, 0, 1, 42);
     for (const w of ['Ann', 'Ben', 'Nessa']) { await ski(w, 9); await ski(w, 15); }
-    await drive('Ann', 16, 45, 1, 0, 45, 30); await drive('Ben', 17, 10, 1, 0.35, 28); await drive('Nessa', 17, 12, 1, 0.45, 26);
+    home = true;
+    await drive('Ann', 16, 30, 1, 0, 45, 30); await drive('Ben', 17, 10, 1, 0.35, 28); await drive('Nessa', 17, 12, 1, 0.45, 26);
     await healthy();
   },
   offline() { down = true; }, online() { down = false; },

@@ -6,6 +6,7 @@
 // trip, a word and a resort to look around.
 import { goLive } from '../live';
 import { cachePackage, canSaveOffline, pkgKey } from '../offline';
+import { isToday } from '../skiDays';
 import { isLive, state } from '../store';
 import { useStore } from './common';
 import { HighlightsCard } from './Highlights';
@@ -30,6 +31,9 @@ function SaveMapButton() {
 /** Looking at another resort while trips exist: its map, saving it, and the way back. */
 function LookCard() {
   const s = state;
+  // The morning of a ski day: how far along everyone is shows here too.
+  const today = !s.trips.some((t) => t.status === 'current') && s.skiDays.some((d) => d.resort_id === s.lookResort && isToday(d));
+  if (today) return <section class="card glass" aria-label="Riders"><RiderStrip /></section>;
   // Nothing to offer: the map alone.
   if (!s.trips.some((t) => t.status === 'current') && (!s.pkg || s.pkg.resort.id !== s.lookResort || !canSaveOffline() || s.savedPackages.has(pkgKey(s.pkg)))) return null;
   const cur = s.trips.find((t) => t.status === 'current');

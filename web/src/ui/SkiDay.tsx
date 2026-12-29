@@ -6,7 +6,7 @@ import maplibregl from 'maplibre-gl';
 import { api, type Drive, type SkiDay } from '../api';
 import { addRoads } from '../map/roads';
 import { glyphsUrl } from '../map/map';
-import { daysLabel, driveProblem, isToday, openSkiDay, removeSkiDay, saveSkiDay, skiDayName, skiToday, upcoming } from '../skiDays';
+import { datesLabel, daysLabel, driveProblem, isToday, openSkiDay, removeSkiDay, saveSkiDay, skiDayName, skiToday, upcoming } from '../skiDays';
 import { state, update } from '../store';
 import { addDays, dtf } from '../time';
 import { Avatar, useEscape, useStore } from './common';
@@ -66,6 +66,8 @@ function Calendar({ dates, today, onChange }: { dates: string[]; today: string; 
           );
         })}
       </div>
+      {/* Picked days on another month's page. */}
+      {dates.some((d) => monthOf(d) !== month) && <p class="skd-picked">{datesLabel(dates)}</p>}
     </div>
   );
 }
@@ -104,7 +106,10 @@ function Form({ was, isNew }: { was: SkiDay; isNew: boolean }) {
     <section class="en-overlay skd-page" role="dialog" aria-label="Ski day">
       <div class="en-scroll">
         <div class="en-body top skd-body">
-          <button type="button" class="en-back skd-cancel" onClick={close}>Cancel</button>
+          <div class="en-you-top">
+            <button type="button" class="en-back skd-cancel" onClick={close}>Cancel</button>
+            {!isNew && <button type="button" class="skd-remove" disabled={busy} onClick={() => { setError(null); setAsking(true); }}>Remove ski day</button>}
+          </div>
           <div class="skd-resorts" role="group" aria-label="Mountain">
             {resorts.map((r) => <button key={r.id} type="button" class={r.id === resort ? 'on' : ''} aria-pressed={r.id === resort} onClick={() => setResort(r.id)}>{r.name}</button>)}
           </div>
@@ -127,7 +132,6 @@ function Form({ was, isNew }: { was: SkiDay; isNew: boolean }) {
             </div>
           </div>
           <p class="skd-say">The family sees roughly how far along the drive they are, there and back.</p>
-          {!isNew && <button type="button" class="skd-remove" disabled={busy} onClick={() => { setError(null); setAsking(true); }}>Remove ski day</button>}
         </div>
       </div>
       <div class="skd-foot">
@@ -177,17 +181,20 @@ export function DrivePage() {
 
 function DriveMap({ d }: { d: Drive }) {
   const box = useRef<HTMLDivElement>(null);
+  const refit = useRef(() => {});
+  const [lost, setLost] = useState(false);
   const color = state.me?.rider.color ?? '#2368e1';
   const times = [d.left_at !== undefined && `Left ${fmt.clock(d.left_at)}`, d.back_at !== undefined && `Back ${fmt.clock(d.back_at)}`].filter(Boolean).join(' · ');
   useEffect(() => {
     const resort = state.trip?.resort.id === d.resort_id ? state.trip.resort : state.resorts.find((r) => r.id === d.resort_id);
     const pts = d.legs.flat();
+    const fit = { padding: { top: 110, bottom: 60, left: 45, right: 45 }, maxZoom: 13 };
     const bounds = new maplibregl.LngLatBounds();
     for (const p of pts) bounds.extend([p.lon, p.lat]);
     const m = new maplibregl.Map({
       container: box.current!, attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, maxZoom: 15,
       style: { version: 8, glyphs: glyphsUrl(), sources: {}, layers: [{ id: 'ground', type: 'background', paint: { 'background-color': '#eef2f5' } }] },
-      bounds, fitBoundsOptions: { padding: { top: 110, bottom: 60, left: 45, right: 45 }, maxZoom: 13 },
+      bounds, fitBoundsOptions: fit,
     });
     m.touchZoomRotate.disableRotation();
     m.on('load', () => {
@@ -213,9 +220,15 @@ function DriveMap({ d }: { d: Drive }) {
       const el = dot(x.lon, x.lat, 'stop');
       const label = `${fmt.clock(x.start)} to ${fmt.clock(x.end)}`;
       el.setAttribute('aria-label', `Stopped ${label}`);
-      el.innerHTML = `<span>${label}</span>`;
-      el.addEventListener('click', () => el.classList.toggle('open'));
+      el.innerHTML = `<span>Stopped ${label}</span>`;
+      el.addEventListener('click', () => {
+        const was = el.classList.contains('open');
+        for (const o of box.current?.querySelectorAll('.skd-dot.open') ?? []) o.classList.remove('open');
+        el.classList.toggle('open', !was);
+      });
     }
+    m.on('moveend', () => setLost(!pts.some((p) => m.getBounds().contains([p.lon, p.lat]))));
+    refit.current = () => m.fitBounds(bounds, fit);
     return () => m.remove();
   }, [d]);
   return (
@@ -225,6 +238,7 @@ function DriveMap({ d }: { d: Drive }) {
         <button type="button" class="en-back" aria-label="Back" onClick={() => update({ panel: 'you' })}><IcBack /></button>
         <div><b>Your drive</b>{times && <small>{times}</small>}</div>
       </header>
+      {lost && <button type="button" class="skd-refit glass" onClick={() => refit.current()}>Back to your drive</button>}
     </section>
   );
 }

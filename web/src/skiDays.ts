@@ -4,7 +4,7 @@
 import { api, uuid, type GroupPhone, type SkiDay } from './api';
 import { phoneNote } from './phones';
 import { changed, serverNow, state, update } from './store';
-import { addDays, dtf, localDate, rangeLabel } from './time';
+import { addDays, dtf, localDate } from './time';
 
 const HOUR_MS = 3600_000;
 const zoneOf = (resortId: string) => state.resorts.find((r) => r.id === resortId)?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -27,16 +27,24 @@ export const goingToday = (riderId: string) => state.skiDays.find((d) => isToday
 
 const md = (d: string, weekday = false) => dtf(undefined, { ...(weekday ? { weekday: 'short' } : {}), month: 'short', day: 'numeric', timeZone: 'UTC' }).format(Date.parse(d + 'T12:00:00Z'));
 
-/** "Today", "Wed, Jan 6", "Jan 6 to 8", "Jan 6, 8 to 9". */
-export function daysLabel(d: Pick<SkiDay, 'dates' | 'resort_id'>): string {
-  if (d.dates.length === 1) return d.dates[0] === skiToday(d.resort_id) ? 'Today' : md(d.dates[0], true);
+/** "Wed, Jan 6", "Jan 6 to 8", "Jan 6, Jan 8 to 9", "Jan 3 and 5 more days". */
+export function datesLabel(dates: string[]): string {
+  if (dates.length === 1) return md(dates[0], true);
   const spans: Array<[string, string]> = [];
-  for (const x of d.dates) {
+  for (const x of dates) {
     const last = spans[spans.length - 1];
     if (last && addDays(last[1], 1) === x) last[1] = x; else spans.push([x, x]);
   }
-  return spans.map(([a, b]) => (a === b ? md(a) : rangeLabel(a, b, b))).join(', ');
+  if (spans.length > 2) return `${md(dates[0])} and ${dates.length - 1} more days`;
+  return spans.map(([a, b]) => (a === b ? md(a) : `${md(a)} to ${a.slice(0, 7) === b.slice(0, 7) ? Number(b.slice(8)) : md(b)}`)).join(', ');
 }
+
+export function daysLabel(d: Pick<SkiDay, 'dates' | 'resort_id'>): string {
+  return d.dates.length === 1 && d.dates[0] === skiToday(d.resort_id) ? 'Today' : datesLabel(d.dates);
+}
+
+/** Looking at the mountains, or around one, with nobody skiing: there is no day on the map. */
+export const noDay = () => state.mountains || (!state.trip && !!state.lookResort);
 
 export const skiDayName = (d: SkiDay) => `${resortName(d.resort_id) ?? 'the mountain'}, ${daysLabel(d)}`;
 

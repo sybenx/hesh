@@ -58,7 +58,7 @@ if (process.argv[2] === 'hand') {
     const [, c, a] = u.pathname.split('/');
     let out;
     try {
-      if (c === 'go') { const people = await scene(a); await page?.context().close(); page = await open(people[q.as ?? 'Ann'].token); await settled(page); out = await watch(async () => {}); }
+      if (c === 'go') { const people = await scene(a); await page?.context().close(); page = await open(people[q.as ?? 'Ann'].token); await (a === 'evening' ? page.waitForTimeout(5000) : settled(page)); out = await watch(async () => {}); }
       else if (c === 'scene') { await scene(a); out = {}; }
       else if (c === 'tap') out = await watch(() => page.touchscreen.tap(q.x, q.y));
       else if (c === 'drag') out = await watch(async () => {
@@ -129,8 +129,11 @@ if (process.argv[2] === 'hand') {
     console.log(strip.replace(/\n/g, ' | ')); await shot('5-morning', m);
     ok(/^\S*\s*Ben\s+On the way to Park City · about \d+ min/.test(strip), 'the morning: how long until they are there');
     ok(/Kimb\s+Phone needs setting up/.test(strip), 'a phone that will not show says so');
+    ok(/Ann\s+Going/.test(strip) && !/(Theo|Duncan|Aunty May)\s+Going/.test(strip), 'who is going shows without opening anything');
     ok(!/(mi|min|In \w+)[^|]*$/.test(strip.split(/Aunty May/)[1] ?? '') && !/Duncan\s+(In|Off|\d|On)/.test(strip), 'nobody else shows where they are');
     ok(await btn('Set a ski day', m).count() === 0 && /Park City · Today/.test(await text('.skd-card', m)), 'on the day the card says Today');
+    await m.evaluate(() => [...document.querySelectorAll('.mountains-list button')].find((b) => b.textContent === 'Park City').click()); await m.waitForTimeout(5000); await shot('5-mountain', m);
+    ok(/On the way to Park City · about/.test(await text('.strip', m)), 'the people are there on the mountain\'s own map too');
     const watcher = await open(null); await watcher.waitForTimeout(5000);
     ok(!/On the way|ski day/i.test(await text('body', watcher)), 'someone with only the link sees none of it');
     await watcher.context().close(); await m.context().close();
@@ -141,7 +144,7 @@ if (process.argv[2] === 'hand') {
     ok((s2.match(/Heading back · about \d+ min/g) ?? []).length === 2 && /Back for the day/.test(s2), 'the evening: heading back, then back for the day');
     await e.locator('.topbar button').last().tap(); await e.waitForTimeout(1500); await shot('7-day', e);
     await btn('See your drive', e).tap(); await e.waitForTimeout(3500); await shot('7-drive', e);
-    ok(/Left 7:3\d AM · Back 5:\d\d PM/.test(await text('.skd-head', e)), `your own drive (${await text('.skd-head', e)})`);
+    ok(/Left 7:3\d AM · Back 5:2\d PM/.test(await text('.skd-head', e)), `your own drive (${await text('.skd-head', e)})`);
     ok(await e.locator('.skd-dot.stop').count() === 2, 'with its stops');
     await e.locator('.skd-dot.stop').first().tap(); await e.waitForTimeout(400); await shot('7-stop', e);
     ok(await e.evaluate(() => window.Corduroy.back()) && (await e.waitForTimeout(500), true) && await btn('See your drive', e).isVisible(), 'back to your day');
