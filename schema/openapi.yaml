@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hesh API
-  version: 0.9.31
+  version: 0.9.32
   summary: The one contract the server, Android app, iPhone tracker and web map all speak.
   description: |
     JSON over HTTPS. This file is the source of truth: change it first, then the code.
@@ -324,8 +324,10 @@ paths:
     get:
       tags: [read]
       operationId: getGroupPhones
-      summary: Each rider's phone, and what would stop it recording (0.9.29). Organizers only.
+      summary: Each rider's phone, and what would stop it recording (0.9.29).
       description: |
+        Anyone in the group since 0.9.32: whoever sets a ski day sees whose
+        drive won't show. Before that, organizers only (`403`).
         One entry per rider who joined with the Android or iPhone app: the
         phone heard from last. A rider with no such phone has no entry.
         No positions.
@@ -343,7 +345,6 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/GroupPhone" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
 
   /api/riders/{id}:
     parameters:
@@ -789,6 +790,93 @@ paths:
         "204": { description: "Removed." }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  # ------------------------------------------------------------ ski days
+
+  /api/ski-days:
+    get:
+      tags: [read]
+      operationId: listSkiDays
+      summary: The ski days someone in the group set (0.9.32), from yesterday on.
+      description: |
+        For the group only: `401` without a rider token. Also in the stream's
+        `snapshot`, and as a `ski_days` event after every change, to the same
+        readers.
+      security: [{ riderToken: [] }]
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ski_days]
+                properties:
+                  ski_days: { type: array, items: { $ref: "#/components/schemas/SkiDay" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [tracking]
+      operationId: putSkiDay
+      summary: Set a ski day, or change one (0.9.32). Anyone in the group, for anyone in it.
+      description: |
+        The client makes the `id`. Sending an `id` the group already has
+        replaces it. Riders not in the group are refused.
+      security: [{ riderToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SkiDay" }
+      responses:
+        "200":
+          description: Stored.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SkiDay" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+
+  /api/ski-days/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [tracking]
+      operationId: removeSkiDay
+      summary: Remove a ski day (0.9.32). Anyone in the group.
+      security: [{ riderToken: [] }]
+      responses:
+        "204": { description: "Removed." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/me/drives/{date}:
+    parameters:
+      - name: date
+        in: path
+        required: true
+        schema: { type: string, format: date }
+    get:
+      tags: [read]
+      operationId: getMyDrive
+      summary: Your own drive to the mountain and back on a ski day (0.9.32).
+      description: |
+        Only ever the caller's own. `drive` is absent when there is none, or
+        when they have not reached a mountain that day.
+      security: [{ riderToken: [] }]
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  drive: { $ref: "#/components/schemas/Drive" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   # ---------------------------------------------------------------- media
 
@@ -2594,6 +2682,13 @@ components:
           Waiting and otherwise `stopped` reason `boundary`, whatever ended
           the last session. The server decides how much of `away` the map
           sees (see `LastSeen.away`, `LastSeen.place`).
+          Ski days (0.9.32) replace the drive home's zone: `away_near_zone_km`
+          is `travel_zone_km` only for a rider on a `SkiDay` today or
+          tomorrow, and the group gets a rough distance and time from it, not
+          the town or the road. The group sees where someone is off the
+          mountain (`away`, `place`, `spot`, `heading`, `back_at`) only on a
+          ski day they are on, or on a day they skied. Otherwise the server
+          keeps none of it, whatever the phone sends.
         - **Watchdog:** if the tracker goes quiet for `watchdog_s`, the phone
           tells the rider tracking stopped. A waiting tracker counts as quiet
           when a waiting check is more than `watchdog_s` late.
@@ -2716,7 +2811,7 @@ components:
         around_dot_m: { type: number, default: 3000, description: "Around town (0.9.24), server side: an `away` position at most this far past the nearest resort's boundary plus buffer is shown as a dot; farther out, only `LastSeen.place`." }
         around_place_m: { type: number, default: 12000, description: "Around town (0.9.24), server side: the nearest named town, village or neighbourhood within this distance of an `away` position names it in `LastSeen.place`. 0.9.25: 12 km (was 5), for between towns on the highway." }
         travel_zone_km: { type: number, default: 5000, description: "The drive home (0.9.25), server side: the `away_near_zone_km` phones get while the group is on a trip." }
-        travel_days: { type: integer, default: 2, description: "The drive home (0.9.25), server side: for this many days after the trip's last day, in the resort's time zone." }
+        travel_days: { type: integer, default: 2, description: "The drive home (0.9.25), server side: for this many days after the trip's last day, in the resort's time zone. Not used since 0.9.32 (see SkiDay)." }
         away_road_speed_mps: { type: number, default: 20, description: "Away (0.9.5): at or above this speed (72 km/h, 45 mph) on the last two locations counts as open road." }
         away_near_km: { type: number, default: 3, description: "Away (0.9.5): within this distance past the left resort's boundary plus buffer, always the fast pace." }
         away_hide_after_s:
@@ -2952,6 +3047,50 @@ components:
         lat: { type: number, minimum: -90, maximum: 90 }
         lon: { type: number, minimum: -180, maximum: 180 }
 
+    SkiDay:
+      type: object
+      description: |
+        A mountain, the days, and who is going (0.9.32), set by one person for
+        everyone. On those days (4 AM to 4 AM in the resort's zone) the group
+        sees roughly how far each of `rider_ids` is from the mountain, then
+        from home (`LastSeen.heading`), from when they leave where they
+        started the day until they are back there (`LastSeen.back_at`). It
+        never decides whether skiing is recorded.
+      required: [id, resort_id, dates, rider_ids]
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        resort_id: { $ref: "#/components/schemas/Id" }
+        dates: { type: array, minItems: 1, maxItems: 31, items: { type: string, format: date }, description: "Local dates in the resort's zone, in order." }
+        rider_ids: { type: array, minItems: 1, maxItems: 100, items: { $ref: "#/components/schemas/Id" } }
+
+    Drive:
+      type: object
+      description: |
+        A rider's own drive on a ski day (0.9.32): up, and back once they
+        left the mountain for the last time. Only ever sent to that rider, and
+        never part of the day or its replay.
+      required: [date, resort_id, legs, stops]
+      properties:
+        date: { type: string, format: date }
+        resort_id: { $ref: "#/components/schemas/Id" }
+        left_at: { $ref: "#/components/schemas/TimeMs", description: "When they left where they started the day." }
+        back_at: { $ref: "#/components/schemas/TimeMs", description: "When they got back there." }
+        legs:
+          type: array
+          description: The way up, then the way back, whichever there are.
+          items: { type: array, items: { $ref: "#/components/schemas/Point" } }
+        stops:
+          type: array
+          items:
+            type: object
+            required: [lat, lon, start, end]
+            properties:
+              lat: { type: number }
+              lon: { type: number }
+              start: { $ref: "#/components/schemas/TimeMs" }
+              end: { $ref: "#/components/schemas/TimeMs" }
+
     AtSpot:
       type: object
       description: |
@@ -2984,7 +3123,7 @@ components:
         inside: { type: boolean, description: "0.9.25: whether the position is inside the town's limits. Absent when they are not known (then `name_m` decides)." }
         resort_id: { $ref: "#/components/schemas/Id", description: "The nearest resort." }
         resort_m: { type: number, minimum: 0, description: "Meters past that resort's boundary plus buffer." }
-        lat: { type: number, minimum: -90, maximum: 90, description: "0.9.26: where exactly, with `lon`, so the group's map can show them on the road. Only while the group is on a trip (see `travel_days`), never at home afterwards." }
+        lat: { type: number, minimum: -90, maximum: 90, description: "0.9.26: where exactly, with `lon`, so the group's map can show them on the road. Not sent since 0.9.32." }
         lon: { type: number, minimum: -180, maximum: 180 }
 
     BatchResult:
@@ -3787,11 +3926,13 @@ components:
         - `spots` (0.9.25): `spots`. The group's named places changed: the
           whole list. Only to connections with this group's token; their
           `snapshot` has `spots` too.
+        - `ski_days` (0.9.32): `ski_days`. The whole list after a change, to
+          the same readers; their `snapshot` has it too.
       required: [type]
       properties:
         type:
           type: string
-          enum: [snapshot, ping, event, media, media_removed, message, rider, day_updated, resort_status, resort, moment, spots]
+          enum: [snapshot, ping, event, media, media_removed, message, rider, day_updated, resort_status, resort, moment, spots, ski_days]
         server_time: { $ref: "#/components/schemas/TimeMs" }
         trip: { $ref: "#/components/schemas/Trip" }
         riders: { type: array, items: { $ref: "#/components/schemas/Rider" } }
@@ -3808,6 +3949,7 @@ components:
         resort_id: { $ref: "#/components/schemas/Id" }
         moment: { $ref: "#/components/schemas/Moment" }
         spots: { type: array, items: { $ref: "#/components/schemas/Spot" } }
+        ski_days: { type: array, items: { $ref: "#/components/schemas/SkiDay" } }
 
     # ------------------------------------------------------------ imports
 

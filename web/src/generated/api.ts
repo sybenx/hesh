@@ -207,8 +207,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Each rider's phone, and what would stop it recording (0.9.29). Organizers only.
-         * @description One entry per rider who joined with the Android or iPhone app: the
+         * Each rider's phone, and what would stop it recording (0.9.29).
+         * @description Anyone in the group since 0.9.32: whoever sets a ski day sees whose
+         *     drive won't show. Before that, organizers only (`403`).
+         *     One entry per rider who joined with the Android or iPhone app: the
          *     phone heard from last. A rider with no such phone has no entry.
          *     No positions.
          */
@@ -592,6 +594,75 @@ export interface paths {
         post?: never;
         /** Remove a named place (0.9.25). Anyone in the group. */
         delete: operations["removeSpot"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ski-days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The ski days someone in the group set (0.9.32), from yesterday on.
+         * @description For the group only: `401` without a rider token. Also in the stream's
+         *     `snapshot`, and as a `ski_days` event after every change, to the same
+         *     readers.
+         */
+        get: operations["listSkiDays"];
+        put?: never;
+        /**
+         * Set a ski day, or change one (0.9.32). Anyone in the group, for anyone in it.
+         * @description The client makes the `id`. Sending an `id` the group already has
+         *     replaces it. Riders not in the group are refused.
+         */
+        post: operations["putSkiDay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ski-days/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a ski day (0.9.32). Anyone in the group. */
+        delete: operations["removeSkiDay"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/drives/{date}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                date: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Your own drive to the mountain and back on a ski day (0.9.32).
+         * @description Only ever the caller's own. `drive` is absent when there is none, or
+         *     when they have not reached a mountain that day.
+         */
+        get: operations["getMyDrive"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2014,6 +2085,13 @@ export interface components {
          *       Waiting and otherwise `stopped` reason `boundary`, whatever ended
          *       the last session. The server decides how much of `away` the map
          *       sees (see `LastSeen.away`, `LastSeen.place`).
+         *       Ski days (0.9.32) replace the drive home's zone: `away_near_zone_km`
+         *       is `travel_zone_km` only for a rider on a `SkiDay` today or
+         *       tomorrow, and the group gets a rough distance and time from it, not
+         *       the town or the road. The group sees where someone is off the
+         *       mountain (`away`, `place`, `spot`, `heading`, `back_at`) only on a
+         *       ski day they are on, or on a day they skied. Otherwise the server
+         *       keeps none of it, whatever the phone sends.
          *     - **Watchdog:** if the tracker goes quiet for `watchdog_s`, the phone
          *       tells the rider tracking stopped. A waiting tracker counts as quiet
          *       when a waiting check is more than `watchdog_s` late.
@@ -2267,7 +2345,7 @@ export interface components {
              */
             travel_zone_km: number;
             /**
-             * @description The drive home (0.9.25), server side: for this many days after the trip's last day, in the resort's time zone.
+             * @description The drive home (0.9.25), server side: for this many days after the trip's last day, in the resort's time zone. Not used since 0.9.32 (see SkiDay).
              * @default 2
              */
             travel_days: number;
@@ -2646,6 +2724,43 @@ export interface components {
             lon: number;
         };
         /**
+         * @description A mountain, the days, and who is going (0.9.32), set by one person for
+         *     everyone. On those days (4 AM to 4 AM in the resort's zone) the group
+         *     sees roughly how far each of `rider_ids` is from the mountain, then
+         *     from home (`LastSeen.heading`), from when they leave where they
+         *     started the day until they are back there (`LastSeen.back_at`). It
+         *     never decides whether skiing is recorded.
+         */
+        SkiDay: {
+            id: components["schemas"]["Id"];
+            resort_id: components["schemas"]["Id"];
+            /** @description Local dates in the resort's zone, in order. */
+            dates: string[];
+            rider_ids: components["schemas"]["Id"][];
+        };
+        /**
+         * @description A rider's own drive on a ski day (0.9.32): up, and back once they
+         *     left the mountain for the last time. Only ever sent to that rider, and
+         *     never part of the day or its replay.
+         */
+        Drive: {
+            /** Format: date */
+            date: string;
+            resort_id: components["schemas"]["Id"];
+            /** @description When they left where they started the day. */
+            left_at?: components["schemas"]["TimeMs"];
+            /** @description When they got back there. */
+            back_at?: components["schemas"]["TimeMs"];
+            /** @description The way up, then the way back, whichever there are. */
+            legs: components["schemas"]["Point"][][];
+            stops: {
+                lat: number;
+                lon: number;
+                start: components["schemas"]["TimeMs"];
+                end: components["schemas"]["TimeMs"];
+            }[];
+        };
+        /**
          * @description The group's named place a rider is at (0.9.25), worked out by the
          *     server from the position shown (`away`, else `fix` when not moving).
          */
@@ -2679,7 +2794,7 @@ export interface components {
             resort_id: components["schemas"]["Id"];
             /** @description Meters past that resort's boundary plus buffer. */
             resort_m: number;
-            /** @description 0.9.26: where exactly, with `lon`, so the group's map can show them on the road. Only while the group is on a trip (see `travel_days`), never at home afterwards. */
+            /** @description 0.9.26: where exactly, with `lon`, so the group's map can show them on the road. Not sent since 0.9.32. */
             lat?: number;
             lon?: number;
         };
@@ -3398,10 +3513,12 @@ export interface components {
          *     - `spots` (0.9.25): `spots`. The group's named places changed: the
          *       whole list. Only to connections with this group's token; their
          *       `snapshot` has `spots` too.
+         *     - `ski_days` (0.9.32): `ski_days`. The whole list after a change, to
+         *       the same readers; their `snapshot` has it too.
          */
         StreamEvent: {
             /** @enum {string} */
-            type: "snapshot" | "ping" | "event" | "media" | "media_removed" | "message" | "rider" | "day_updated" | "resort_status" | "resort" | "moment" | "spots";
+            type: "snapshot" | "ping" | "event" | "media" | "media_removed" | "message" | "rider" | "day_updated" | "resort_status" | "resort" | "moment" | "spots" | "ski_days";
             server_time?: components["schemas"]["TimeMs"];
             trip?: components["schemas"]["Trip"];
             riders?: components["schemas"]["Rider"][];
@@ -3419,6 +3536,7 @@ export interface components {
             resort_id?: components["schemas"]["Id"];
             moment?: components["schemas"]["Moment"];
             spots?: components["schemas"]["Spot"][];
+            ski_days?: components["schemas"]["SkiDay"][];
         };
         FitImportResult: {
             /**
@@ -4068,7 +4186,6 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
         };
     };
     removeRider: {
@@ -4496,6 +4613,103 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listSkiDays: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ski_days: components["schemas"]["SkiDay"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    putSkiDay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkiDay"];
+            };
+        };
+        responses: {
+            /** @description Stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkiDay"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+        };
+    };
+    removeSkiDay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getMyDrive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        drive?: components["schemas"]["Drive"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
         };
     };
     createMedia: {
