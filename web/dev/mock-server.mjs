@@ -263,8 +263,7 @@ function aroundSeen(riderId, now) {
     return { ...base, t: now, stale: false, state: 'paused', reason: undefined, state_since: now - 12 * 60_000, resort_id: RESORT_ID, fix: { t: now - 8_000, lat: 47.1893, lon: -113.1068, acc: 8 }, spot: club };
   }
   if (DRIVE && !(process.env.MOCK_ONE_SKIING && k === 1)) {
-    const at = [[-106.097, 39.574], [-106.094, 39.576], [-106.0, 39.67], [-105.513, 39.742], [-110.45, 38.95]][k];
-    const place = (name, inside, dt, m = 60_000) => ({ lat: at[1], lon: at[0], t: now - dt, ...(name ? { name, name_m: inside ? 0 : 4000, inside } : {}), resort_id: RESORT_ID, resort_m: m });
+    const place = (name, inside, dt, m = 60_000) => ({ t: now - dt, ...(name ? { name, name_m: inside ? 0 : 4000, inside } : {}), resort_id: RESORT_ID, resort_m: m });
     return { ...base, stale: false, t: now, place: [place('Frisco', true, 20_000), place('Frisco', true, 40_000), place('Silverthorne', false, 30_000), place('Idaho Springs', true, 11 * 60_000), place(null, false, 30_000, 140_000)][k] };
   }
   if (AROUND_OLD) {
