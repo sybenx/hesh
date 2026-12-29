@@ -127,6 +127,9 @@ if (process.argv[2] === 'hand') {
     const m = await open(people.Ann.token); await settled(m);
     const strip = await text('.strip', m);
     console.log(strip.replace(/\n/g, ' | ')); await shot('5-morning', m);
+    await m.locator('.chip', { hasText: 'Ben' }).tap(); await m.waitForTimeout(600); await shot('5-ben', m);
+    ok(/On the way to Park City/.test(await m.locator('.card.sheet').innerText()) && await m.locator('.card.sheet .btn', { hasText: 'Message' }).count() === 1, 'tapping someone on the way opens their card');
+    await m.locator('.card.sheet [aria-label="Close"]').tap(); await m.waitForTimeout(400);
     ok(/^\S*\s*Ben\s+On the way to Park City · about \d+ min/.test(strip), 'the morning: how long until they are there');
     ok(/Kimb\s+Phone needs setting up/.test(strip), 'a phone that will not show says so');
     ok(/Ann\s+Going/.test(strip) && !/(Theo|Duncan|Aunty May)\s+Going/.test(strip), 'who is going shows without opening anything');
@@ -141,12 +144,16 @@ if (process.argv[2] === 'hand') {
     await scene('evening');
     const e = await open(people.Ann.token); await e.waitForSelector('.strip .chip'); await e.waitForTimeout(5000);
     const s2 = await text('.strip', e); console.log(s2.replace(/\n/g, ' | ')); await shot('6-evening', e);
+    ok(!/Not out yet/.test(s2), 'nobody who was not going reads as late');
     ok((s2.match(/Heading back · about \d+ min/g) ?? []).length === 2 && /Back for the day/.test(s2), 'the evening: heading back, then back for the day');
     await e.locator('.topbar button').last().tap(); await e.waitForTimeout(1500); await shot('7-day', e);
     await btn('See your drive', e).tap(); await e.waitForTimeout(3500); await shot('7-drive', e);
     ok(/Left 7:3\d AM · Back 5:2\d PM/.test(await text('.skd-head', e)), `your own drive (${await text('.skd-head', e)})`);
     ok(await e.locator('.skd-dot.stop').count() === 2, 'with its stops');
     await e.locator('.skd-dot.stop').first().tap(); await e.waitForTimeout(400); await shot('7-stop', e);
+    await e.locator('.skd-dot.stop').last().tap(); await e.waitForTimeout(300);
+    const tips = await e.evaluate(() => [...document.querySelectorAll('.skd-dot.open span')].map((x) => x.getBoundingClientRect()).map((r) => [r.left, r.right]));
+    ok(tips.length === 1 && tips[0][0] >= 0 && tips[0][1] <= 390, 'the other stop opens with one tap, whole on the screen');
     ok(await e.evaluate(() => window.Corduroy.back()) && (await e.waitForTimeout(500), true) && await btn('See your drive', e).isVisible(), 'back to your day');
   } catch (err) {
     ok(false, String(err?.stack ?? err));

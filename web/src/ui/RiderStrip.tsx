@@ -5,7 +5,7 @@ import type { Rider } from '../api';
 import { shownSpeed, onFootAt, onFootWord, showingLive } from '../derive';
 import { focusOn } from '../map/map';
 import { riderNow, type Look, type RiderNow } from '../replay';
-import { driveProblem, goingToday, noDay, skiToday } from '../skiDays';
+import { driveProblem, goingToday, isToday, noDay, skiToday } from '../skiDays';
 import { serverNow, state, update } from '../store';
 import { Avatar } from './common';
 import { backToEveryone } from './Timeline';
@@ -31,7 +31,7 @@ function myWord(): { text: string; tone: Tone } | null {
  * On the mountains nobody is skiing, so there is nothing to say, except on a
  * ski day (0.9.32): how far along the drive each one going is.
  */
-function onSkiDay(id: string): { text: string; tone: Tone } {
+export function onSkiDay(id: string): { text: string; tone: Tone } {
   const none = { text: '', tone: '' as Tone };
   const day = goingToday(id);
   const ls = state.lastSeen.get(id);
@@ -71,6 +71,8 @@ function wordFor(id: string, now: RiderNow, live: boolean): { text: string; tone
   if (noDay()) return onSkiDay(id);
   switch (now.look) {
     case 'none': if (live && goingToday(id)) return onSkiDay(id);
+      // A ski day they aren't on: they aren't expected.
+      if (live && state.skiDays.some(isToday)) return { text: '', tone: '' };
       return { text: live || state.date === state.today || state.tracks.get(id)?.t.length ? 'Not out yet' : "Didn't ski", tone: '' };
     case 'paused': return { text: 'Paused', tone: '' };
     case 'stopped': return { text: 'Stopped', tone: '' };
@@ -115,8 +117,9 @@ export function RiderStrip() {
     // The rider already picked: a second tap closes them, like the X.
     if (s.selected === r.id) { backToEveryone(); return; }
     // Your own chip opens your day, like anyone's (your picture up top opens You).
+    // With nobody skiing there is no day on their card: yours is under You.
+    if (open) { update(r.id === meId ? { panel: 'you' } : { selected: r.id, panel: null, trail: null }); return; }
     const p = riderNow(r.id).pos;
-    if (open) return;
     update({ selected: r.id, panel: null, trail: null });
     // After their card is up, so the dot lands above it.
     if (p) requestAnimationFrame(() => requestAnimationFrame(() => focusOn(p.lon, p.lat, 14.5)));

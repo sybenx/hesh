@@ -119,6 +119,7 @@ function Form({ was, isNew }: { was: SkiDay; isNew: boolean }) {
           </div>
           <div>
             <h2 class="skd-h">Who's going</h2>
+            <p class="skd-say">The family sees how far along their drive is.</p>
             <div class="skd-who">
               {riders.map((r) => {
                 const on = going.includes(r.id);
@@ -131,7 +132,6 @@ function Form({ was, isNew }: { was: SkiDay; isNew: boolean }) {
               })}
             </div>
           </div>
-          <p class="skd-say">The family sees roughly how far along the drive they are, there and back.</p>
         </div>
       </div>
       <div class="skd-foot">
@@ -225,6 +225,13 @@ function DriveMap({ d }: { d: Drive }) {
         const was = el.classList.contains('open');
         for (const o of box.current?.querySelectorAll('.skd-dot.open') ?? []) o.classList.remove('open');
         el.classList.toggle('open', !was);
+        // Kept on the screen beside an edge.
+        const tip = el.querySelector('span')!;
+        tip.style.marginLeft = '';
+        if (was) return;
+        const t = tip.getBoundingClientRect(), b = box.current!.getBoundingClientRect();
+        const by = Math.max(0, b.left + 8 - t.left) - Math.max(0, t.right - b.right + 8);
+        if (by) tip.style.marginLeft = `${by}px`;
       });
     }
     m.on('moveend', () => setLost(!pts.some((p) => m.getBounds().contains([p.lon, p.lat]))));

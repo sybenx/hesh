@@ -15,6 +15,8 @@ import { dayName } from '../time';
 import { Avatar, useStore } from './common';
 import { fmt, statusLine } from './format';
 import { IconBattery, IconChat, IconChevron, IconClose, IconFollow, IconPause, IconPlay } from './icons';
+import { noDay } from '../skiDays';
+import { onSkiDay } from './RiderStrip';
 import { togglePlay } from './Timeline';
 import { DiffMark } from './TrailCard';
 import { numbersLabel, openNumbers } from './Numbers';
@@ -171,15 +173,15 @@ export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
   const now = riderNow(id);
   const ls = now.ls;
   const st = s.stats.get(id);
-  const status = statusOf(id, now, live);
+  const status = noDay() ? onSkiDay(id).text : statusOf(id, now, live);
   const following = s.following && s.followIds.length === 1 && s.followIds[0] === id;
   return (
     <section class={`card glass sheet is-${now.look}${pull.pulled ? ' pulled' : ''}`} aria-label={r.name}>
       <div class="sheet-head">
-        <Avatar r={r} size={44} look={now.look === 'riding' ? undefined : now.look} />
+        <Avatar r={r} size={44} look={now.look === 'riding' || noDay() ? undefined : now.look} />
         <div class="sheet-title">
           <h2>{isMe ? 'You' : r.name}</h2>
-          <p class={`status is-${now.look}`}>{status}</p>
+          {status && <p class={`status is-${now.look}`}>{status}</p>}
         </div>
         {onFold && <button class="icon-btn" aria-label="Show less" aria-expanded={true} onClick={onFold}><IconChevron dir="down" size={18} /></button>}
         <button class="icon-btn" aria-label="Close" onClick={onFold ? closeRider : () => update({ selected: null })}><IconClose size={18} /></button>
