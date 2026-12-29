@@ -9,6 +9,7 @@ import { map, refitIfUntouched, showResort } from './map/map';
 import { applyStatus } from './map/status';
 import { openOnViewer, resetAutoFollow } from './map/follow';
 import { setMomentSource } from './map/director';
+import { setSkiDays } from './skiDays';
 import { setSpots } from './spots';
 import { showingLive } from './derive';
 import { areaResort } from './area';
@@ -485,6 +486,7 @@ function onEvent(e: StreamEvent) {
       if (e.riders) { for (const r of e.riders) state.riders.set(r.id, r); }
       if (e.last_seen) { state.lastSeen.clear(); for (const ls of e.last_seen) state.lastSeen.set(ls.rider_id, ls); }
       state.spots = e.spots ?? [];
+      setSkiDays(e.ski_days ?? []);
       snapshots++;
       // The group's current trip, unless the viewer picked another to look at.
       if (e.trip && !(state.lookResort && !state.trip) && !(state.mountains && state.userPickedTrip) && (!state.userPickedTrip || !state.trip || state.trip.id === e.trip.id)) {
@@ -568,6 +570,10 @@ function onEvent(e: StreamEvent) {
     }
     case 'spots': {
       if (e.spots) setSpots(e.spots);
+      break;
+    }
+    case 'ski_days': {
+      if (e.ski_days) setSkiDays(e.ski_days);
       break;
     }
     case 'day_updated': {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_PALETTE } from '../src/store.js';
-import { IN, NEAR, OUT, TOWN, join, setup, type T } from './helpers.js';
+import { IN, NEAR, OUT, TOWN, join, setup, skied, type T } from './helpers.js';
 
 let t: T;
 let base: string;
@@ -71,6 +71,7 @@ describe('away (0.9.4)', () => {
 
   it('keeps the dot through waiting checks and drops it on the last away ping or riding again', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    skied(t, a.rider.id);
     const away = { t: Date.now() - 100, lat: NEAR.lat, lon: NEAR.lon };
     await live(a.auth, { t: Date.now(), batt: 79, state: 'waiting', away });
     const snapAway = async () => (await frames(a.auth, (d) => d.length > 0))[0].last_seen[0]?.away;
@@ -89,6 +90,7 @@ describe('away (0.9.4)', () => {
 
   it('keeps an old away position, with the time it was taken (0.9.25)', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    skied(t, a.rider.id);
     const at = Date.now();
     await live(a.auth, { t: at, batt: 79, state: 'waiting', away: { t: at, lat: NEAR.lat, lon: NEAR.lon } });
     t.ctx.db.prepare('UPDATE last_seen SET away_at = ?').run(at - 31 * 60_000);
@@ -147,6 +149,7 @@ describe('zones (0.9.4)', () => {
 
   it('far away: no position, only which way and roughly how long, to the group only', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    skied(t, a.rider.id);
     const t0 = Date.now() - 20 * 60_000;
     // Driving to the mountain while waiting: 120 km out, then 100 km out ten minutes later (33 m/s).
     await live(a.auth, { t: t0, batt: 80, state: 'waiting', far: { t: t0, resort_id: t.resort.id, resort_m: 120_000 } });
@@ -165,6 +168,7 @@ describe('zones (0.9.4)', () => {
 
   it('heading back gives the time to the lodging, then back home ends it', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    skied(t, a.rider.id);
     const t0 = Date.now() - 10 * 60_000;
     const far = (dt: number, resort_m: number, lodging_m: number) => live(a.auth, { t: t0 + dt, batt: 70, state: 'stopped', reason: 'boundary', far: { t: t0 + dt, resort_id: t.resort.id, resort_m, lodging_m } });
     await far(0, 13_000, 9_000);
@@ -186,6 +190,7 @@ describe('around town (0.9.24)', () => {
 
   it('close to the mountain a dot, farther out only how far, to the group only', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    skied(t, a.rider.id);
     await live(a.auth, { t: Date.now(), batt: 80, state: 'stopped', reason: 'boundary', away: { t: Date.now(), lat: NEAR.lat, lon: NEAR.lon, acc: 40 } });
     let ls = await snap(a.auth);
     expect(ls.away).toMatchObject({ lat: NEAR.lat });
@@ -210,6 +215,7 @@ describe('around town (0.9.24)', () => {
 
   it('far away says how far, to the lodging when heading back', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    skied(t, a.rider.id);
     const t0 = Date.now() - 10 * 60_000;
     await live(a.auth, { t: t0, batt: 70, state: 'stopped', reason: 'boundary', far: { t: t0, resort_id: t.resort.id, resort_m: 30_000 } });
     expect((await snap(a.auth)).heading.distance_m).toBe(30_000);

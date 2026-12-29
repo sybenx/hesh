@@ -22,7 +22,6 @@ import { showingLive } from '../derive';
 import { idxAt, riderNow } from '../replay';
 import { isLive, state, update, viewT } from '../store';
 import { pickShot, resetDirector } from './director';
-import { onRoad, showOnRoad } from './roads';
 import { atResort, fitResort, fitRotated, focusOn, follow as mapFollow, frameRotated, handOnMap, lookUphillFrom, map, uiPadding, viewerMoved, viewerTouchedAt } from './map';
 
 /** Follow these riders: the map keeps them in view as they move. */
@@ -111,7 +110,7 @@ function everyoneSkiing(): string[] {
   const out: string[] = [];
   for (const id of state.riders.keys()) {
     const n = riderNow(id);
-    if (n.pos && (n.look === 'riding' || n.look === 'paused') && !onRoad(id)) out.push(id);
+    if (n.pos && (n.look === 'riding' || n.look === 'paused')) out.push(id);
   }
   return out;
 }
@@ -306,9 +305,6 @@ export function applyFollow(first = false) {
   const key = pts.map((p) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`).join(';');
   if (key === last && !first) return;
   last = key;
-  // Out on the road (0.9.26): along with them, at a zoom that shows the road.
-  const road = state.followIds.length === 1 ? onRoad(state.followIds[0]) : null;
-  if (road) { showOnRoad(road, !first); return; }
   speed = first ? fast : speed * 0.7 + fast * 0.3;
 
   // Follow me, at the resort, from a standstill: look up the slope you're on.

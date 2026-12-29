@@ -28,6 +28,7 @@ import { Bookmarks, fromLastSeen, Recording, useTracker } from './You';
 import { inApp } from './entryBridge';
 import { liftsOf } from '../dayline';
 import { LevelPicker, OnTheTv, SomethingNewButton } from './TvBits';
+import { SeeYourDrive } from './SkiDay';
 import './entry.css';
 
 type RiderDay = components['schemas']['RiderDay'];
@@ -204,6 +205,7 @@ export function DayPage() {
           {/* A learner's parent, first thing: what no phone can tell. */}
           {r && learner && runs && <div class="tvb-about"><SomethingNewButton rider={r} /></div>}
           <DayTracks me={id} />
+          {mine && <SeeYourDrive date={s.date} />}
           {runs && <Tiles st={st!} id={id!} />}
           {rides.length > 0 && <RideTiles id={id!} rides={rides} />}
           <DayStrip only={id} />

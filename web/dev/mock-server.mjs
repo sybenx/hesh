@@ -246,6 +246,7 @@ function battery(riderId, t) {
 const AROUND = !!process.env.MOCK_AROUND;
 // MOCK_AROUND=spots (0.9.25): the group's places, and who is at them. 'drive': towns on the way home.
 const SPOTS = [];
+const SKI_DAYS = [];
 const SPOTS_ON = process.env.MOCK_AROUND === 'spots';
 const DRIVE = process.env.MOCK_AROUND === 'drive';
 if (SPOTS_ON) SPOTS.push({ id: '5a5a0000-0000-4000-8000-000000000001', name: 'Condo', lat: 47.1812, lon: -113.1010 }, { id: '5a5a0000-0000-4000-8000-000000000002', name: 'Clubhouse', lat: 47.1893, lon: -113.1068 });
@@ -905,7 +906,6 @@ const server = createServer(async (req, res) => {
     if (p === '/api/group/phones') {
       const who = riderFor(req);
       if (!who) return err(res, 401, 'unauthorized', 'no token');
-      if (!isOrganizer(who)) return err(res, 403, 'forbidden', 'organizers only');
       const now = Date.now(), min = 60_000, day = 86_400_000;
       const ready = url.searchParams.get('ready') === '1' || process.env.PHONES_READY === '1';
       const phone = (i, o) => ({ rider_id: RIDERS[i].id, platform: 'android', app_version: '0.6.1', heard_at: now - 12 * min, checked_at: now - 12 * min, problems: [], ...(ready ? {} : o) });
@@ -983,6 +983,20 @@ const server = createServer(async (req, res) => {
       if (i >= 0) SPOTS.splice(i, 1);
       res.writeHead(204); return res.end();
     }
+    // Ski days (0.9.32). dev/check-ski-days.mjs walks them on the real server.
+    if (p === '/api/ski-days' && req.method === 'POST') {
+      if (!riderFor(req)) return err(res, 401, 'unauthorized', 'no token');
+      const b = (await readBody(req)) || {};
+      const i = SKI_DAYS.findIndex((x) => x.id === b.id);
+      if (i >= 0) SKI_DAYS[i] = b; else SKI_DAYS.push(b);
+      return json(res, 200, b);
+    }
+    if (p.startsWith('/api/ski-days/') && req.method === 'DELETE') {
+      const i = SKI_DAYS.findIndex((x) => x.id === p.slice(14));
+      if (i >= 0) SKI_DAYS.splice(i, 1);
+      res.writeHead(204); return res.end();
+    }
+    if (p.startsWith('/api/me/drives/')) return json(res, 200, {});
     if (p === '/api/notes' && req.method === 'POST') {
       const who = riderFor(req);
       if (!who) return err(res, 401, 'unauthorized', 'no token');
@@ -1180,7 +1194,7 @@ const server = createServer(async (req, res) => {
     if (p === '/api/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
       const cur = currentTrip();
-      send(res, 'snapshot', { server_time: Date.now(), ...(cur ? { trip: cur } : {}), riders: RIDERS, ...(riderFor(req) ? { spots: SPOTS } : {}), last_seen: cur && cur.id === TRIP_ID ? simulated().map((r) => forReader(lastSeen(r.id), !!riderFor(req))) : [] });
+      send(res, 'snapshot', { server_time: Date.now(), ...(cur ? { trip: cur } : {}), riders: RIDERS, ...(riderFor(req) ? { spots: SPOTS, ski_days: SKI_DAYS } : {}), last_seen: cur && cur.id === TRIP_ID ? simulated().map((r) => forReader(lastSeen(r.id), !!riderFor(req))) : [] });
       clients.add(res);
       if (riderFor(req)) members.add(res);
       req.on('close', () => clients.delete(res));

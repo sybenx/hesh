@@ -1,5 +1,6 @@
 import { AroundPlaces } from './around.js';
 import { Spots } from './spots.js';
+import { SkiDays } from './skidays.js';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import compress from '@fastify/compress';
 import cors from '@fastify/cors';
@@ -10,7 +11,7 @@ import { gunzipSync } from 'node:zlib';
 import { deviceToken, loadSecret, tokenFromHeader, tokenHash } from './auth.js';
 import { randomUUID } from 'node:crypto';
 import type { Config } from './config.js';
-import { API_VERSION, errorDetails, validator, type ErrorCode, type LivePing, type NoteIn, type PhoneHealth, type RiderLevel, type Spot } from './contract.js';
+import { API_VERSION, errorDetails, validator, type ErrorCode, type LivePing, type NoteIn, type PhoneHealth, type RiderLevel, type SkiDay, type Spot } from './contract.js';
 import { buildDay, riderDays, todaysLastSeen } from './day.js';
 import { openDb, Seq, type DB } from './db.js';
 import { Hub, type Client } from './hub.js';
@@ -49,6 +50,7 @@ export interface Ctx {
   ingest: Ingest;
   /** The group's named places (0.9.25). */
   spots: Spots;
+  skiDays: SkiDays;
   secret: Buffer;
   media: MediaService;
   /** Raw motion files (0.9.16). */
@@ -166,9 +168,11 @@ export function createContext(cfg: Config, log: { error: (o: object, m: string) 
   processor.moments = new Moments(db, store, hub, log);
   const filing = new Filing(db, store);
   const spots = new Spots(db, hub);
-  const ingest = new Ingest(db, store, seq, hub, processor, filing, new LiveMatcher(cfg.packagesDir), new AroundPlaces(cfg.packagesDir, filing), spots);
+  const around = new AroundPlaces(cfg.packagesDir, filing);
+  const skiDays = new SkiDays(db, store, hub, filing, around);
+  const ingest = new Ingest(db, store, seq, hub, processor, filing, new LiveMatcher(cfg.packagesDir), around, spots, skiDays);
   // Who is at a named place changes with it: today's riders again, to the group only.
-  spots.onChange = (g) => {
+  spots.onChange = skiDays.onChange = (g) => {
     const trip = store.tripsOf(g)[0];
     const tz = trip ? store.getResort(trip.resort_id)?.timezone ?? null : null;
     for (const ping of todaysLastSeen(db, store, ingest, filing, g, tz, Date.now(), true)) {
@@ -213,7 +217,7 @@ export function createContext(cfg: Config, log: { error: (o: object, m: string) 
       log.error({ err, resort: resort.id }, 'status links failed');
     }
   };
-  return { cfg, db, store, seq, hub, processor, ingest, spots, secret, media, motion, wrecks, messages, notes, filing, statuses, push: undefined as unknown as Push };
+  return { cfg, db, store, seq, hub, processor, ingest, spots, skiDays, secret, media, motion, wrecks, messages, notes, filing, statuses, push: undefined as unknown as Push };
 }
 
 export interface BuildOptions {
@@ -252,6 +256,11 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
   const transport = opts.pushTransport ?? await defaultTransport(vapid, cfg.vapidSubject, findServiceAccount(cfg.dataDir, cfg.fcmServiceAccount ?? undefined), app.log);
   ctx.push = new Push(db, store, hub, transport, app.log);
 
+  // Drives of people who never got to the mountain go, once their day is over.
+  const sweep = () => { try { ctx.skiDays.sweepAll(); } catch (err) { app.log.error({ err }, 'drive sweep failed'); } };
+  sweep();
+  const sweepTimer = setInterval(sweep, 3600_000);
+  sweepTimer.unref();
   const staleTimer = setInterval(() => {
     try { ingest.checkStale(); } catch (err) { app.log.error({ err }, 'stale check failed'); }
   }, cfg.staleCheckMs);
@@ -471,8 +480,8 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
         // Every resort with a map: START works inside any of them.
         // Hidden resorts are test areas: no START there.
         resorts: mappedResorts().filter((r) => !r.hidden).map((r) => ({ resort: store.resortSummary(r), boundary: JSON.parse(r.boundary) })),
-        // On a trip and the days after it, positions all the way home (0.9.25).
-        tunables: { ...store.tunables(a.group), away_near_zone_km: ingest.nearZoneKm(a.group, now) },
+        // On a ski day and the day before it, positions all the way (0.9.32).
+        tunables: { ...store.tunables(a.group), away_near_zone_km: ingest.nearZoneKm(a.group, a.rider.id, now) },
       };
       const today = ctx.filing.riderTripOn(a.rider.id, a.group.id, now);
       if (today && tripVisible(today.trip, a)) out.trip = store.tripView(today.trip, now);
@@ -518,6 +527,23 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
     });
 
     // The group's named places (0.9.25): anyone in it, nobody else.
+    // Who is going, where and when (0.9.32). Anyone in the group, for anyone in it.
+    api.get('/api/ski-days', async (req) => ({ ski_days: ctx.skiDays.list(auth(req).group.id) }));
+    api.post('/api/ski-days', async (req) => {
+      const a = auth(req);
+      return ctx.skiDays.put(a.group.id, a.rider.id, check<SkiDay>('SkiDay', req.body));
+    });
+    api.delete('/api/ski-days/:id', async (req, reply) => {
+      const a = auth(req);
+      ctx.skiDays.remove(a.group.id, (req.params as { id: string }).id);
+      return reply.code(204).send();
+    });
+    // Your own drive, and only yours.
+    api.get('/api/me/drives/:date', async (req) => {
+      const drive = ctx.skiDays.drive(auth(req).rider.id, (req.params as { date: string }).date);
+      return drive ? { drive } : {};
+    });
+
     api.get('/api/spots', async (req) => ({ spots: spots.list(auth(req).group.id) }));
     api.post('/api/spots', async (req) => {
       const a = auth(req);
@@ -562,7 +588,7 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
       const viewer = { groupId: a && a.group.id === trip.group_id ? a.group.id : null };
       const cursor = seq.current();
       const reader = { riderId: a && a.group.id === trip.group_id ? a.rider.id : null, groupId: viewer.groupId };
-      return buildDay(db, store, trip, date, cursor, since, rider, Date.now(), ctx.media.forDay(trip.id, date, viewer, since, rider), reader, reader.groupId ? spots.list(reader.groupId) : []);
+      return buildDay(db, store, trip, date, cursor, since, rider, Date.now(), ctx.media.forDay(trip.id, date, viewer, since, rider), reader, reader.groupId ? spots.list(reader.groupId) : [], (id) => ctx.skiDays.offMountain(id, trip.group_id));
     });
 
     // What the TV leaves out of a trip's show (0.9.20): anyone in the group, the whole list at once.
@@ -629,7 +655,7 @@ export async function buildApp(cfg: Config, opts: BuildOptions = {}): Promise<{ 
         last_seen: todaysLastSeen(db, store, ingest, ctx.filing, g.id, fallbackTz(current ?? store.tripsOf(g.id)[0] ?? null), now, client.riderId !== null),
       };
       if (current) snapshot.trip = store.tripView(current, now);
-      if (client.riderId) snapshot.spots = spots.list(g.id);
+      if (client.riderId) { snapshot.spots = spots.list(g.id); snapshot.ski_days = ctx.skiDays.list(g.id, now); }
       hub.send(client, snapshot as never);
       const unhook = hub.add(client);
       let closed = false;

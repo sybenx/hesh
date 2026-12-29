@@ -32,10 +32,10 @@ describe('phone health (0.9.29)', () => {
     expect(fixed).not.toHaveProperty('works_until');
   });
 
-  it('is for organizers, and refuses a report it cannot read', async () => {
+  it('is for anyone in the group (0.9.32), and refuses a report it cannot read', async () => {
     await join(t, 'Ann', DEFAULT_PALETTE[0]!);
     const kim = await join(t, 'Kim', DEFAULT_PALETTE[1]!);
-    expect((await phones(kim.auth)).status).toBe(403);
+    expect((await phones(kim.auth)).status).toBe(200);
     expect((await put(undefined, { t: 1, app_version: '1', problems: [] })).statusCode).toBe(401);
     expect((await put(kim.auth, { t: 1, app_version: '1', problems: ['gremlins'] })).statusCode).toBe(422);
     expect((await put(kim.auth, { t: 1, problems: [] })).statusCode).toBe(422);

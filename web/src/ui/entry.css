@@ -450,3 +450,56 @@ button.en-group-who { background: none; border: 0; padding: 0; font: inherit; co
 .en-overlay:has(> .am-foot) { display: flex; flex-direction: column; }
 .en-overlay:has(> .am-foot) > .en-scroll { flex: 1; min-height: 0; height: auto; }
 .am-foot { flex: none; box-sizing: border-box; width: 100%; max-width: 440px; margin: 0 auto; padding: 10px 18px calc(14px + var(--safe-b, 0px)); }
+
+/* ------------------------------------------------------------ ski days (SkiDay.tsx) */
+.bottom > .skd-bar { pointer-events: none; }
+.skd-bar { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.skd-bar button { pointer-events: auto; }
+.skd-cards { width: 100%; display: flex; flex-direction: column; gap: 8px; max-height: 34vh; overflow-y: auto; border-radius: var(--radius-glass); pointer-events: auto; }
+.skd-card { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 50px; padding: 0 14px; text-align: left; color: var(--faint); }
+.skd-card b { color: var(--text); font-size: var(--fs-body); font-weight: 650; }
+.skd-set { height: var(--size-control); padding: 0 18px; border-radius: var(--radius-control); font-size: var(--fs-body); font-weight: 650; }
+.skd-page { display: flex; flex-direction: column; }
+.skd-page > .en-scroll { flex: 1; min-height: 0; height: auto; }
+.en-overlay .en-body.skd-body { gap: 20px; padding-left: 18px; padding-right: 18px; padding-bottom: 20px; }
+.skd-cancel { margin: 0; min-height: 36px; }
+.skd-h { margin: 0 0 8px; font-size: var(--fs-secondary); font-weight: 600; color: var(--muted); }
+.skd-resorts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.skd-resorts button { min-height: 46px; padding: 6px 10px; border-radius: var(--radius-button); background: var(--surface-solid); box-shadow: inset 0 0 0 1px var(--field-border); font-size: var(--fs-body); font-weight: 650; }
+.skd-resorts button.on { background: var(--text); color: #fff; box-shadow: none; }
+.skd-cal { background: var(--surface-solid); border-radius: var(--radius-control); padding: 6px 8px 8px; }
+.skd-month { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-body); }
+.skd-month button { width: 44px; height: 44px; display: grid; place-items: center; }
+.skd-month button:disabled { opacity: 0.25; }
+.skd-grid { display: grid; grid-template-columns: repeat(7, 1fr); justify-items: center; }
+.skd-grid i { font-style: normal; font-size: var(--fs-caption); color: var(--muted); padding-bottom: 4px; }
+.skd-grid button { width: 42px; height: 42px; border-radius: 50%; font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
+.skd-grid button:disabled { color: var(--faint); opacity: 0.6; }
+.skd-grid button.on { background: var(--text); color: #fff; opacity: 1; }
+.skd-who { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 12px 4px; }
+.skd-who button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0; font-size: var(--fs-secondary); color: var(--muted); min-width: 0; }
+.skd-who button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skd-face { position: relative; border-radius: 50%; }
+.skd-who button:not(.on) .skd-face > :first-child { opacity: 0.5; }
+.skd-who .on { color: var(--text); font-weight: 650; }
+.skd-who .on .skd-face { box-shadow: 0 0 0 2px var(--page), 0 0 0 4px var(--text); }
+.skd-face i { position: absolute; right: -6px; bottom: -4px; width: 20px; height: 20px; border-radius: 50%; background: var(--text); color: #fff; font-size: 12px; font-style: normal; line-height: 20px; }
+.skd-warn, .skd-say { margin: 0; font-size: var(--fs-secondary); line-height: 1.4; }
+.skd-warn { color: var(--warn); }
+.skd-say { color: var(--muted); }
+.skd-foot { flex: none; width: 100%; max-width: 480px; margin: 0 auto; box-sizing: border-box; padding: 10px 18px calc(var(--safe-b, 0px) + 14px); display: flex; flex-direction: column; gap: 6px; }
+.skd-remove { min-height: 44px; color: var(--red); font-size: var(--fs-body); font-weight: 600; }
+.skd-map { position: absolute; inset: 0; }
+.skd-head { position: absolute; top: calc(var(--safe-t, 0px) + 12px); left: 12px; right: 12px; max-width: 456px; min-height: 56px; box-sizing: border-box; padding: 6px 14px 6px 6px; display: flex; align-items: center; gap: 4px; }
+.skd-head .en-back { margin: 0; width: 44px; height: 44px; justify-content: center; align-self: center; }
+.skd-head b, .skd-head small { display: block; }
+.skd-head b { font-size: var(--fs-title); }
+.skd-head small { font-size: var(--fs-secondary); color: var(--muted); }
+.skd-dot { box-sizing: border-box; }
+.skd-dot.start { width: 20px; height: 20px; border-radius: 50%; background: var(--c); border: 4px solid #fff; box-shadow: var(--shadow-dot); }
+.skd-dot.mountain { padding: 4px 10px; border-radius: 999px; background: var(--text); color: #fff; font-size: var(--fs-secondary); font-weight: 650; white-space: nowrap; }
+.skd-dot.stop { width: 44px; height: 44px; display: grid; place-items: center; }
+.skd-dot.stop::before { content: ''; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; background: #fff; border: 4px solid var(--c); box-shadow: var(--shadow-dot); }
+.skd-dot.stop span { display: none; position: absolute; bottom: 36px; left: 50%; transform: translateX(-50%); padding: 5px 10px; border-radius: 9px; background: #fff; box-shadow: var(--shadow-dot); font-size: var(--fs-secondary); font-weight: 600; white-space: nowrap; }
+.skd-dot.stop.open { z-index: 5; }
+.skd-dot.stop.open span { display: block; }

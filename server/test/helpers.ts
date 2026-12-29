@@ -71,6 +71,13 @@ export async function setup(over: Partial<Config> = {}): Promise<T> {
   };
 }
 
+/** Someone who skied today: the group may see where they go after (0.9.32). */
+export function skied(t: T, riderId: string, at = Date.now()): void {
+  t.ctx.db.prepare(
+    'INSERT INTO points (rider_id, src, t, trip_id, day, lat, lon, spd, seq) VALUES (?, 0, ?, ?, ?, ?, ?, 5, 1)',
+  ).run(riderId, at - 3 * 3600_000, t.trip.id, t.today, IN.lat, IN.lon);
+}
+
 export async function join(t: T, name: string, color: string, deviceId = randomUUID()) {
   const res = await t.app.inject({ method: 'POST', url: '/api/join', payload: { code: CODE, platform: 'android', device_id: deviceId, name, color } });
   if (res.statusCode !== 200) throw new Error(`join failed ${res.statusCode} ${res.body}`);

@@ -20,17 +20,19 @@ export let map: MLMap;
 // whenever tiles are loading (contours, say), and 'load' never fires twice.
 let styleReady: Promise<void> | null = null;
 
+/** Where the map's lettering is served. */
+export const glyphsUrl = () => new URL(import.meta.env.BASE_URL + 'glyphs/{fontstack}/{range}.pbf', location.origin).href
+  .replace('%7Bfontstack%7D', '{fontstack}').replace('%7Brange%7D', '{range}');
+
 export function createMap(container: HTMLElement): MLMap {
   if (!protocolAdded) {
     const protocol = new Protocol();
     maplibregl.addProtocol('pmtiles', protocol.tile);
     protocolAdded = true;
   }
-  const glyphs = new URL(import.meta.env.BASE_URL + 'glyphs/{fontstack}/{range}.pbf', location.origin).href
-    .replace('%7Bfontstack%7D', '{fontstack}').replace('%7Brange%7D', '{range}');
   map = new maplibregl.Map({
     container,
-    style: baseStyle(glyphs),
+    style: baseStyle(glyphsUrl()),
     center: [0, 20],
     zoom: 1.5,
     attributionControl: false,

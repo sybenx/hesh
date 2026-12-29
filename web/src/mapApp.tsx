@@ -12,7 +12,6 @@ import { drawMedia } from './map/media';
 import { drawWrecks } from './map/wrecks';
 import { drawBookmarks } from './bookmarks';
 import { drawSpots } from './spots';
-import { drawRoads } from './map/roads';
 import { serverNow, state, subscribe, update } from './store';
 import { hasMountains, onDayShown, openMountain, openMountains, startLive } from './live';
 import { drawMountains, installMountains } from './map/mountains';
@@ -48,7 +47,6 @@ export function startMap() {
     drawWrecks();
     drawBookmarks();
     drawSpots();
-    drawRoads();
     drawMountains();
     autoFollow();
     applyFollow();

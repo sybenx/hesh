@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_PALETTE } from '../src/store.js';
 import { spotAt } from '../src/spots.js';
-import { IN, join, NEAR, setup, type T } from './helpers.js';
+import { IN, join, NEAR, setup, skied, type T } from './helpers.js';
 
 let t: T;
 beforeEach(async () => { t = await setup(); });
@@ -32,6 +32,7 @@ describe('named places (0.9.25)', () => {
 
   it('says who is at one, and since when, to the group only', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    skied(t, a.rider.id);
     await put(a.auth, condo());
     const t0 = Date.now() - 20 * 60_000;
     const at = (dt: number, lat = NEAR.lat) => live(a.auth, { t: t0 + dt, batt: 70, state: 'stopped', reason: 'boundary', away: { t: t0 + dt, lat, lon: NEAR.lon, acc: 20 } });
@@ -71,30 +72,14 @@ describe('named places (0.9.25)', () => {
 describe('the drive home (0.9.25)', () => {
   const zone = async (h: H) => (await t.app.inject({ url: '/api/tracker/config', headers: h })).json().tunables.away_near_zone_km;
 
-  it('phones keep sending the town until two days after the trip', async () => {
+  it('a trip alone no longer makes phones send the road home (0.9.32)', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
-    expect(await zone(a.auth)).toBe(5000);
-    // The test mountain is out in the Atlantic.
-    t.ctx.db.prepare('UPDATE groups SET tunables = ?').run(JSON.stringify({ travel_zone_km: 9000 }));
-    const frisco = { t: Date.now(), lat: 39.574, lon: -106.097, acc: 40 };
-    const ping = () => live(a.auth, { t: Date.now(), batt: 70, state: 'stopped', reason: 'boundary', away: frisco });
-    await ping();
-    const ls = await seen(a.auth);
-    expect(ls.place).toMatchObject({ name: 'Frisco', inside: true, t: frisco.t });
-    // Where on the road too (0.9.26), but as a place, not a dot off the slopes.
-    expect(ls.place).toMatchObject({ lat: frisco.lat, lon: frisco.lon });
-    expect(ls.away).toBeUndefined();
-    expect((await seen({})).place).toBeUndefined();
-
-    const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
-    t.ctx.db.prepare('UPDATE trips SET start_date = ?, end_date = ?').run(day(9), day(4));
     expect(await zone(a.auth)).toBe(12);
-    await ping();
-    expect(t.ctx.ingest.getLastSeen(a.rider.id)).toMatchObject({ away: null, place: null });
   });
 
   it('leaving the condo for home is not heading back', async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    skied(t, a.rider.id);
     const now = Date.now();
     const far = (at: number, resort_m: number, lodging_m: number) => live(a.auth, { t: at, batt: 70, state: 'stopped', reason: 'boundary', far: { t: at, resort_id: t.resort.id, resort_m, lodging_m } });
     await far(now - 600_000, 14_000, 15_000);
@@ -107,6 +92,7 @@ describe('the drive home (0.9.25)', () => {
 
   it("a waiting phone's check does not take the position away", async () => {
     const a = await join(t, 'Ann', DEFAULT_PALETTE[0]);
+    skied(t, a.rider.id);
     const now = Date.now();
     const resortM = t.ctx.ingest['around']!.where(NEAR.lon, NEAR.lat, 1000)!.resortM;
     const far = (at: number, m: number) => live(a.auth, { t: at, batt: 70, state: 'waiting', far: { t: at, resort_id: t.resort.id, resort_m: m } });

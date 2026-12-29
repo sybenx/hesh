@@ -489,6 +489,43 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE devices ADD COLUMN health TEXT;
   `,
+  // 26: contract 0.9.32. Ski days (dates and rider_ids are JSON arrays), and
+  // each rider's own drive on one: where it stands, and its positions.
+  `
+  CREATE TABLE ski_days (
+    id TEXT PRIMARY KEY,
+    group_id TEXT NOT NULL,
+    resort_id TEXT NOT NULL,
+    dates TEXT NOT NULL,
+    rider_ids TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX ski_days_group ON ski_days(group_id);
+  CREATE TABLE drives (
+    rider_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    resort_id TEXT NOT NULL,
+    home_lat REAL,
+    home_lon REAL,
+    start_m REAL,
+    left_at INTEGER,
+    reached_at INTEGER,
+    on_at INTEGER,
+    back_at INTEGER,
+    reports TEXT NOT NULL,
+    PRIMARY KEY (rider_id, day)
+  );
+  CREATE TABLE drive_points (
+    rider_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    t INTEGER NOT NULL,
+    lat REAL NOT NULL,
+    lon REAL NOT NULL,
+    acc REAL,
+    PRIMARY KEY (rider_id, day, t)
+  ) WITHOUT ROWID;
+  `,
 ];
 
 /** Opens the database and brings it up to date (`upTo`: stop at that version, for tests). */

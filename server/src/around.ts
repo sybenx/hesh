@@ -46,6 +46,12 @@ export class AroundPlaces {
     return Math.max(0, distanceToEdge(lon, lat, r.boundary) - r.row.buffer_m);
   }
 
+  /** Meters from here to this resort, 0 there; null when it is gone. */
+  to(resortId: string, lon: number, lat: number): number | null {
+    const r = this.filing.resorts().find((x) => x.row.id === resortId);
+    return r ? this.pastEdge(r, lon, lat) : null;
+  }
+
   /** The nearest resort and, within [placeM], the nearest named place outside every resort. Null with no resorts. */
   where(lon: number, lat: number, placeM: number): Where | null {
     // Hidden resorts are test areas: nobody is "10 mi from" one.

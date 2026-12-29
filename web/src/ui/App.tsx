@@ -20,6 +20,7 @@ import { foldRiderCard, riderCardOpen, RiderSheet } from './RiderSheet';
 import { RunsLifts } from './RunsLifts';
 import { RidingNow, SaveOffer, usePlayer } from './Timeline';
 import { BackToMountain, FollowBanner } from './Together';
+import { SkiDayBar } from './SkiDay';
 import { SpotCard } from './SpotCard';
 import { TrailCard } from './TrailCard';
 import { NoSignal, TopBar } from './TopBar';
@@ -54,7 +55,7 @@ function timelineShown(): boolean {
  *  whole card opens from there and folds back to it. */
 function Bottom() {
   const s = useStore();
-  let body = <BottomCard />;
+  let body = <><SkiDayBar /><BottomCard /></>;
   if (s.panel === 'chat') body = <></>;
   else if (s.panel === 'spot') body = <SpotCard />;
   else if (s.selected && s.riders.has(s.selected)) {

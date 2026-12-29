@@ -53,8 +53,8 @@ export async function registerOrganizerRoutes(app: FastifyInstance, ctx: Ctx, h:
     });
 
     api.get('/api/group/phones', async (req) => {
+      // Anyone in the group (0.9.32): whoever sets a ski day sees whose drive won't show.
       const a = h.auth(req);
-      organizerOnly(a);
       return { phones: store.groupPhones(a.group.id) };
     });
 

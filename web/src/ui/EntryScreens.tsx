@@ -12,6 +12,8 @@
 //   'watch-menu' WatchMenu (a watcher's More menu)
 //   'days'       DayPicker
 //   'compare'    ComparePanel (phone vs watch, from Your day or Garmin)
+//   'ski-day'    SkiDayPage (Set a ski day, on the map of all the mountains)
+//   'drive'      DrivePage (your own drive, from Your day)
 //   'scan'       ScanSheet (sign in with your phone, from joining)
 // LinkSheet asks "Sign in on the other screen?" inside the app (state.approveLink).
 // CompareAsk asks once whether to compare your day, over the map or Your day.
@@ -25,6 +27,7 @@ import { Invite } from './Invite';
 import { JoinOverlay } from './JoinFlow';
 import { LinkSheet, ScanSheet } from './ScanSignIn';
 import { Photos } from './Photos';
+import { DrivePage, SkiDayPage } from './SkiDay';
 import { WatchMenu } from './WatchMenu';
 import { Settings } from './You';
 import './entry.css';
@@ -36,6 +39,8 @@ export function EntryScreens() {
       <WatchMenu />
       <Invite />
       <DayPage />
+      <DrivePage />
+      <SkiDayPage />
       <Photos />
       <AddMedia />
       <Settings />

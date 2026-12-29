@@ -4,9 +4,9 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { Rider } from '../api';
 import { shownSpeed, onFootAt, onFootWord, showingLive } from '../derive';
 import { focusOn } from '../map/map';
-import { onRoad, showOnRoad } from '../map/roads';
 import { riderNow, type Look, type RiderNow } from '../replay';
-import { state, update } from '../store';
+import { driveProblem, goingToday, skiToday } from '../skiDays';
+import { serverNow, state, update } from '../store';
 import { Avatar } from './common';
 import { backToEveryone } from './Timeline';
 import { fmt, offMountainLine } from './format';
@@ -26,6 +26,26 @@ function myWord(): { text: string; tone: Tone } | null {
   if ((t.state === 'recording' || t.state === 'paused') && t.low_power && !t.charging) return { text: 'Saving battery', tone: 'warn' };
   return null;
 }
+
+/**
+ * On the mountains nobody is skiing, so there is nothing to say, except on a
+ * ski day (0.9.32): how far along the drive each one going is.
+ */
+function onSkiDay(id: string): { text: string; tone: Tone } {
+  const none = { text: '', tone: '' as Tone };
+  const day = goingToday(id);
+  const ls = state.lastSeen.get(id);
+  const today = skiToday(day?.resort_id ?? '');
+  // Said yesterday: over.
+  if (ls && skiToday(day?.resort_id ?? '', ls.t) === today) {
+    const t = ls.away?.t ?? ls.place?.t ?? ls.heading?.t ?? ls.back_at ?? null;
+    const off = offMountainLine({ pos: null, look: 'away', t, spd: null, alt: null, ls });
+    if (off) return { text: off, tone: '' };
+  }
+  return day && driveProblem(id, today) && serverNow() - (ls?.t ?? 0) > QUIET_MS ? { text: 'Phone needs setting up', tone: 'warn' } : none;
+}
+/** A phone heard from this recently is working, whatever it said about itself before. */
+const QUIET_MS = 30 * 60_000;
 
 /** One short word for a rider who is not moving. */
 function wordFor(id: string, now: RiderNow, live: boolean): { text: string; tone: Tone } {
@@ -47,8 +67,7 @@ function wordFor(id: string, now: RiderNow, live: boolean): { text: string; tone
     if (ls.low_power) return { text: 'Saving battery', tone: 'warn' };
     return { text: 'Riding', tone: '' };
   }
-  // On the mountains there is no day to say anything about.
-  if (state.mountains) return { text: '', tone: '' };
+  if (state.mountains) return onSkiDay(id);
   switch (now.look) {
     case 'none': return { text: live || state.date === state.today || state.tracks.get(id)?.t.length ? 'Not out yet' : "Didn't ski", tone: '' };
     case 'paused': return { text: 'Paused', tone: '' };
@@ -78,6 +97,7 @@ export function RiderStrip() {
     // My own phone first when it has something to say (waiting, saving battery, stopped).
     if (mine && a.r.id === meId) return -1;
     if (mine && b.r.id === meId) return 1;
+    if (s.mountains && !goingToday(a.r.id) !== !goingToday(b.r.id)) return goingToday(a.r.id) ? -1 : 1;
     if (a.moving !== b.moving) return a.moving ? -1 : 1;
     if (a.moving && b.moving) return (b.spd ?? 0) - (a.spd ?? 0);
     return ORDER[a.now.look] - ORDER[b.now.look] || a.r.name.localeCompare(b.r.name);
@@ -87,11 +107,10 @@ export function RiderStrip() {
     if (s.selected === r.id) { backToEveryone(); return; }
     // Your own chip opens your day, like anyone's (your picture up top opens You).
     const p = riderNow(r.id).pos;
-    const road = onRoad(r.id);
     if (s.mountains) return;
     update({ selected: r.id, panel: null, trail: null });
     // After their card is up, so the dot lands above it.
-    if (p) requestAnimationFrame(() => requestAnimationFrame(() => (road ? showOnRoad(road) : focusOn(p.lon, p.lat, 14.5))));
+    if (p) requestAnimationFrame(() => requestAnimationFrame(() => focusOn(p.lon, p.lat, 14.5)));
   };
   const followed = new Set(s.following ? s.followIds : []);
   // A new rider at the front (fastest now, or my own news) scrolls into view;

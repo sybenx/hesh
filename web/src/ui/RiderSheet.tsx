@@ -9,15 +9,12 @@ import type { Segment } from '../api';
 import { liftsOf, runName, runsOf } from '../dayline';
 import { highestOf, onFootAt, onFootWord, placeOf, showingLive } from '../derive';
 import { follow } from '../map/follow';
-import { fitResort } from '../map/map';
-import { onRoad } from '../map/roads';
 import { riderNow } from '../replay';
 import { changed, state, update, viewT } from '../store';
 import { dayName } from '../time';
 import { Avatar, useStore } from './common';
 import { fmt, statusLine } from './format';
 import { IconBattery, IconChat, IconChevron, IconClose, IconFollow, IconPause, IconPlay } from './icons';
-import { showEveryone } from './Controls';
 import { togglePlay } from './Timeline';
 import { DiffMark } from './TrailCard';
 import { numbersLabel, openNumbers } from './Numbers';
@@ -90,15 +87,6 @@ function statusOf(id: string, now: ReturnType<typeof riderNow>, live: boolean): 
 }
 
 /** Closing a tapped rider's card while looking back: the map stops following them too. */
-/** Done with someone out on the road: back to whoever is still at the mountain, else to
- *  everyone on the road, framed once this card is gone. Following them, the map stays with them. */
-function leaveRoad() {
-  update({ selected: null });
-  if (state.following) return;
-  const skiing = [...state.riders.keys()].some((id) => riderNow(id).pos && riderNow(id).look !== 'stale' && !onRoad(id));
-  requestAnimationFrame(() => requestAnimationFrame(() => (skiing ? fitResort() : showEveryone())));
-}
-
 export function closeRider() {
   const id = state.selected;
   const followed = !!id && state.following && !state.followAuto && state.followIds.length === 1 && state.followIds[0] === id;
@@ -194,7 +182,7 @@ export function RiderSheet({ onFold }: { onFold?: () => void } = {}) {
           <p class={`status is-${now.look}`}>{status}</p>
         </div>
         {onFold && <button class="icon-btn" aria-label="Show less" aria-expanded={true} onClick={onFold}><IconChevron dir="down" size={18} /></button>}
-        <button class="icon-btn" aria-label="Close" onClick={onFold ? closeRider : onRoad(id) ? leaveRoad : () => update({ selected: null })}><IconClose size={18} /></button>
+        <button class="icon-btn" aria-label="Close" onClick={onFold ? closeRider : () => update({ selected: null })}><IconClose size={18} /></button>
       </div>
       <div class="sheet-body" ref={pull.body} {...pull.handlers} style={pull.style}>
         {(now.pos || photos?.zip) && (

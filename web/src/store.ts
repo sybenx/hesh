@@ -26,6 +26,8 @@ export type Phase = 'loading' | 'ready' | 'no-trip' | 'error';
  * 'join', 'you', 'group', 'days', 'invite', 'watch-menu', 'garmin', 'summary', 'compare', 'numbers'.
  */
 export type Panel = null | 'chat' | 'menu' | 'status' | 'trail' | 'stop' | 'spot'
+  // setting a ski day, and your own drive on one (ui/SkiDay.tsx)
+  | 'ski-day' | 'drive'
   | 'join' | 'you' | 'group' | 'days'
   // entry screens (ui/EntryScreens.tsx)
   | 'invite' | 'watch-menu' | 'garmin' | 'summary' | 'compare' | 'scan' | 'numbers'
@@ -91,6 +93,10 @@ export interface State {
   lastSeen: Map<string, LastSeen>;
   /** the group's named places (0.9.25); none for a watcher */
   spots: import('./api').Spot[];
+  /** who is going skiing, where and when (0.9.32); none for a watcher */
+  skiDays: import('./api').SkiDay[];
+  /** the one being set or changed (panel 'ski-day') */
+  skiDayEdit: (import('./api').SkiDay & { isNew: boolean }) | null;
   /** the place being added or changed (panel 'spot') */
   spotEdit: (import('./api').Spot & { isNew: boolean }) | null;
   tracks: Map<string, RiderTrack>;
@@ -200,6 +206,8 @@ export const state: State = {
   lastSeen: new Map(),
   spots: [],
   spotEdit: null,
+  skiDays: [],
+  skiDayEdit: null,
   tracks: new Map(),
   stats: new Map(),
   segments: new Map(),

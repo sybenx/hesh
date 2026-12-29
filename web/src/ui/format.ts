@@ -125,6 +125,7 @@ function resortNameOf(id: string): string {
   return state.resorts.find((r) => r.id === id)?.name ?? 'the mountain';
 }
 
+const HEADING_MS = 45 * 60_000;
 /** Closer than this (m) to a town's point is "In Avon"; farther, "Near Avon". */
 const IN_TOWN_M = 2000;
 
@@ -151,12 +152,12 @@ export function offMountainLine(now: RiderNow): string | null {
   }
   if (ls.back_at != null) return 'Back for the day';
   const h = ls.heading;
-  if (h && !ls.place) {
+  // Not heard from on the road for a while: how far they are is anyone's guess.
+  if (h && !ls.place && serverNow() - h.t < HEADING_MS) {
     // On the way says where to; heading back is to wherever they're staying.
     const word = h.direction === 'toward' ? `On the way to ${resortNameOf(h.resort_id)}` : 'Heading back';
-    if (h.direction === 'toward' && h.eta_s != null) return `${word} · ${roughTime(h.eta_s)}`;
-    if (h.distance_m != null) return h.eta_s != null ? `${word} · ${fmt.far(h.distance_m)} · ${roughTime(h.eta_s)}` : `${word} · ${fmt.far(h.distance_m)} away`;
-    return h.eta_s != null ? `${word} · ${roughTime(h.eta_s)}` : word;
+    if (h.eta_s != null) return `${word} · ${roughTime(h.eta_s)}`;
+    return h.distance_m != null ? `${word} · ${fmt.far(h.distance_m)} away` : word;
   }
   // Around town (0.9.24), farther out: the town's name, never a dot.
   const p = ls.place;
