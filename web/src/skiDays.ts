@@ -27,7 +27,7 @@ export const goingToday = (riderId: string) => state.skiDays.find((d) => isToday
 
 const md = (d: string, weekday = false) => dtf(undefined, { ...(weekday ? { weekday: 'short' } : {}), month: 'short', day: 'numeric', timeZone: 'UTC' }).format(Date.parse(d + 'T12:00:00Z'));
 
-/** "Wed, Jan 6", "Jan 6 to 8", "Jan 6, Jan 8 to 9", "Jan 3 and 5 more days". */
+/** "Wed, Jan 6", "Jan 6 to 8", "Jan 6, Jan 8 to 9", "6 days from Jan 3". */
 export function datesLabel(dates: string[]): string {
   if (dates.length === 1) return md(dates[0], true);
   const spans: Array<[string, string]> = [];
@@ -35,7 +35,7 @@ export function datesLabel(dates: string[]): string {
     const last = spans[spans.length - 1];
     if (last && addDays(last[1], 1) === x) last[1] = x; else spans.push([x, x]);
   }
-  if (spans.length > 2) return `${md(dates[0])} and ${dates.length - 1} more days`;
+  if (spans.length > 2) return `${dates.length} days from ${md(dates[0])}`;
   return spans.map(([a, b]) => (a === b ? md(a) : `${md(a)} to ${a.slice(0, 7) === b.slice(0, 7) ? Number(b.slice(8)) : md(b)}`)).join(', ');
 }
 

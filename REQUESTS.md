@@ -13,7 +13,7 @@ Every session: read this first, add a new request the day he makes it, and updat
   - Someone picked who never reaches the mountain: their drive is thrown away.
   - Any other day, or anyone not going: nothing about where they are. Aunty driving to the store on an unrelated Wednesday never shows.
   - No day set: skiing still records by itself at the mountain, as always.
-  - Where it is: Aaron said build it and put it live (Dec 29). Built; being tried on a test copy before it goes live.
+  - Where it is: Aaron said build it and put it live (Dec 29). Built, tested and hand-tried; going live waits on his click in Dockge.
 
 ## Waiting on Aaron
 

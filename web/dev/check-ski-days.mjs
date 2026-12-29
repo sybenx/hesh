@@ -134,7 +134,7 @@ if (process.argv[2] === 'hand') {
     ok(/Kimb\s+Phone needs setting up/.test(strip), 'a phone that will not show says so');
     ok(/Ann\s+Going/.test(strip) && !/(Theo|Duncan|Aunty May)\s+Going/.test(strip), 'who is going shows without opening anything');
     ok(!/(mi|min|In \w+)[^|]*$/.test(strip.split(/Aunty May/)[1] ?? '') && !/Duncan\s+(In|Off|\d|On)/.test(strip), 'nobody else shows where they are');
-    ok(await btn('Set a ski day', m).count() === 0 && /Park City · Today/.test(await text('.skd-card', m)), 'on the day the card says Today');
+    ok(await btn('Set a ski day', m).count() === 1 && /Park City · Today/.test(await text('.skd-card', m)), 'on the day the card says Today');
     await m.evaluate(() => [...document.querySelectorAll('.mountains-list button')].find((b) => b.textContent === 'Park City').click()); await m.waitForTimeout(5000); await shot('5-mountain', m);
     ok(/On the way to Park City · about/.test(await text('.strip', m)), 'the people are there on the mountain\'s own map too');
     const watcher = await open(null); await watcher.waitForTimeout(5000);

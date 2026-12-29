@@ -6,7 +6,7 @@ import maplibregl from 'maplibre-gl';
 import { api, type Drive, type SkiDay } from '../api';
 import { addRoads } from '../map/roads';
 import { glyphsUrl } from '../map/map';
-import { datesLabel, daysLabel, driveProblem, isToday, openSkiDay, removeSkiDay, saveSkiDay, skiDayName, skiToday, upcoming } from '../skiDays';
+import { datesLabel, daysLabel, driveProblem, openSkiDay, removeSkiDay, saveSkiDay, skiDayName, skiToday, upcoming } from '../skiDays';
 import { state, update } from '../store';
 import { addDays, dtf } from '../time';
 import { Avatar, useEscape, useStore } from './common';
@@ -30,7 +30,7 @@ export function SkiDayBar() {
           ))}
         </div>
       )}
-      {!list.some(isToday) && <button type="button" class="skd-set glass" onClick={() => openSkiDay()}>Set a ski day</button>}
+      <button type="button" class="skd-set glass" onClick={() => openSkiDay()}>Set a ski day</button>
     </div>
   );
 }
@@ -114,7 +114,6 @@ function Form({ was, isNew }: { was: SkiDay; isNew: boolean }) {
             {resorts.map((r) => <button key={r.id} type="button" class={r.id === resort ? 'on' : ''} aria-pressed={r.id === resort} onClick={() => setResort(r.id)}>{r.name}</button>)}
           </div>
           <div>
-            <h2 class="skd-h">Which days</h2>
             <Calendar dates={dates} today={today} onChange={setDates} />
           </div>
           <div>
@@ -144,7 +143,7 @@ function Form({ was, isNew }: { was: SkiDay; isNew: boolean }) {
         <>
           <div class="en-scrim" onClick={() => !busy && setAsking(false)} />
           <section class="en-sheet en-confirm" role="alertdialog" aria-label="Remove ski day">
-            <h2>Remove {skiDayName(was)}?</h2>
+            <h2>Remove {skiDayName(was)} for everyone?</h2>
             {error && <p class="en-error" role="alert">{error}</p>}
             <button type="button" class="en-big danger" disabled={busy} onClick={() => void run(() => removeSkiDay(was.id), 'Not removed. Check your connection and try again.')}>Remove</button>
             <button type="button" class="en-big" disabled={busy} onClick={() => { setError(null); setAsking(false); }}>Keep</button>
